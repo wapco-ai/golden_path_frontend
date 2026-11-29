@@ -1252,7 +1252,7 @@ const MapBeginPage = () => {
                       </div>
                       <div className="search-result-info3">
                         <h4 className="search-result-title3">
-                          <SearchPlaceIcon /> {result.title || result.name}
+                          <SearchPlaceIcon /> <span>{result.title || result.name}</span>
                         </h4>
                         <div className="place-actions search-result-actions-modal">
                           <button

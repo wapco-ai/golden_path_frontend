@@ -250,8 +250,10 @@ const RoutingPage = () => {
   const destinationName = destination?.name;
   const finalStepContext = useCallback((step, previousStep) => {
     const meters = Math.round(finalStepDistanceMeters(routeGeo, step, previousStep));
-    return { nearby: Boolean(nearbyDestination), name: nearbyDestination ? nearbyName : destinationName,
-      distance: meters > 0 ? intl.formatNumber(meters) : null };
+    return {
+      nearby: Boolean(nearbyDestination), name: nearbyDestination ? nearbyName : destinationName,
+      distance: meters > 0 ? intl.formatNumber(meters) : null
+    };
   }, [intl, routeGeo, nearbyDestination, nearbyName, destinationName]);
   const qrText = rngQrMessages[language] || rngQrMessages.fa;
   const pauseText = rngPauseMessages[language] || rngPauseMessages.fa;
@@ -421,8 +423,10 @@ const RoutingPage = () => {
     const remove = advancedDeadReckoningService.addListener(data => {
       if (Number.isFinite(data.positionTimestamp) && validGeo(data.geoPosition)
         && Number.isFinite(data.positionAccuracy) && data.positionAccuracy <= DR_MAX_UNCERTAINTY) {
-        lastDrFix.current = { ...data.geoPosition, timestamp: data.positionTimestamp,
-          accuracy: data.positionAccuracy, floor: getSessionFloor() };
+        lastDrFix.current = {
+          ...data.geoPosition, timestamp: data.positionTimestamp,
+          accuracy: data.positionAccuracy, floor: getSessionFloor()
+        };
       }
       setIsDrActive(data.isActive);
       setDrTimestamp(data.positionTimestamp);
@@ -541,8 +545,10 @@ const RoutingPage = () => {
   }, [isDrActive]);
 
   const persistRouteData = useCallback((geo, steps, alternatives = [], sahns = [], newOrigin) => {
-    useRouteStore.setState({ routeGeo: geo, routeSteps: steps, alternativeRoutes: alternatives,
-      ...(newOrigin && { origin: newOrigin }) });
+    useRouteStore.setState({
+      routeGeo: geo, routeSteps: steps, alternativeRoutes: alternatives,
+      ...(newOrigin && { origin: newOrigin })
+    });
     if (newOrigin) sessionStorage.setItem('origin', JSON.stringify(newOrigin));
     sessionStorage.setItem('routeGeo', JSON.stringify(geo));
     sessionStorage.setItem('routeSteps', JSON.stringify(steps));
@@ -560,8 +566,10 @@ const RoutingPage = () => {
     const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
     let result;
     try {
-      result = await requestRouting({ origin: newOrigin, destination: { ...destination, floor: destinationFloor },
-        mode: transportMode, gender, lang: language, signal, allowNearbyDestination: true });
+      result = await requestRouting({
+        origin: newOrigin, destination: { ...destination, floor: destinationFloor },
+        mode: transportMode, gender, lang: language, signal, allowNearbyDestination: true
+      });
     } catch (error) {
       if (error.doorUnavailable) return doorRouteErrorMessage(error);
       if (error.status === 404 || error.status === 422) return 'noRoute';
@@ -595,9 +603,11 @@ const RoutingPage = () => {
     // The route-change effect stops ordinary navigation. This replacement continues it.
     previousRoute.current = result.geo;
     if (pauseRef.current) {
-      updatePause({ ...pauseRef.current, key: pauseRouteKey(result.geo, destination, transportMode, gender),
+      updatePause({
+        ...pauseRef.current, key: pauseRouteKey(result.geo, destination, transportMode, gender),
         step: 0, escalatorRemainingMs: null, dr: { geo, accuracy: policy.qr_accuracy_m, distance: 0, routeM: 0 },
-        frame: { ...pauseRef.current.frame, geo, floor: newOrigin.floor, routeM: 0, heading: null } });
+        frame: { ...pauseRef.current.frame, geo, floor: newOrigin.floor, routeM: 0, heading: null }
+      });
     }
     persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, newOrigin);
     toast.success(qrText.updated.replace('{place}', newOrigin.name));
@@ -884,18 +894,24 @@ const RoutingPage = () => {
     }
     const draftKey = JSON.stringify([userSessionGeneration, selectedEmergency, emergencyDescription.trim()]);
     if (emergencyRequest.current?.draftKey !== draftKey) {
-      const geo = getLiveNavigationGeo({ isDrActive, drPosition, userLocation: gpsFixRef.current
-        ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation,
-        drTimestamp, gpsTimestamp, now: Date.now() });
+      const geo = getLiveNavigationGeo({
+        isDrActive, drPosition, userLocation: gpsFixRef.current
+          ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation,
+        drTimestamp, gpsTimestamp, now: Date.now()
+      });
       const fromDr = isDrActive && isFresh(drTimestamp)
         && (!isFresh(gpsTimestamp) || drTimestamp > gpsTimestamp);
-      emergencyRequest.current = { draftKey, payload: {
-        requestId: crypto.randomUUID(), type: selectedEmergency,
-        description: emergencyDescription.trim(),
-        location: geo ? { ...geo, source: fromDr ? 'dead_reckoning' : 'gps',
-          accuracy: fromDr ? drAccuracy : gpsFixRef.current?.accuracy,
-          timestamp: fromDr ? drTimestamp : gpsTimestamp, floor: getSessionFloor() } : null
-      } };
+      emergencyRequest.current = {
+        draftKey, payload: {
+          requestId: crypto.randomUUID(), type: selectedEmergency,
+          description: emergencyDescription.trim(),
+          location: geo ? {
+            ...geo, source: fromDr ? 'dead_reckoning' : 'gps',
+            accuracy: fromDr ? drAccuracy : gpsFixRef.current?.accuracy,
+            timestamp: fromDr ? drTimestamp : gpsTimestamp, floor: getSessionFloor()
+          } : null
+        }
+      };
     }
     emergencyInFlight.current = true;
     try {
@@ -945,7 +961,7 @@ const RoutingPage = () => {
     if (policy.gps_enabled && navigator.geolocation) {
       navigator.permissions?.query({ name: 'geolocation' }).then(permissionStatus => {
         setShowGpsOffline(permissionStatus.state === 'denied' && !isInfoModalOpen);
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }, [isInfoModalOpen, policy.gps_enabled]);
 
@@ -1165,14 +1181,18 @@ const RoutingPage = () => {
     if (isMultifloor(routeGeo) && (!isRoutingActive || isDemoMode)) setSessionFloor(navigationFrame.floor);
   }, [routeGeo, navigationFrame.floor, isRoutingActive, isDemoMode]);
   activeSnapshot.current = isRoutingActive && !isDemoMode && !isPaused
-    ? { key: pauseKey, step: currentStep, frame: navigationFrame, startedAt: Date.now(),
-      dr: { geo: drPosition, accuracy: drAccuracy, distance: advancedDeadReckoningService.distanceSinceAnchor,
+    ? {
+      key: pauseKey, step: currentStep, frame: navigationFrame, startedAt: Date.now(),
+      dr: {
+        geo: drPosition, accuracy: drAccuracy, distance: advancedDeadReckoningService.distanceSinceAnchor,
         trusted: Number.isFinite(advancedDeadReckoningService.anchorTimestamp), snappedGeo,
-        routeM: liveRouteM, discrepancy: routeDistance } } : null;
+        routeM: liveRouteM, discrepancy: routeDistance
+      }
+    } : null;
   const effectiveHeading = navigationFrame.heading;
   const navigationLocation = useMemo(() => navigationFrame.geo
     ? [navigationFrame.geo.lat, navigationFrame.geo.lng] : userLocation,
-  [navigationFrame.geo?.lat, navigationFrame.geo?.lng, userLocation]);
+    [navigationFrame.geo?.lat, navigationFrame.geo?.lng, userLocation]);
   const routeImageKey = useMemo(() => JSON.stringify(routeGeo?.geometry || null), [routeGeo]);
   const previewingStep = navigationFrame.mode === 'preview' || navigationFrame.mode === 'demo';
   const guidanceContextKey = JSON.stringify([
@@ -1229,7 +1249,8 @@ const RoutingPage = () => {
     if (multi) {
       const decorate = steps => steps.map(s => ({ ...s, distance: `${Math.round(s.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`, time: formatDurationFromSeconds(s.durationSeconds) }));
       const minutes = routeGeo.properties.durationSeconds / 60;
-      setRouteData({ sourceGeo: routeGeo, steps: decorate(multi), instructionSteps: multi, mode: transportMode,
+      setRouteData({
+        sourceGeo: routeGeo, steps: decorate(multi), instructionSteps: multi, mode: transportMode,
         totalTime: formatTotalTime(minutes), arrivalTime: calculateArrivalTime(minutes),
         totalDistance: `${Math.round(routeGeo.properties.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`,
         alternativeRoutes: alternativeRoutes.map((alt, i) => ({
@@ -1237,7 +1258,8 @@ const RoutingPage = () => {
           id: i + 1,
           totalTime: formatTotalTime((alt.durationSeconds ?? alt.geo?.properties?.durationSeconds) / 60),
           totalDistance: `${Math.round(alt.distanceMeters ?? alt.geo?.properties?.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`
-        })) });
+        }))
+      });
       return;
     }
     const coords = getRouteCoordinates(routeGeo);
@@ -1503,17 +1525,21 @@ const RoutingPage = () => {
     const useDr = !policy.gps_enabled || (isDrActive && isFresh(drTimestamp, positionClock)
       && isFresh(dr.anchorTimestamp, positionClock, DR_MAX_ANCHOR_AGE)
       && drAccuracy <= DR_MAX_UNCERTAINTY && (!isFresh(gpsTimestamp, positionClock) || drTimestamp > gpsTimestamp));
-    const measurement = useDr ? { ...drPosition, accuracy: drAccuracy,
+    const measurement = useDr ? {
+      ...drPosition, accuracy: drAccuracy,
       timestamp: isDrActive ? (policy.gps_enabled ? drTimestamp : drStepTimestamp) : null,
       positionTimestamp: drTimestamp, source: 'dead_reckoning',
       heading: dr.getHeading(),
-      distanceSinceAnchor: dr.distanceSinceAnchor }
+      distanceSinceAnchor: dr.distanceSinceAnchor
+    }
       : isFresh(gpsTimestamp, positionClock) ? gpsFixRef.current : null;
     const step = routeData?.steps?.[currentStep];
-    const progress = progressTracker.current.update({ measurement, steps: routeData?.steps, currentStep,
+    const progress = progressTracker.current.update({
+      measurement, steps: routeData?.steps, currentStep,
       coordinates: activeRouteCoordinates(routeGeo, step),
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
-      floor: sessionFloor, mode: transportMode, now: positionClock });
+      floor: sessionFloor, mode: transportMode, now: positionClock
+    });
     setLiveRouteM(progressTracker.current.routeM);
     setSnappedGeo(progressTracker.current.snappedGeo);
     setRouteDistance(progressTracker.current.routeDistance);
@@ -1662,16 +1688,18 @@ const RoutingPage = () => {
       setHasPreciseGps(true);
     }
     setPositionClock(Date.now());
-    setRouteData(previous => ({ ...previous,
-      arrivalTime: calculateArrivalTime(calculateTotalTime(previous.steps.slice(index))) }));
+    setRouteData(previous => ({
+      ...previous,
+      arrivalTime: calculateArrivalTime(calculateTotalTime(previous.steps.slice(index)))
+    }));
     updatePause(null);
     setIsResuming(false);
     resumeRequest.current = null;
     advancedDeadReckoningService.start({ lat: fix.lat, lng: fix.lng },
       { timestamp: fix.timestamp, accuracy: fix.fromQr ? policy.qr_accuracy_m : fix.accuracy, mode: transportMode }).catch(() => {
-      // GPS guidance can continue even when motion sensors are unavailable.
-      advancedDeadReckoningService.stop();
-    });
+        // GPS guidance can continue even when motion sensors are unavailable.
+        advancedDeadReckoningService.stop();
+      });
   };
 
   // Wait until display steps belong to the replacement server route before resuming.
@@ -1695,8 +1723,10 @@ const RoutingPage = () => {
       updatePause(null);
       setPositionClock(Date.now());
       if (!advancedDeadReckoningService.resume()) {
-        advancedDeadReckoningService.start(paused.dr.geo, { accuracy: paused.dr.accuracy,
-          trusted: paused.dr.trusted, distanceSinceAnchor: paused.dr.distance, mode: transportMode })
+        advancedDeadReckoningService.start(paused.dr.geo, {
+          accuracy: paused.dr.accuracy,
+          trusted: paused.dr.trusted, distanceSinceAnchor: paused.dr.distance, mode: transportMode
+        })
           .catch(() => advancedDeadReckoningService.stop());
       }
       return;
@@ -1723,8 +1753,10 @@ const RoutingPage = () => {
       }
       const newOrigin = { coordinates: [fix.lat, fix.lng], floor: paused.frame.floor };
       const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
-      const result = await requestRouting({ origin: newOrigin, destination: { ...destination, floor: destinationFloor },
-        mode: transportMode, gender, lang: language, signal: controller.signal });
+      const result = await requestRouting({
+        origin: newOrigin, destination: { ...destination, floor: destinationFloor },
+        mode: transportMode, gender, lang: language, signal: controller.signal
+      });
       const active = useRouteStore.getState();
       if (controller.signal.aborted || document.hidden || pauseRef.current !== paused
         || active.routeGeo !== routeGeo || active.destination !== destination
@@ -1735,8 +1767,10 @@ const RoutingPage = () => {
       advancedDeadReckoningService.reset(fix);
       setCurrentStep(0);
       setSessionFloor(newOrigin.floor);
-      updatePause({ ...paused, key: pauseRouteKey(result.geo, destination, transportMode, gender), step: 0,
-        frame: { ...paused.frame, geo: fix, routeM: 0, heading: null } });
+      updatePause({
+        ...paused, key: pauseRouteKey(result.geo, destination, transportMode, gender), step: 0,
+        frame: { ...paused.frame, geo: fix, routeM: 0, heading: null }
+      });
       persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, newOrigin);
       setPendingResume({ fix, routeGeo: result.geo });
       replacingRoute = true;
@@ -1821,15 +1855,17 @@ const RoutingPage = () => {
     const manualAnchor = !policy.gps_enabled && origin?.source !== 'gps' && origin?.source !== 'qr' && origin?.coordinates?.length === 2;
     advancedDeadReckoningService.start(fix ? { lat: fix.lat, lng: fix.lng } : { lat, lng }, fix
       ? { timestamp: fix.timestamp, accuracy: fix.accuracy, mode: transportMode }
-      : { timestamp: trustedQr ? anchor.timestamp : Date.now(),
+      : {
+        timestamp: trustedQr ? anchor.timestamp : Date.now(),
         accuracy: trustedQr ? policy.qr_accuracy_m : selectedGpsOrigin && Number.isFinite(origin.accuracy)
           ? origin.accuracy : policy.manual_accuracy_m,
-        trusted: Boolean(trustedQr || manualAnchor || selectedGpsOrigin), mode: transportMode }).catch((error) => {
-      console.warn('Unable to start navigation sensors', error);
-      advancedDeadReckoningService.stop();
-      setIsRoutingActive(false);
-      setIs3DView(false);
-    });
+        trusted: Boolean(trustedQr || manualAnchor || selectedGpsOrigin), mode: transportMode
+      }).catch((error) => {
+        console.warn('Unable to start navigation sensors', error);
+        advancedDeadReckoningService.stop();
+        setIsRoutingActive(false);
+        setIs3DView(false);
+      });
     if (!showAllRoutesView && !showAlternativeRoutes) setIs3DView(true);
   };
 
@@ -2586,7 +2622,7 @@ const RoutingPage = () => {
                     </div>
                     <span><FormattedMessage id="allRoutes" /></span>
                   </button>
-                  {routeData.alternativeRoutes.length > 0 && (
+                  {!isRoutingActive && routeData.alternativeRoutes.length > 0 && (
                     <>
                       <span className="sdivider"></span>
                       <button className="route-button" onClick={handleShowAlternativeRoutes}>

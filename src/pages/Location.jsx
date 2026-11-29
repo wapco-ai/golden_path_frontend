@@ -122,6 +122,7 @@ const Location = () => {
   const [isQrCodeEntry, setIsQrCodeEntry] = useState(false);
   const [initialQrLocation, setInitialQrLocation] = useState(null);
   const [currentUserLocation, setCurrentUserLocation] = useState(null);
+  const [entrySource, setEntrySource] = useState(null);
   const [selectedVideo, setSelectedVideo] = useState(null);
   const [isVideoFullscreen, setIsVideoFullscreen] = useState(false);
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
@@ -135,6 +136,8 @@ const Location = () => {
   const [geoData, setGeoData] = useState(null);
   const setDestinationStore = useRouteStore(state => state.setDestination);
   const language = useLangStore(state => state.language);
+  // Live GPS fix published by the map. May be null; used only as an extra path.
+  const liveUserLocation = useRouteStore(state => state.liveUserLocation);
 
   const aboutTexts = useMemo(() => {
     const extractFirstSentence = (text) => {
@@ -264,15 +267,18 @@ const Location = () => {
   // Consolidated initialization effect.
   //
   // A visit is treated as a QR visit ONLY when locationEntrySource === 'qr'.
-  // There is no implicit "qr* keys exist" fallback anymore, because that
-  // fallback kept resurrecting the QR origin after a MapBegin -> Location
-  // navigation (where some other code mirrors mapSelected* into qr*).
+  // The source is also kept in React state (`entrySource`) so the button can
+  // distinguish:
+  //   - 'qr'    : QR-origin/QR-destination flow
+  //   - 'map'   : MapBegin -> Cultural Info flow
+  //   - 'link'  : deep link / shared web URL (the new case)
+  //   - null    : unknown
   //
-  // On any non-QR mount, we also strip any lingering qr* keys so no later
-  // effect, focus handler, or reload can promote this page to QR origin.
+  // On any non-QR mount, we strip any lingering qr* keys so nothing can
+  // promote this page to QR origin later (including after reload).
   // ---------------------------------------------------------------------------
   useEffect(() => {
-    const entrySource = sessionStorage.getItem('locationEntrySource');
+    const rawEntrySource = sessionStorage.getItem('locationEntrySource');
 
     const qrLat = sessionStorage.getItem('qrLat');
     const qrLng = sessionStorage.getItem('qrLng');
@@ -283,17 +289,30 @@ const Location = () => {
       Number.isFinite(parseFloat(qrLat)) &&
       Number.isFinite(parseFloat(qrLng));
 
-    const isQrVisit = entrySource === 'qr' && qrValid;
+    const isQrVisit = rawEntrySource === 'qr' && qrValid;
 
-    // If this is NOT a QR visit, strip any qr* keys immediately so nothing
-    // can promote this page to QR origin later (including after reload).
+    // Detect a "deep link" entry: no QR, no map-origin marker, and a POI id
+    // is present in the URL (i.e. the user opened a shared /location?id=... link).
+    const hasPoiIdInUrl = !!getSearchParams().get('id');
+    const isLinkVisit =
+      !isQrVisit &&
+      rawEntrySource !== 'map' &&
+      hasPoiIdInUrl;
+
+    const effectiveSource = isQrVisit ? 'qr' : (rawEntrySource || (isLinkVisit ? 'link' : null));
+
     if (!isQrVisit) {
       sessionStorage.removeItem('qrLat');
       sessionStorage.removeItem('qrLng');
       sessionStorage.removeItem('qrId');
-      sessionStorage.removeItem('locationEntrySource');
+      // Keep 'map' as-is if it was set; otherwise stamp 'link' so reloads
+      // continue to behave consistently.
+      if (!rawEntrySource && isLinkVisit) {
+        sessionStorage.setItem('locationEntrySource', 'link');
+      }
     }
 
+    setEntrySource(effectiveSource);
     setIsQrCodeEntry(isQrVisit);
     setInitialQrLocation(
       isQrVisit
@@ -301,8 +320,6 @@ const Location = () => {
         : null
     );
 
-    // Current user location: only from an explicit map selection, or from the
-    // QR point for a genuine QR visit.
     const mapLat = sessionStorage.getItem('mapSelectedLat');
     const mapLng = sessionStorage.getItem('mapSelectedLng');
     const mapId = sessionStorage.getItem('mapSelectedId');
@@ -643,9 +660,10 @@ const Location = () => {
       sessionStorage.getItem('mapSelectedId')
     );
     console.log('locationEntrySource:', sessionStorage.getItem('locationEntrySource'));
+    console.log('entrySource (state):', entrySource);
     console.log('isAtInitialLocation result:', isAtInitialLocation());
     console.log('===============================');
-  }, [initialQrLocation, currentUserLocation]);
+  }, [initialQrLocation, currentUserLocation, entrySource]);
 
 
   const isAtInitialLocation = () => {
@@ -675,12 +693,12 @@ const Location = () => {
   // ---------------------------------------------------------------------------
   // Bottom route button visibility.
   //
-  // Requirements:
-  //   1. It must be a genuine QR entry (isQrCodeEntry).
-  //   2. The page must be showing the SAME place as the QR origin.
-  //      This prevents a mirrored / stale qr* value from promoting an
-  //      unrelated place (e.g. the one opened from MapBegin) to origin.
-  //   3. The current user location must be a finite coordinate pair.
+  // New policy:
+  //   A. QR visit            -> show (label toggles from/to as before).
+  //   B. Deep link / web URL -> ALWAYS show, label is ALWAYS "to this place".
+  //   C. GPS known in shrine -> show, label "to this place".
+  //   D. MapBegin cultural   -> DO NOT show (this is the case we just fixed;
+  //                              entrySource === 'map', not link, not qr).
   // ---------------------------------------------------------------------------
   const isSamePlaceAsQrOrigin = (() => {
     if (!isQrCodeEntry || !initialQrLocation || !locationData) return false;
@@ -703,12 +721,33 @@ const Location = () => {
     return false;
   })();
 
-  const canShowNavigateButton =
+  // A. QR case — exactly what worked before the deep-link change.
+  const isQrCase =
     isQrCodeEntry &&
     isSamePlaceAsQrOrigin &&
     currentUserLocation != null &&
     Number.isFinite(currentUserLocation.lat) &&
     Number.isFinite(currentUserLocation.lng);
+
+  // B. Deep-link / shared-URL case — always show "route to this place".
+  //    We intentionally do NOT require any user location; the whole point of
+  //    a shared link is that someone opens it from anywhere.
+  const isLinkCase = entrySource === 'link';
+
+  // C. GPS case — only when the live fix is known. No shrine-bounds check so
+  //    it works anywhere; if you want to restrict to inside the shrine later,
+  //    add `&& isInsideShrine(liveUserLocation)` here.
+  const isGpsCase =
+    !isLinkCase &&
+    entrySource !== 'map' &&
+    liveUserLocation != null &&
+    Number.isFinite(liveUserLocation.lat) &&
+    Number.isFinite(liveUserLocation.lng);
+
+  const canShowNavigateButton = isQrCase || isLinkCase || isGpsCase;
+
+  // "from here" ONLY for the QR-origin case. Everything else reads "to".
+  const navigateButtonMode = isQrCase && isAtInitialLocation() ? 'from' : 'to';
 
   // Video and PDF handlers
   const handleVideoClick = (videoContent) => {
@@ -1343,19 +1382,35 @@ const Location = () => {
         </>
       )}
 
-      {/* Fixed bottom route button — single, gated on:
-            isQrCodeEntry + same place as QR origin + finite current user location. */}
+      {/* Fixed bottom route button.
+          Visibility:
+            A. QR visit (page is QR origin)  -> label "from here" / "to this place"
+            B. Deep link / shared URL        -> ALWAYS show, label "to this place"
+            C. Live GPS fix (non-map entry)  -> show, label "to this place"
+            D. MapBegin cultural info        -> hidden */}
       {canShowNavigateButton && (
         <div className="fixed-bottom-button-container">
           <button
             className="fixed-bottom-button"
             onClick={() => {
-              const isOriginSelection = isAtInitialLocation();
-
-              if (isOriginSelection) {
+              if (navigateButtonMode === 'from') {
+                // QR origin: page is the starting point.
                 sessionStorage.setItem('locationSelectionType', 'origin');
               } else {
+                // Destination (QR-to, deep link, or GPS-to).
                 sessionStorage.setItem('locationSelectionType', 'destination');
+
+                // Provide an origin for the deep-link/GPS cases if we have one,
+                // so MPR can route from a sensible starting point instead of
+                // showing an empty origin.
+                const gpsOrigin = liveUserLocation || currentUserLocation;
+                if (gpsOrigin && Number.isFinite(gpsOrigin.lat) && Number.isFinite(gpsOrigin.lng)) {
+                  sessionStorage.setItem('gpsOrigin', JSON.stringify({
+                    lat: gpsOrigin.lat,
+                    lng: gpsOrigin.lng,
+                    floor: gpsOrigin.floor ?? null
+                  }));
+                }
               }
 
               if (locationData) {
@@ -1376,7 +1431,7 @@ const Location = () => {
               <path d="M11.092 2.581a1 1 0 0 1 1.754 -.116l.062 .116l8.005 17.365c.198 .566 .05 1.196 -.378 1.615a1.53 1.53 0 0 1 -1.459 .393l-7.077 -2.398l-6.899 2.338a1.535 1.535 0 0 1 -1.52 -.231l-.112 -.1c-.398 -.386 -.556 -.954 -.393 -1.556l.047 -.15l7.97 -17.276z" />
             </svg>
             <FormattedMessage
-              id={isAtInitialLocation() ? "navigateFromMpr" : "navigateToMpr"}
+              id={navigateButtonMode === 'from' ? "navigateFromMpr" : "navigateToMpr"}
             />
           </button>
         </div>
