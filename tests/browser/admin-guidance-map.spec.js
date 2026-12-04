@@ -145,7 +145,7 @@ test('route preview looks in the travel direction at the clicked location and op
   expect(routeRequest.destination.floor).toBe(-1);
   expect(new Set(lookups.map(query => query.floor))).toEqual(new Set(['0', '-1']));
   expect(lookups.every(query => query.source === 'guidance_points' && query.fov === '60'
-    && query.max_distance === '250' && Math.abs(Number(query.heading) - (query.floor === '0' ? 90 : 270)) < 1)).toBe(true);
+    && query.max_distance === undefined && Math.abs(Number(query.heading) - (query.floor === '0' ? 90 : 270)) < 1)).toBe(true);
   const firstLookups = lookups.slice();
   const { width, height } = await canvas.boundingBox();
   const preview = page.locator('.guidance-route-image-preview');

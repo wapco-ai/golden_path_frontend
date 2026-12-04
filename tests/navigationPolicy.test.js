@@ -189,3 +189,22 @@ test('a steady gyro stream carries a known compass direction briefly and stops a
   for (let i = 0; i < 151; i++) motion();
   assert.equal(dr.getHeading(), null);
 });
+
+test('two distinct accepted observations confirm advancement for guidance area selection', () => {
+  setNavigationPolicy({ ...defaults, gps_enabled: true });
+  const tracker = new NavigationProgressTracker();
+  const fix = (m, timestamp) => tracker.update({ measurement: { ...point(m), accuracy: 1, timestamp },
+    steps, currentStep: 0, coordinates, context: 'trip|0', now: timestamp, mode: 'walk' });
+  fix(2, 100000);
+  fix(5, 101000);
+  const previous = tracker.confirmedRouteM;
+  fix(5, 101000);
+  assert.equal(tracker.confirmedRouteM, previous);
+  fix(2, 102000);
+  assert.equal(tracker.confirmedRouteM, previous);
+  fix(5, 103000);
+  fix(6, 104000);
+  assert.ok(tracker.confirmedRouteM > previous);
+  fix(2, 105000);
+  assert.ok(tracker.confirmedRouteM > previous);
+});

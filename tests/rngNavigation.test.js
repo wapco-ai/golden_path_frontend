@@ -282,7 +282,7 @@ const rngImageOptions = () => {
 
 test('RNG uses a 60-degree request FOV for the reported diagonal-heading case', () => {
   const options = rngImageOptions();
-  assert.deepEqual(options, { fov: 60, maxDistance: 250 });
+  assert.deepEqual(options, { fov: 60 });
   const imageFov = 60;
   const difference = Math.abs(90 - 62.318348205083794);
   assert.ok(difference > Math.min(imageFov, 45) / 2);
@@ -295,7 +295,8 @@ test('RNG FOV reaches the image request without changing position, heading or so
   t.mock.method(globalThis, 'fetch', async (url) => {
     const params = new URL(url).searchParams;
     assert.equal(params.get('fov'), '60');
-    assert.equal(params.get('max_distance'), '250');
+    assert.equal(params.has('max_distance'), false);
+    assert.equal(params.get('scope_geo[lat]'), '36.2');
     assert.equal(params.get('source'), 'guidance_points');
     assert.equal(Number(params.get('heading')), heading);
     assert.equal(Number(params.get('geo[lat]')), input.geo.lat);
@@ -306,7 +307,16 @@ test('RNG FOV reaches the image request without changing position, heading or so
       image: { id: 31, url: '/storage/test-guidance.jpg' }
     }) };
   });
-  const result = await fetchLandmarkViewImage({ ...input, ...options, heading });
+  const result = await fetchLandmarkViewImage({ ...input, ...options, heading, scopeGeo: { lat: 36.2, lng: 59.6 } });
   assert.equal(result.image.id, 31);
   assert.equal(result.status, 'OK');
+});
+
+test('live guidance uses confirmed progress for area membership independently of camera position', () => {
+  const geo = pointAt(0.35);
+  const input = { isRoutingActive: true, confirmedRouteM: 0.3, gpsTimestamp: 12345, now: 12345,
+    userLocation: [geo.lat, geo.lng] };
+  assert.deepEqual(frame(input).scopeGeo, pointAt(0.3));
+  assert.deepEqual(frame(input).geo, geo);
+  assert.equal(frame({ ...input, isDemoMode: true }).scopeGeo, null);
 });

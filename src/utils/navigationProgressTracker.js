@@ -8,6 +8,7 @@ import { getLineDistanceMeters, haversineMeters, sliceLineByDistance } from './r
 export class NavigationProgressTracker {
   reset(initialRouteM = null, initialDistance = 0) {
     this.initialRouteM = initialRouteM;
+    this.confirmedRouteM = initialRouteM;
     this.distance = initialDistance;
     this.snappedGeo = null;
     this.routeDistance = null;
@@ -65,6 +66,8 @@ export class NavigationProgressTracker {
       { minAlong: Math.max(0, this.along - window), maxAlong: this.along + window });
     if (total > 0 && (!projection || projection.lateralDistanceM > policy.gps_progress_accuracy_m)) return unchanged;
     if (projection) {
+      // A single jump across a courtyard boundary must not switch its images.
+      this.confirmedRouteM = Math.max(this.confirmedRouteM ?? startM, Math.min(this.routeM, projection.routeM));
       this.along = projection.alongDistanceM;
       this.routeM = projection.routeM;
     }

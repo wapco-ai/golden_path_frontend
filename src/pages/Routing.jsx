@@ -138,6 +138,7 @@ const RoutingPage = () => {
   const qrAnchorRef = useRef(readRouteQrAnchor(origin));
   const progressTracker = useRef(new NavigationProgressTracker());
   const activeSnapshot = useRef(null);
+  const [confirmedProgress, setConfirmedProgress] = useState(null);
   const [liveRouteM, setLiveRouteM] = useState(null);
   const [routeDistance, setRouteDistance] = useState(null);
   const [showDistanceMessage, setShowDistanceMessage] = useState(false);
@@ -148,6 +149,7 @@ const RoutingPage = () => {
     tracker.reset(routeM, distance);
     tracker.snappedGeo = displayGeo;
     tracker.routeDistance = discrepancy;
+    setConfirmedProgress(null);
     setLiveRouteM(routeM);
     setSnappedGeo(displayGeo);
     setRouteDistance(discrepancy);
@@ -611,7 +613,7 @@ const RoutingPage = () => {
       updatePause({
         ...pauseRef.current, key: pauseRouteKey(result.geo, destination, transportMode, gender),
         step: 0, escalatorRemainingMs: null, dr: { geo, accuracy: policy.qr_accuracy_m, trusted: true, distance: 0, routeM: 0 },
-        frame: { ...pauseRef.current.frame, geo, floor: newOrigin.floor, routeM: 0, heading: null }
+        frame: { ...pauseRef.current.frame, geo, scopeGeo: geo, floor: newOrigin.floor, routeM: 0, heading: null }
       });
     }
     persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, newOrigin);
@@ -1168,6 +1170,9 @@ const RoutingPage = () => {
   const routePosition = escalator?.entry ?? snappedGeo;
   const routeOriginFloor = getPointFloor(origin, sessionFloor);
   const liveHeading = isDrActive ? advancedDeadReckoningService.getHeading() : null;
+  const progressContext = `${pauseKey}|${guideStep?.segmentId ?? ''}|${guideStep?.floor ?? sessionFloor}`;
+  const confirmedRouteM = policy.gps_enabled && confirmedProgress?.context === progressContext
+    ? confirmedProgress.routeM : null;
   const navigationFrame = useMemo(() => pausedNavigation?.frame || resolveNavigationFrame({
     step: guideStep,
     stepIndex: currentStep,
@@ -1175,6 +1180,7 @@ const RoutingPage = () => {
     isRoutingActive, isDemoMode, hasArrived, isDrActive,
     drTimestamp, gpsTimestamp: policy.gps_enabled ? gpsTimestamp : null, now: positionClock,
     drPosition: policy.gps_enabled ? drPosition : routePosition,
+    confirmedRouteM,
     liveRouteM: liveRouteM ?? progressTracker.current.routeM ?? 0,
     anchorGeo: !policy.gps_enabled && routePosition ? routePosition
       : gpsResumeAnchor.current?.floor === sessionFloor ? gpsResumeAnchor.current.geo
@@ -1182,7 +1188,7 @@ const RoutingPage = () => {
     userLocation: gpsFixRef.current
       ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation, userHeading, liveHeading, sessionFloor: routeOriginFloor
   }), [pausedNavigation, guideStep, currentStep, routeGeo, isRoutingActive, isDemoMode,
-    hasArrived, isDrActive, drPosition, userLocation, userHeading, routeOriginFloor, sessionFloor, drTimestamp, gpsTimestamp, positionClock, liveRouteM, routePosition, liveHeading, policy.gps_enabled]);
+    hasArrived, isDrActive, drPosition, userLocation, userHeading, routeOriginFloor, sessionFloor, drTimestamp, gpsTimestamp, positionClock, liveRouteM, confirmedRouteM, routePosition, liveHeading, policy.gps_enabled]);
   useEffect(() => {
     if (isMultifloor(routeGeo) && (!isRoutingActive || isDemoMode)) setSessionFloor(navigationFrame.floor);
   }, [routeGeo, navigationFrame.floor, isRoutingActive, isDemoMode]);
@@ -1206,7 +1212,7 @@ const RoutingPage = () => {
     previewingStep ? navigationFrame.geo : null
   ]);
   const guidanceImage = useGuidanceImage({
-    language, geo: navigationFrame.geo, heading: effectiveHeading,
+    language, geo: navigationFrame.geo, scopeGeo: navigationFrame.scopeGeo, heading: effectiveHeading,
     floor: navigationFrame.floor, ...NAVIGATION_IMAGE_OPTIONS
   }, guidanceContextKey, { repeat: !previewingStep });
   const guidanceImageUrl = guidanceImage.data?.image?.url;
@@ -1549,6 +1555,9 @@ const RoutingPage = () => {
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
       floor: sessionFloor, mode: transportMode, now: positionClock
     });
+    const { context, confirmedRouteM: routeM } = progressTracker.current;
+    setConfirmedProgress(previous => previous?.context === context && previous.routeM === routeM
+      ? previous : { context, routeM });
     setLiveRouteM(progressTracker.current.routeM);
     setSnappedGeo(progressTracker.current.snappedGeo);
     setRouteDistance(progressTracker.current.routeDistance);
@@ -1832,7 +1841,7 @@ const RoutingPage = () => {
       setSessionFloor(newOrigin.floor);
       updatePause({
         ...paused, key: pauseRouteKey(result.geo, destination, transportMode, gender), step: 0,
-        frame: { ...paused.frame, geo: fix, routeM: 0, heading: null }
+        frame: { ...paused.frame, geo: fix, scopeGeo: fix, routeM: 0, heading: null }
       });
       persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, newOrigin);
       setPendingResume({ fix, routeGeo: result.geo });
