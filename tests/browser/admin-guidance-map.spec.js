@@ -203,7 +203,7 @@ test('nearby confirmation lists the same floor and preserves a draft when inspec
 
   await page.getByLabel('طبقهٔ نقشه').selectOption('-1');
   await expect(page.locator('.guidance-overview__status')).toHaveText('۲ نقطه');
-  await page.locator('.add-admin-btn').click();
+  await page.getByRole('button', { name: 'اضافه کردن نقطه راهنمای جدید' }).click();
   const add = page.getByRole('dialog', { name: 'افزودن نقطه راهنما' });
   await expect(add.locator('#guidance-floor')).toHaveValue('-1');
   const canvas = add.locator('.guidance-modal__map canvas');
@@ -219,7 +219,8 @@ test('nearby confirmation lists the same floor and preserves a draft when inspec
   await expect(review.getByRole('listitem')).toHaveCount(2);
   await expect(review).toContainText('نقطهٔ قدیمی شرق');
   await expect(review).toContainText('نقطهٔ قدیمی غرب');
-  await expect(review.getByRole('listitem').first()).toContainText(/۴(?:٫[۰-۹])? متر/);
+  // Pixel rounding at zoom 16 can shift the click by about one metre.
+  await expect(review.getByRole('listitem').first()).toContainText(/[۳۴۵](?:٫[۰-۹])? متر/);
   await expect(review).not.toContainText('نقطهٔ همکف');
   expect(writes).toHaveLength(0);
 
