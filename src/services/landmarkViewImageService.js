@@ -2,7 +2,7 @@ import appConfig from '../config/appConfig.js';
 
 import { resolveMediaUrl } from '../utils/locationMedia.js';
 
-export const NAVIGATION_IMAGE_OPTIONS = { fov: 60, maxDistance: 250 };
+export const NAVIGATION_IMAGE_OPTIONS = { fov: 60 };
 
 const resolveImageSource = (image) => {
   const url = resolveMediaUrl(image, { apiBaseUrl: appConfig.apiBaseUrl });
@@ -13,6 +13,7 @@ const resolveImageSource = (image) => {
 export const fetchLandmarkViewImage = async ({
   language = 'fa',
   geo,
+  scopeGeo,
   heading,
   floor = 0,
   fov = 60,
@@ -39,8 +40,15 @@ export const fetchLandmarkViewImage = async ({
   params.set('heading', heading);
   params.set('floor', floor);
   params.set('fov', fov);
-  params.set('max_distance', maxDistance);
-  if (source === 'guidance_points') params.set('source', source);
+  if (source === 'guidance_points') {
+    params.set('source', source);
+    if (Number.isFinite(scopeGeo?.lat) && Number.isFinite(scopeGeo?.lng)) {
+      params.set('scope_geo[lat]', scopeGeo.lat);
+      params.set('scope_geo[lng]', scopeGeo.lng);
+    }
+  } else {
+    params.set('max_distance', maxDistance);
+  }
 
   const requestUrl = `${appConfig.landmarkViewImageUrl}?${params.toString()}`;
   const response = await fetch(requestUrl, {
