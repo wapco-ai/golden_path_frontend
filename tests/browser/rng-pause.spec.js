@@ -203,21 +203,21 @@ test('after a call GPS navigation resumes at the saved step before a fresh GPS f
   await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');
   await expect(state(page)).toHaveAttribute('data-current-step', step);
-  const capturePause = async () => {
-    await page.evaluate(() => {
+  const capturePause = async (accuracy) => {
+    await page.evaluate(accuracy => {
+      window.sendGps(36.2883, 59.615, accuracy);
       Object.defineProperty(document, 'hidden', { configurable: true, value: true });
       document.dispatchEvent(new Event('visibilitychange'));
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
       document.dispatchEvent(new Event('visibilitychange'));
-    });
+    }, accuracy);
     await expect(state(page)).toHaveAttribute('data-navigation-mode', 'paused');
     return page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
   };
-  await page.evaluate(() => window.sendGps(36.2883, 59.615, 16));
-  expect((await capturePause()).frame.geo.lat).toBeCloseTo(saved.frame.geo.lat, 6);
+  expect((await capturePause(16)).frame.geo.lat).toBeCloseTo(saved.frame.geo.lat, 6);
   await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
-  await page.evaluate(() => window.sendGps(36.2883, 59.615, 4));
-  expect((await capturePause()).frame.geo.lat).toBeCloseTo(36.2883, 6);
+  await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');
+  expect((await capturePause(4)).frame.geo.lat).toBeCloseTo(36.2883, 6);
 });
 
 test('pause freezes progress and audio through GPS movement, visibility changes and page reload', async ({ page }) => {

@@ -449,7 +449,16 @@ const RoutingPage = () => {
     const onVisibility = () => {
       if (document.hidden) {
         cancelResume();
-        if (activeSnapshot.current && !pauseRef.current) saveActivePause({ ...activeSnapshot.current, reason: 'background', startedAt: Date.now() });
+        const snapshot = activeSnapshot.current;
+        if (snapshot && !pauseRef.current) {
+          // A call can hide the page after the GPS callback but before React commits the marker.
+          const fix = gpsFixRef.current;
+          const pendingFix = getNavigationPolicy().gps_enabled && fix && isFresh(fix.timestamp)
+            && fix.floor === snapshot.frame.floor && fix.timestamp > (snapshot.renderedGpsAt ?? -Infinity)
+            && fix.timestamp >= (advancedDeadReckoningService.positionTimestamp ?? -Infinity);
+          const frame = pendingFix ? { ...snapshot.frame, geo: { lat: fix.lat, lng: fix.lng } } : snapshot.frame;
+          saveActivePause({ ...snapshot, frame, reason: 'background', startedAt: Date.now() });
+        }
         advancedDeadReckoningService.stop();
         setDrTimestamp(null);
       }
@@ -1195,6 +1204,7 @@ const RoutingPage = () => {
   activeSnapshot.current = isRoutingActive && !isDemoMode && !isPaused
     ? {
       key: pauseKey, step: currentStep, frame: navigationFrame, startedAt: Date.now(),
+      renderedGpsAt: gpsTimestamp,
       dr: {
         geo: drPosition, accuracy: drAccuracy, distance: advancedDeadReckoningService.distanceSinceAnchor,
         trusted: Number.isFinite(advancedDeadReckoningService.anchorTimestamp), snappedGeo,
