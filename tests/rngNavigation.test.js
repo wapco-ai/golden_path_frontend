@@ -51,6 +51,17 @@ test('real movement uses changing DR position, not fixed step origin', () => {
   assert.equal(second.mode, 'live');
 });
 
+test('guidance follows the current leg through a bend within one walking step', () => {
+  const step = { fromM: 0, toM: 1, coordinates: route };
+  const live = (m) => frame({ step, isRoutingActive: true, isDrActive: true,
+    drPosition: pointAt(m), liveRouteM: m, liveHeading: 180 });
+  assert.ok(Math.abs(live(0.1).heading - 90) < 1);
+  assert.equal(live(0.1).heading, live(0.2).heading);
+  const afterTurn = live(0.8);
+  assert.equal(afterTurn.heading, 0);
+  assert.equal(afterTurn.mapHeading, 180);
+});
+
 test('live GPS is used when a valid DR position is unavailable', () => {
   const f = frame({ isRoutingActive: true, isDrActive: true, drPosition: null });
   assert.deepEqual(f.geo, { lat: 10, lng: 20 });

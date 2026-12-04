@@ -1,5 +1,5 @@
 import { isFresh } from './locationQuality.js';
-import { haversineMeters, sliceLineByFraction } from './routeSegments.js';
+import { getLineDistanceMeters, haversineMeters, sliceLineByFraction } from './routeSegments.js';
 
 const fraction = (value) => value !== null && value !== undefined && value !== ''
   && Number.isFinite(Number(value)) ? Math.max(0, Math.min(1, Number(value))) : null;
@@ -74,18 +74,21 @@ const getBearing = (a, b) => {
 // Use the outgoing route tangent at the marker; at the route end use the
 // incoming tangent. Repeated coordinates carry no direction and are skipped.
 export const bearingAtRouteM = (coordinates, routeM) => {
-  if (routeM === null) return null;
-  const forward = sliceLineByFraction(coordinates, routeM, 1);
-  for (let i = 1; i < forward.length; i += 1) {
-    const heading = getBearing(forward[0], forward[i]);
-    if (heading !== null) return heading;
+  if (!Number.isFinite(routeM) || !Array.isArray(coordinates)) return null;
+  const line = coordinates.filter(isCoordinate);
+  const target = getLineDistanceMeters(line) * Math.max(0, Math.min(1, routeM));
+  let distance = 0;
+  let lastSegmentEnd = null;
+  for (let i = 1; i < line.length; i += 1) {
+    const length = haversineMeters(line[i - 1], line[i]);
+    distance += length;
+    if (length < 0.001) continue;
+    // Use the two fixed endpoints so GPS progress along one segment never
+    // restarts image polling with a slightly different floating-point heading.
+    if (distance > target + 0.001) return getBearing(line[i - 1], line[i]);
+    lastSegmentEnd = i;
   }
-  const backward = sliceLineByFraction(coordinates, 0, routeM);
-  for (let i = backward.length - 2; i >= 0; i -= 1) {
-    const heading = getBearing(backward[i], backward.at(-1));
-    if (heading !== null) return heading;
-  }
-  return null;
+  return lastSegmentEnd === null ? null : getBearing(line[lastSegmentEnd - 1], line[lastSegmentEnd]);
 };
 
 export const getStepPreview = (step, routeCoordinates = [], stepIndex = 0) => {
@@ -164,18 +167,20 @@ export const resolveNavigationFrame = ({
   const projection = isNavigationGeo(geo) ? projectPointOnRoute([geo.lng, geo.lat], routeCoordinates) : null;
   const floor = [step?.floor, step?.routeStep?.floor, sessionFloor]
     .find((value) => value !== null && value !== undefined && value !== '' && Number.isInteger(Number(value)));
-  const heading = preview.heading ?? (live && Number.isFinite(userHeading) ? ((userHeading % 360) + 360) % 360 : null);
-  return {
-    geo,
-    heading,
-    mapHeading: live && Number.isFinite(liveHeading) ? liveHeading : heading,
-    floor: floor === undefined ? 0 : Number(floor),
-    mode: isDemoMode ? 'demo' : hasArrived ? 'arrived' : live ? 'live' : 'preview',
-    routeM: hasArrived ? 1 : live && Number.isFinite(liveRouteM) ? liveRouteM : live
+  const routeM = hasArrived ? 1 : live && Number.isFinite(liveRouteM) ? liveRouteM : live
       ? (projection && projection.lateralDistanceM <= 10
         ? Math.max(getStepStartRouteM(step, routeCoordinates) ?? 0, projection.routeM)
         : (getStepStartRouteM(step, routeCoordinates) ?? 0))
-      : (preview.routeM ?? 0)
+      : (preview.routeM ?? 0);
+  const heading = preview.heading ?? (live && Number.isFinite(userHeading) ? ((userHeading % 360) + 360) % 360 : null);
+  return {
+    geo,
+    heading: live && step?.type !== 'stepChangeFloor'
+      ? bearingAtRouteM(routeCoordinates, routeM) ?? heading : heading,
+    mapHeading: live && Number.isFinite(liveHeading) ? liveHeading : heading,
+    floor: floor === undefined ? 0 : Number(floor),
+    mode: isDemoMode ? 'demo' : hasArrived ? 'arrived' : live ? 'live' : 'preview',
+    routeM
   };
 };
 
