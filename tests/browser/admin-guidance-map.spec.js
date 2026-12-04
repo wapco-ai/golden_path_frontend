@@ -200,10 +200,18 @@ test('nearby confirmation lists the same floor and preserves a draft when inspec
   await expect(page.locator('.guidance-overview__status')).toHaveText('۲ نقطه');
   const canvas = page.getByRole('region', { name: 'نقشه نقاط راهنما' }).locator('canvas');
   const addAtLocation = page.getByRole('button', { name: 'افزودن نقطه راهنما در این محل' });
+  // Wait for the saved points to render. At the overview zoom the midpoint
+  // is occupied by a cluster; zoom around the same center before adding there.
   await expect(async () => {
     await canvas.click({ timeout: 4000 });
+    await expect(page.locator('.guidance-overview__group')).toContainText('۲ نقطه در این گروه', { timeout: 1500 });
+  }).toPass({ timeout: 15000 });
+  const zoomIn = page.locator('.guidance-overview__canvas .maplibregl-ctrl-zoom-in');
+  await expect(async () => {
+    if (await zoomIn.isEnabled()) await zoomIn.click();
+    await canvas.click({ timeout: 4000 });
     await expect(addAtLocation).toBeVisible({ timeout: 1500 });
-  }).toPass({ timeout: 12000 });
+  }).toPass({ timeout: 15000 });
   await addAtLocation.click();
   const add = page.getByRole('dialog', { name: 'افزودن نقطه راهنما' });
   await add.getByLabel('عنوان').fill('پیش‌نویس نقطه جدید');
