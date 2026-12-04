@@ -71,9 +71,12 @@ const RoutingPage = () => {
     ? { step: pausedNavigation.step, remainingMs: savedTransferTime, startedAt: null } : null);
   const resumeRequest = useRef(null);
   const [isResuming, setIsResuming] = useState(false);
+  const [resumeError, setResumeError] = useState(null);
+  const gpsResumeAnchor = useRef(null);
   const [pendingResume, setPendingResume] = useState(null);
   const isPaused = Boolean(pausedNavigation);
   const updatePause = useCallback(value => {
+    setResumeError(null);
     pauseRef.current = value;
     setPausedNavigation(value);
     savePausedNavigation(value);
@@ -269,6 +272,7 @@ const RoutingPage = () => {
   useEffect(() => {
     if (previousRoute.current === routeGeo) return;
     previousRoute.current = routeGeo;
+    gpsResumeAnchor.current = null;
     resetProgress();
     // Session hydration can replace the route object without changing the trip.
     if (pauseRef.current?.key === pauseKey) return;
@@ -443,7 +447,7 @@ const RoutingPage = () => {
     const onVisibility = () => {
       if (document.hidden) {
         cancelResume();
-        if (activeSnapshot.current && !pauseRef.current) saveActivePause({ ...activeSnapshot.current, startedAt: Date.now() });
+        if (activeSnapshot.current && !pauseRef.current) saveActivePause({ ...activeSnapshot.current, reason: 'background', startedAt: Date.now() });
         advancedDeadReckoningService.stop();
         setDrTimestamp(null);
       }
@@ -586,6 +590,7 @@ const RoutingPage = () => {
     const [lat, lng] = newOrigin.coordinates;
     const geo = { lat, lng };
     const timestamp = Date.now();
+    gpsResumeAnchor.current = null;
     qrAnchorRef.current = { geo, timestamp, floor: newOrigin.floor };
     lastDrFix.current = null;
     confirmedLanding.current = null;
@@ -605,7 +610,7 @@ const RoutingPage = () => {
     if (pauseRef.current) {
       updatePause({
         ...pauseRef.current, key: pauseRouteKey(result.geo, destination, transportMode, gender),
-        step: 0, escalatorRemainingMs: null, dr: { geo, accuracy: policy.qr_accuracy_m, distance: 0, routeM: 0 },
+        step: 0, escalatorRemainingMs: null, dr: { geo, accuracy: policy.qr_accuracy_m, trusted: true, distance: 0, routeM: 0 },
         frame: { ...pauseRef.current.frame, geo, floor: newOrigin.floor, routeM: 0, heading: null }
       });
     }
@@ -1172,6 +1177,7 @@ const RoutingPage = () => {
     drPosition: policy.gps_enabled ? drPosition : routePosition,
     liveRouteM: liveRouteM ?? progressTracker.current.routeM ?? 0,
     anchorGeo: !policy.gps_enabled && routePosition ? routePosition
+      : gpsResumeAnchor.current?.floor === sessionFloor ? gpsResumeAnchor.current.geo
       : qrAnchorRef.current?.floor === sessionFloor ? qrAnchorRef.current.geo : null,
     userLocation: gpsFixRef.current
       ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation, userHeading, liveHeading, sessionFloor: routeOriginFloor
@@ -1493,9 +1499,11 @@ const RoutingPage = () => {
     if (!policy.gps_enabled || !navigator.geolocation) return;
     let active = true;
     const watchId = navigator.geolocation.watchPosition((position) => {
-      if (!active || !getNavigationPolicy().gps_enabled) return;
+      if (!active || !getNavigationPolicy().gps_enabled || pauseRef.current?.reason === 'background') return;
       const fix = gpsMeasurement(position, gpsFixRef.current);
       if (!fix) return;
+      const saved = gpsResumeAnchor.current;
+      if (saved && (fix.timestamp < saved.resumedAt || fix.accuracy > getNavigationPolicy().gps_progress_accuracy_m)) return;
       const geo = { lat: fix.lat, lng: fix.lng };
       const { accuracy, timestamp } = fix;
       const anchor = qrAnchorRef.current;
@@ -1506,6 +1514,7 @@ const RoutingPage = () => {
         if (accuracy > 6 || haversineMeters([geo.lng, geo.lat], [reference.lng, reference.lat]) > accuracy + 3) return;
       }
       if (!dr.processGpsData(geo, accuracy, timestamp)) return;
+      gpsResumeAnchor.current = null;
       gpsFixRef.current = { ...fix, floor: getSessionFloor() };
       setGpsTimestamp(timestamp);
       setHasPreciseGps(true);
@@ -1713,7 +1722,61 @@ const RoutingPage = () => {
 
   const resumeNavigation = async () => {
     const paused = pauseRef.current;
-    if (!paused || resumeRequest.current) return;
+    if (!paused || resumeRequest.current || document.hidden) return;
+    if (paused.reason === 'background') {
+      const dr = paused.dr ?? {};
+      const frame = paused.frame;
+      const geo = policy.gps_enabled || !validGeo(dr.geo) ? frame.geo : dr.geo;
+      if (!validGeo(geo)) {
+        setResumeError('failed');
+        return;
+      }
+
+      const controller = new AbortController();
+      resumeRequest.current = controller;
+      setIsResuming(true);
+      setResumeError(null);
+      const sensors = advancedDeadReckoningService;
+      const stopPendingSensors = () => sensors.stop();
+      controller.signal.addEventListener('abort', stopPendingSensors, { once: true });
+      try {
+        const starting = sensors.start(geo, {
+          accuracy: Number.isFinite(dr.accuracy) ? dr.accuracy : policy.manual_accuracy_m,
+          trusted: !policy.gps_enabled && dr.trusted === true,
+          distanceSinceAnchor: dr.distance ?? 0, mode: transportMode
+        });
+        if (policy.gps_enabled) {
+          // The saved marker is for display, never a new GPS measurement.
+          // Motion permission is optional while the GPS watcher is guiding the trip.
+          void starting.catch(error => console.warn('Motion tracking unavailable after interruption', error));
+          gpsResumeAnchor.current = { geo, floor: frame.floor, resumedAt: Date.now() };
+          gpsFixRef.current = null;
+          setGpsTimestamp(null);
+          setHasPreciseGps(false);
+        } else {
+          await starting;
+          if (!sensors.isActive) throw new Error('motion');
+        }
+        if (controller.signal.aborted || document.hidden || pauseRef.current !== paused) return;
+        resetProgress(dr.routeM ?? frame.routeM, dr.distance ?? 0, dr.snappedGeo ?? frame.geo, dr.discrepancy);
+        lastDrFix.current = null;
+        setUserLocation([geo.lat, geo.lng]);
+        setDrPosition(geo);
+        setDrTimestamp(null);
+        setDrStepTimestamp(null);
+        setPositionClock(Date.now());
+        updatePause(null);
+      } catch {
+        if (!controller.signal.aborted && pauseRef.current === paused) setResumeError('sensorError');
+      } finally {
+        controller.signal.removeEventListener('abort', stopPendingSensors);
+        if (resumeRequest.current === controller) {
+          resumeRequest.current = null;
+          setIsResuming(false);
+        }
+      }
+      return;
+    }
     if (!policy.gps_enabled && !(qrAnchorRef.current?.timestamp >= paused.startedAt && isFresh(qrAnchorRef.current.timestamp))) {
       if (!paused.dr?.geo || !Number.isFinite(paused.dr.accuracy)
         || !window.confirm(language === 'fa' ? 'آیا دقیقاً در محل توقف قبلی هستید؟ اگر جابه‌جا شده‌اید، لغو کنید و QR محل فعلی را اسکن کنید.'
@@ -1830,6 +1893,7 @@ const RoutingPage = () => {
   };
 
   const startRouting = () => {
+    gpsResumeAnchor.current = null;
     cancelResume();
     updatePause(null);
     if (!routeData?.steps?.length || !routeGeo) return;
@@ -2549,6 +2613,7 @@ const RoutingPage = () => {
               )}
               {isRoutingActive && !isDemoMode && (
                 <RngPauseControl paused={isPaused} busy={isResuming} text={pauseText}
+                  interrupted={pausedNavigation?.reason === 'background'} error={resumeError} retryLabel={qrText.retry}
                   onClick={isPaused ? resumeNavigation : pauseNavigation} />
               )}
               <div

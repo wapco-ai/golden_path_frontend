@@ -117,6 +117,38 @@ async function walk(page, count, bearing = 0) {
   }
 }
 
+test('after a call motion navigation retries denied permission and resumes the saved walking distance', async ({ page }) => {
+  await setup(page, 40);
+  await walk(page, 12);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const state = page.locator('.routing-page');
+  await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
+  expect(saved.dr.distance).toBeGreaterThan(0);
+  await page.clock.fastForward(120000);
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    DeviceMotionEvent.requestPermission = () => Promise.resolve('denied');
+  });
+  await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
+  await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+  await expect(page.getByRole('status').filter({ hasText: 'حسگر حرکت فعال نشد' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'اصلاح مسیر با QR' })).toBeVisible();
+  await page.evaluate(() => { DeviceMotionEvent.requestPermission = () => Promise.resolve('granted'); });
+  await page.getByRole('button', { name: 'تلاش دوباره', exact: true }).click();
+  await expect(state).toHaveAttribute('data-navigation-mode', 'live');
+  await expect(state).toHaveAttribute('data-current-step', String(saved.step));
+  await walk(page, 1);
+  await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  const after = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
+  expect(after.dr.distance - saved.dr.distance).toBeCloseTo(DEFAULT_NAVIGATION_POLICY.step_length_m);
+  expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
+});
+
 test('a timed escalator changes the basemap after the transfer step without GPS or a tap', async ({ page }) => {
   const imageRequests = [];
   page.on('request', request => {
