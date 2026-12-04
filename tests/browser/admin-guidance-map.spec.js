@@ -190,30 +190,29 @@ test('nearby confirmation lists the same floor and preserves a draft when inspec
   const point = (id, title, floor, longitude) => ({
     id, title, floor, latitude: 36.288, longitude, coverage_radius_m: 25, images: [],
   });
+  // The add form starts at GUIDANCE_CENTER and zoom 16. Pick a blank spot
+  // 32 CSS pixels east of its draggable marker; saved pins in this form are
+  // informational, so selection is independent of overview cluster rendering.
+  const pickOffset = 32;
+  const longitude = 59.6157 + pickOffset * 360 / (512 * 2 ** 16);
   const { writes, errors } = await setupGuidanceMap(page, [
-    point(1, 'نقطهٔ همکف', 0, 59.6157),
-    point(2, 'نقطهٔ قدیمی غرب', -1, 59.615655),
-    point(3, 'نقطهٔ قدیمی شرق', -1, 59.615745),
+    point(1, 'نقطهٔ همکف', 0, longitude),
+    point(2, 'نقطهٔ قدیمی غرب', -1, longitude - 0.00005),
+    point(3, 'نقطهٔ قدیمی شرق', -1, longitude + 0.00005),
   ]);
 
   await page.getByLabel('طبقهٔ نقشه').selectOption('-1');
   await expect(page.locator('.guidance-overview__status')).toHaveText('۲ نقطه');
-  const canvas = page.getByRole('region', { name: 'نقشه نقاط راهنما' }).locator('canvas');
-  const addAtLocation = page.getByRole('button', { name: 'افزودن نقطه راهنما در این محل' });
-  // Wait for the saved points to render. At the overview zoom the midpoint
-  // is occupied by a cluster; zoom around the same center before adding there.
-  await expect(async () => {
-    await canvas.click({ timeout: 4000 });
-    await expect(page.locator('.guidance-overview__group')).toContainText('۲ نقطه در این گروه', { timeout: 1500 });
-  }).toPass({ timeout: 15000 });
-  const zoomIn = page.locator('.guidance-overview__canvas .maplibregl-ctrl-zoom-in');
-  await expect(async () => {
-    if (await zoomIn.isEnabled()) await zoomIn.click();
-    await canvas.click({ timeout: 4000 });
-    await expect(addAtLocation).toBeVisible({ timeout: 1500 });
-  }).toPass({ timeout: 15000 });
-  await addAtLocation.click();
+  await page.locator('.add-admin-btn').click();
   const add = page.getByRole('dialog', { name: 'افزودن نقطه راهنما' });
+  await expect(add.locator('#guidance-floor')).toHaveValue('-1');
+  const canvas = add.locator('.guidance-modal__map canvas');
+  await expect(canvas).toBeVisible();
+  await expect(async () => {
+    const { width, height } = await canvas.boundingBox();
+    await canvas.click({ position: { x: width / 2 + pickOffset, y: height / 2 } });
+    await expect(add.locator('.guidance-modal__coordinates')).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 12000 });
   await add.getByLabel('عنوان').fill('پیش‌نویس نقطه جدید');
   const review = add.getByRole('list', { name: 'نقاط نزدیک' });
   await add.locator('.guidance-modal__save').click();
