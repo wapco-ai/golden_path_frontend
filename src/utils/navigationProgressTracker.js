@@ -67,7 +67,10 @@ export class NavigationProgressTracker {
     if (total > 0 && (!projection || projection.lateralDistanceM > policy.gps_progress_accuracy_m)) return unchanged;
     if (projection) {
       // A single jump across a courtyard boundary must not switch its images.
-      this.confirmedRouteM = Math.max(this.confirmedRouteM ?? startM, Math.min(this.routeM, projection.routeM));
+      // Keeping progress inside the last pair also allows a confirmed return through the gate.
+      const lower = Math.min(this.routeM, projection.routeM);
+      const upper = Math.max(this.routeM, projection.routeM);
+      this.confirmedRouteM = Math.min(upper, Math.max(lower, this.confirmedRouteM ?? startM));
       this.along = projection.alongDistanceM;
       this.routeM = projection.routeM;
     }

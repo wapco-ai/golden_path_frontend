@@ -207,4 +207,6 @@ test('two distinct accepted observations confirm advancement for guidance area s
   assert.ok(tracker.confirmedRouteM > previous);
   fix(2, 105000);
   assert.ok(tracker.confirmedRouteM > previous);
+  fix(2, 106000);
+  assert.equal(tracker.confirmedRouteM, previous);
 });
