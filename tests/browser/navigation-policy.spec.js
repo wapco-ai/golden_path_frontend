@@ -158,6 +158,8 @@ test('walking through weak and missing GPS keeps the guide moving and confirms G
   await expect(image).toHaveAttribute('src', /walking-entry/);
   await sendGps(19, 18);
   expect(await meters()).toBeCloseTo(0, 1);
+  await page.clock.fastForward(7000);
+  expect(await meters()).toBeCloseTo(0, 1);
   await walk(page, 57, null);
   await page.clock.runFor(2200);
   expect(await meters()).toBeGreaterThan(30);

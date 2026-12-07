@@ -27,6 +27,7 @@ class AdvancedDeadReckoningService {
     this._lastGpsAt = null;
     this._lastMotionAt = null;
     this._sensorTimer = null;
+    this._awaitingMotion = false;
     this.geoPosition = null;
     this.geoPath = [];
     this.listeners = new Set();
@@ -299,8 +300,14 @@ class AdvancedDeadReckoningService {
           this.positionTimestamp = null;
           this._emit('anchorNeeded');
         }
-        if (Date.now() - (this._lastMotionAt ?? startedAt) >= 5000) {
-          this.stop();
+        if (this.isActive && Date.now() - (this._lastMotionAt ?? startedAt) >= 5000) {
+          if (this.walking) {
+            // Walking can resume after the browser goes quiet, so keep its listeners attached.
+            this._awaitingMotion = true;
+            this.isActive = false;
+            this.positionTimestamp = null;
+            this.stepTimestamp = null;
+          } else this.stop();
           this._emit('sensorsUnsupported');
         }
       }, 5000);
@@ -316,6 +323,7 @@ class AdvancedDeadReckoningService {
   _stopSensors() {
     clearInterval(this._sensorTimer);
     this._sensorTimer = null;
+    this._awaitingMotion = false;
     if (typeof window === 'undefined') return;
     window.removeEventListener('devicemotion', this.motionHandler);
     window.removeEventListener('deviceorientationabsolute', this.orientationHandler);
@@ -323,7 +331,7 @@ class AdvancedDeadReckoningService {
   }
 
   _handleMotion(e) {
-    if (!this.isActive) return;
+    if (!this.isActive && !this._awaitingMotion) return;
     const receivedAt = Date.now();
     if (!this.policy.gps_enabled) this._trackHeadingRotation(e.rotationRate, receivedAt);
     if (this._paused) return;
@@ -337,6 +345,11 @@ class AdvancedDeadReckoningService {
     if (withGravity === null && linear === null) return;
     this.motionSamples += 1;
     this._lastMotionAt = receivedAt;
+    if (this._awaitingMotion) {
+      this._awaitingMotion = false;
+      this.isActive = true;
+      this._emit('serviceStateChanged');
+    }
 
     const mode = withGravity !== null ? 'gravity' : 'linear';
     if (mode !== this._motionMode) {
@@ -441,7 +454,7 @@ class AdvancedDeadReckoningService {
 
   processGpsData(position, accuracy, timestamp = Date.now()) {
     if (!getNavigationPolicy().gps_enabled) return false;
-    if (!this.isActive) return true;
+    if (!this.isActive && !this._awaitingMotion) return true;
     if (validGps(position, accuracy, timestamp)
       && (this._lastGpsAt === null || timestamp > this._lastGpsAt)) {
       const anchored = isFresh(this.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE);
