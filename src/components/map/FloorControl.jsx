@@ -8,7 +8,7 @@ import { canUserSelectMapFloor } from '../../utils/floorControlPolicy';
 import { setSessionFloor } from '../../utils/sessionFloor';
 import '../../styles/FloorControl.css';
 
-export default function FloorControl({ otherMenuOpen = false, onOpen, onChange, request = null, routeFloor = null, style, className = '', hidden = false }) {
+export default function FloorControl({ otherMenuOpen = false, onOpen, onChange, request = null, routeFloor = null, syncRouteFloor = true, style, className = '', hidden = false }) {
   const location = useLocation();
   const language = useLangStore(state => state.language);
   const text = floorMessages[language] || floorMessages.fa;
@@ -28,10 +28,10 @@ export default function FloorControl({ otherMenuOpen = false, onOpen, onChange, 
   const topMenu = style?.top !== undefined;
 
   useEffect(() => {
-    if (!manualSelectionAllowed && normalizedRouteFloor !== null) {
+    if (syncRouteFloor && !manualSelectionAllowed && normalizedRouteFloor !== null) {
       setSessionFloor(normalizedRouteFloor);
     }
-  }, [manualSelectionAllowed, normalizedRouteFloor]);
+  }, [manualSelectionAllowed, normalizedRouteFloor, syncRouteFloor]);
 
   useEffect(() => {
     if (!loading && !error && floors.length === 1 && !request && !locked && manualSelectionAllowed) setSessionFloor(floors[0].floor);

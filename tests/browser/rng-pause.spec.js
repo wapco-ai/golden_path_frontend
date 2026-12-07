@@ -228,9 +228,12 @@ test('pause freezes progress and audio through GPS movement, visibility changes 
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'paused');
   const index = await state(page).getAttribute('data-current-step');
   const plays = await page.evaluate(() => window.audioPlays);
+  const instruction = page.locator('.instruction-text');
+  const stoppedInstruction = await instruction.innerText();
+  await page.getByRole('button', { name: 'پیش‌نمایش گام بعدی' }).click();
+  await expect(instruction).not.toHaveText(stoppedInstruction);
   await page.evaluate(() => {
     window.sendGps(36.289, 59.615);
-    document.querySelector('.direction-icon-rng').click();
     Object.defineProperty(document, 'hidden', { configurable: true, value: true });
     document.dispatchEvent(new Event('visibilitychange'));
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
@@ -243,6 +246,7 @@ test('pause freezes progress and audio through GPS movement, visibility changes 
   await page.reload();
   await expect(resume(page)).toBeVisible();
   await expect(state(page)).toHaveAttribute('data-current-step', index);
+  await expect(instruction).toHaveText(stoppedInstruction);
   await page.evaluate(() => { window.gpsFix = { lat: 36.2884, lng: 59.615 }; });
   await resume(page).click();
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');

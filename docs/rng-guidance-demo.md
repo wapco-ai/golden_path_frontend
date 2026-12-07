@@ -17,6 +17,9 @@ Its accessible name and navigation diagnostic data attributes are retained.
 - Clicking the existing direction icon previews the next step, including the final
   segment, and wraps to the first. Real sensor movement cannot advance the demo.
   The existing Start button exits demo and starts real navigation from the origin.
+- During a pause, the arrow previews the remaining steps through the final step.
+  The map, photo and instruction follow the preview. The saved position, floor
+  and remaining escalator time are used when navigation resumes.
 - Progress reads fromM before routeM and never guesses index/(stepCount-1).
   The final segment remains active until near the actual destination.
 - RNG requests source=guidance_points. NO_MATCH clears the image. An older backend

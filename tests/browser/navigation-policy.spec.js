@@ -182,11 +182,26 @@ test('a timed escalator changes the basemap after the transfer step without GPS 
 
   await page.clock.fastForward(3000);
   await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  const saved = await page.evaluate(() => sessionStorage.getItem('rngPausedNavigation'));
+  await next.click();
+  await expect(instruction).toContainText('حرکت در طبقهٔ مقصد');
+  await page.clock.runFor(450);
+  await expect.poll(() => imageRequests.at(-1)?.floor).toBe(1);
+  expect(await latitude()).toBeCloseTo(exitLat, 7);
+  await next.press('Enter');
+  await next.press('Space');
+  await expect(next).toBeDisabled();
+  await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+  await expect(state).toHaveAttribute('data-current-step', '1');
+  expect(await page.evaluate(() => sessionStorage.getItem('rngPausedNavigation'))).toBe(saved);
   await page.clock.fastForward(20000);
   expect(await floor()).toBe('0');
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'ادامه مسیر', exact: true }).click();
-  await page.clock.fastForward(2000);
+  await expect(instruction).toContainText('در حال تغییر طبقه با پله‌برقی');
+  await page.clock.runFor(450);
+  expect(await latitude()).toBeCloseTo(entryLat, 7);
+  await page.clock.fastForward(1550);
   expect(await floor()).toBe('0');
   await page.clock.fastForward(8000);
   await expect(state).toHaveAttribute('data-current-step', '2');
