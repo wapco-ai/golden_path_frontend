@@ -184,14 +184,17 @@ test('GPS at 8–25 m can initialize an unanchored DR; invalid and stale fixes c
   }
 });
 
-test('a browser exposing sensor APIs but delivering no data cannot stay falsely active', async (t) => {
+test('walking motion becomes inactive without data and restarts when valid motion resumes', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
   const sensors = setupSensors();
   await deadReckoning.start(initialPosition);
   t.mock.timers.tick(5001);
   assert.equal(deadReckoning.isActive, false);
-  assert.equal(sensors.listeners('devicemotion'), 0);
+  assert.equal(sensors.listeners('devicemotion'), 1);
   assert.equal(deadReckoning.positionTimestamp, null);
+  simulateWalk(sensors, [9.8, 9.8, 10.5, 12.4, 13, 11, 9.6, 9.2, 9.7, 9.8, 9.8, 9.8]);
+  assert.equal(deadReckoning.isActive, true);
+  assert.ok(deadReckoning.walkedDistance > 0);
 });
 
 test('a recent GPS reading delivered after a step still corrects drift', async () => {
