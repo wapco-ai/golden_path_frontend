@@ -3,10 +3,10 @@ import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.j
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin }) => {
+  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId }) => {
     const middle = stepTest ? 0.15 : 0.5;
     const coordinates = [[59.615, 36.287], [59.615, 36.287 + length * middle / 111195], [59.615, 36.287 + length / 111195]];
     const meters = value => value / 111195;
@@ -17,7 +17,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     const upper = [exit, [exit[0], exit[1] + meters(length)]];
     const state = { origin: { name: 'مبدأ', coordinates: [36.287, 59.615], floor: 0,
       ...(gpsOrigin && { source: 'gps', accuracy: 5, timestamp: Date.now() }) },
-      destination: { name: 'مقصد', coordinates: [coordinates[2][1], 59.615], floor: 0 },
+      destination: { name: 'مقصد', coordinates: [coordinates[2][1], 59.615], floor: 0, ...(destinationPoiId && { poiId: destinationPoiId }) },
       routeGeo: { type: 'Feature', geometry: { type: 'LineString', coordinates },
         properties: { floor: 0, distanceMeters: length, durationSeconds: length,
           ...(nearby ? { nearbyDestination: { coordinates: [coordinates[2][1], 59.615], floor: 0, label: nearby.label } } : {}) } },
@@ -82,7 +82,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         else emitMotion(acceleration);
       });
     };
-  }, { length, stepTest, nearby, multifloor, gpsOrigin });
+  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: { policy: DEFAULT_NAVIGATION_POLICY, version: 1, walk_speed_mps: 1.2 } }));
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
@@ -116,6 +116,27 @@ async function walk(page, count, bearing = 0) {
     await page.clock.runFor(20);
   }
 }
+
+test('destination image appears on final step only if route image is unavailable and on arrival', async ({ page }) => {
+  await setup(page, 40, false, false, null, false, false, 951);
+  await page.route('**/api/v1/landmark-places?*', route => route.fulfill({ json: {
+    places: { landmarkPlaces: [{ id: '951', title: 'مقصد', image: '/destination-photo.png' }] }
+  } }));
+  await page.route('**/api/v1/landmark-view-image?*', route => route.fulfill({ json: {
+    status: 'NO_MATCH', source: 'guidance_points', image: null
+  } }));
+  await page.route('**/destination-photo.png', route => route.fulfill({
+    contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6aQAAAAASUVORK5CYII=', 'base64')
+  }));
+  await walk(page, 30);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-current-step', '1');
+  await page.clock.runFor(2500);
+  await expect(page.locator('.live-landmark-image')).toHaveAttribute('src', /destination-photo/);
+  await walk(page, 28);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'arrived');
+  await expect(page.locator('.live-landmark-image')).toHaveAttribute('src', /destination-photo/);
+});
 
 test('after a call motion navigation retries denied permission and resumes the saved walking distance', async ({ page }) => {
   await setup(page, 40);
