@@ -462,7 +462,10 @@ class AdvancedDeadReckoningService {
         const seconds = Math.max(0, (timestamp - this._lastGpsFix.timestamp) / 1000);
         if (distance(position, this._lastGpsFix) > this.maxSpeed * seconds + accuracy + this._lastGpsFix.accuracy) return false;
       }
-      if (anchored && this.positionAccuracy !== null && this.positionAccuracy < accuracy
+      // Consistent walking fixes within the progress budget can follow real motion
+      // even when a new fix reports slightly lower accuracy than the last one.
+      const preciseWalkingFix = this.walking && this._lastGpsFix && accuracy <= this.policy.gps_progress_accuracy_m;
+      if (anchored && !preciseWalkingFix && this.positionAccuracy !== null && this.positionAccuracy < accuracy
         && (accuracy > Math.max(6, this.positionAccuracy * 1.5)
           || distance(position, this.geoPosition) > accuracy + this.positionAccuracy)) return false;
       this._calibrateStride(position, accuracy, timestamp);
