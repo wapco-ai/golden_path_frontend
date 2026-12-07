@@ -11,7 +11,7 @@ const line = [[59.615,36.287],[59.6151,36.287]];
 const place = (floor, id) => ({ id:String(id), title:'مکان آزمایشی', floor, coordinates:[36.287,59.615], address:'حرم', subGroupValue:`poi-${id}` });
 
 async function setup(page, options = {}) {
-  const requests = [], tiles = [], errors = [];
+  const requests = [], tiles = [], errors = [], entranceRequests = [];
   let floorRequests = 0;
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
@@ -27,6 +27,8 @@ async function setup(page, options = {}) {
     } else if (path.endsWith('/route-endpoint-label') && options.endpointLabel) {
       options.endpointLabel(url.searchParams);
       json = {label:{name:'عنوان نقطه روی نقشه',nearby:false}};
+    } else if (path.endsWith('/area-doors')) {
+      entranceRequests.push(url.search);
     } else if (path.endsWith('/floors')) {
       floorRequests++;
       if (options.failFirstFloors && floorRequests === 1) return route.fulfill({status:503,json:{message:'unavailable'}});
@@ -53,7 +55,7 @@ async function setup(page, options = {}) {
   await page.route('**/map-styles/**/style*.json', route => route.fulfill({json:{version:8,glyphs:'http://localhost:8080/glyphs/{fontstack}/{range}.pbf',sources:{},layers:[{id:'background',type:'background',paint:{'background-color':'#e8e5dd'}}]}}));
   await page.route('**/tiles/**', route => { tiles.push(route.request().url()); return route.fulfill({status:204}); });
   await page.route('**/tms/**', route => route.fulfill({status:204}));
-  return {requests,tiles,errors};
+  return {requests,tiles,errors,entranceRequests};
 }
 
 async function chooseFloor(page, name) {
@@ -103,7 +105,7 @@ for (const width of [360,430]) test(`mobile ${width}: floor control follows the 
 
 test('map taps preserve origin floor while the destination is chosen on another floor', async ({page}) => {
   await page.setViewportSize({width:430,height:932});
-  const {requests,tiles,errors} = await setup(page);
+  const {requests,tiles,errors,entranceRequests} = await setup(page);
   await page.goto('/#/mpr');
   await tapMap(page);
   await expect(page.locator('.map-current-location input')).toHaveValue(/همکف/);
@@ -128,6 +130,8 @@ test('map taps preserve origin floor while the destination is chosen on another 
   expect(requests.at(-1).origin.floor).toBe(-1); expect(requests.at(-1).destination.floor).toBe(0);
   await expect(page.locator('.route-request-loader')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('qrLat'))).toBeNull();
+  expect(requests[0].destination.type).toBe('coordinate');
+  expect(entranceRequests).toEqual([]);
   expect(errors).toEqual([]);
 });
 
@@ -151,7 +155,7 @@ test('search distinguishes identical names and coordinates on different floors',
 
 test('the floor button stays usable in origin and destination map-picking mode', async ({page}) => {
   await page.setViewportSize({width:390,height:844});
-  const {requests,errors} = await setup(page);
+  const {requests,errors,entranceRequests} = await setup(page);
   await page.goto('/#/mpr');
   await page.locator('.map-current-location').click();
   await page.locator('.map-option-item').first().click();
@@ -163,6 +167,8 @@ test('the floor button stays usable in origin and destination map-picking mode',
   await tapMap(page);
   await expect.poll(() => requests.length).toBeGreaterThan(0);
   expect(requests[0].origin.floor).toBe(-1); expect(requests[0].destination.floor).toBe(1);
+  expect(requests[0].destination.type).toBe('coordinate');
+  expect(entranceRequests).toEqual([]);
   expect(errors).toEqual([]);
 });
 
