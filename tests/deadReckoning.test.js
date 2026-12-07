@@ -197,6 +197,19 @@ test('walking motion becomes inactive without data and restarts when valid motio
   assert.ok(deadReckoning.walkedDistance > 0);
 });
 
+test('a precise walking fix can follow movement despite slightly lower reported accuracy', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  setupSensors();
+  await deadReckoning.start(initialPosition);
+  assert.equal(deadReckoning.processGpsData(initialPosition, 2), true);
+  t.mock.timers.tick(3000);
+  const walked = { ...initialPosition, lat: initialPosition.lat + 8 / 111195 };
+  assert.equal(deadReckoning.processGpsData(walked, 3), true);
+  t.mock.timers.tick(3000);
+  const jumped = { ...initialPosition, lat: initialPosition.lat + 75 / 111195 };
+  assert.equal(deadReckoning.processGpsData(jumped, 3), false);
+});
+
 test('a recent GPS reading delivered after a step still corrects drift', async () => {
   const sensors = setupSensors();
   await deadReckoning.start(initialPosition);

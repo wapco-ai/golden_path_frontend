@@ -128,6 +128,8 @@ async function walk(page, count, bearing = 0) {
 test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {
   test.setTimeout(90000);
   await setup(page, 46, true, false, null, false, true, null, true);
+  // Keep the simulated GPS cadence independent of browser and machine load.
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 5000)));
   const state = page.locator('.routing-page');
   const image = page.locator('.live-landmark-image');
   const meters = () => page.evaluate(() => (window.rngMap.getCenter().lat - 36.287) * 111195);
@@ -182,6 +184,7 @@ test('walking through weak and missing GPS keeps the guide moving and confirms G
 
   for (const position of [23, 31, 39]) {
     await sendGps(position, 3);
+    expect(await meters()).toBeCloseTo(position, 1);
     await page.clock.fastForward(2500);
   }
   await sendGps(46, 2);
