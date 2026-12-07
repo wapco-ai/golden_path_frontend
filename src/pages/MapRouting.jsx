@@ -59,8 +59,6 @@ const MapRoutingPage = () => {
   const [entryTarget, setEntryTarget] = useState('destination');
   const [selectedEntry, setSelectedEntry] = useState(null);
   const [tempDestination, setTempDestination] = useState(null);
-  const [mapTapCount, setMapTapCount] = useState(0);
-  const [lastTapInput, setLastTapInput] = useState(null);
 
   // New states for recent search options menu
   const [activeRecentMenuIndex, setActiveRecentMenuIndex] = useState(null);
@@ -1037,10 +1035,6 @@ const MapRoutingPage = () => {
   const handleSwapLocations = () => {
     cancelEndpointSelection();
 
-    setMapTapCount(0);
-    setLastTapInput(null);
-
-
     if (!selectedDestination && userLocation) {
       const destData = {
         ...userLocation,
@@ -1236,7 +1230,7 @@ const MapRoutingPage = () => {
     }
   }, []);
 
-  const requestAreaDoors = useCallback(async ({ areaGroupId, areaId, lat, lon, floor = getSessionFloor(), destination, target = 'destination' }) => {
+  const requestAreaDoors = useCallback(async ({ areaGroupId, areaId, floor = getSessionFloor(), destination, target = 'destination' }) => {
     endpointSelectionRequest.current?.abort();
     const selection = new AbortController();
     endpointSelectionRequest.current = selection;
@@ -1251,18 +1245,12 @@ const MapRoutingPage = () => {
         ? { lat: userLocation.coordinates[0], lon: userLocation.coordinates[1], floor: originFloor, ...doorEndpoint(userLocation) }
         : null;
       const response = await fetchAreaDoors({
-        areaGroupId, areaId, lat, lon, floor, lang: language, target, origin,
+        areaGroupId, areaId, floor, lang: language, target, origin,
         mode: routeMode(transportMode), gender: gender === 'family' ? 'both' : gender, signal: selection.signal
       });
       if (selection.signal.aborted) return;
       const area = response?.data?.area;
-      const mapPoint = destination?.fromMapSelection && !isAreaResult(destination);
-      if (mapPoint && response?.data?.restrictedArea) {
-        destination = { ...destination, kind: 'area', areaId: area.id, name: area.name || destination.name };
-        setTempDestination(destination);
-        setEntryTarget('destination');
-        setShowEntryModal(true);
-      } else if (mapPoint || (destination?.privateArea && response?.status === 'ok' && !response.data.doors?.length)) {
+      if (destination?.privateArea && response?.status === 'ok' && !response.data.doors?.length) {
         setShowEntryModal(false);
         setTempDestination(null);
         setSelectedDestination(destination);
@@ -1270,7 +1258,7 @@ const MapRoutingPage = () => {
         return;
       }
       if (destination && response?.data?.requiresOrigin) {
-        setPendingEntrance({ areaGroupId, areaId, lat, lon, floor, destination });
+        setPendingEntrance({ areaGroupId, areaId, floor, destination });
         setSelectedDestination(null);
         setTempDestination(null);
         setShowEntryModal(false);
@@ -1307,11 +1295,6 @@ const MapRoutingPage = () => {
       setMapEntryDoors(nextDoors);
     } catch (error) {
       if (selection.signal.aborted) return;
-      if (destination?.fromMapSelection && !isAreaResult(destination) && [400, 404].includes(error.status)) {
-        setSelectedDestination(destination);
-        sessionStorage.setItem('currentDestination', JSON.stringify(destination));
-        return;
-      }
       console.error('failed to fetch area doors', error);
       setAreaDoorsStatus('error');
       setAreaDoorsData(null);
@@ -1335,11 +1318,6 @@ const MapRoutingPage = () => {
 
   useEffect(() => {
     if (!showEntryModal && areaDoorsStatus && areaDoorsStatus !== 'loading' && !mapEntryDoors.length && tempDestination) {
-      if (tempDestination.fromMapSelection && tempDestination.coordinates) {
-        setSelectedDestination(tempDestination);
-        sessionStorage.setItem('currentDestination', JSON.stringify(tempDestination));
-      }
-
       setTempDestination(null);
       setSelectedEntry(null);
     }
@@ -1378,6 +1356,7 @@ const MapRoutingPage = () => {
       ...(fix && { source: 'gps', accuracy: fix.accuracy, timestamp: fix.timestamp })
     };
 
+    cancelEndpointSelection();
     clearFloorRequest();
     setIsChoosingFromMap(false);
     setIsSelectingFromMap(false);
@@ -1386,9 +1365,9 @@ const MapRoutingPage = () => {
     setAreaDoorsStatus(null);
     setMapEntryDoors([]);
     if (isDestination) {
-      setSelectedDestination(null);
       setPendingEntrance(null);
-      requestAreaDoors({ lat: latlng.lat, lon: latlng.lng, floor, destination: point });
+      setSelectedDestination(point);
+      sessionStorage.setItem('currentDestination', JSON.stringify(point));
       setShowDestinationModal(false);
       setShowEntryModal(false);
       setTempDestination(null);
@@ -1468,73 +1447,15 @@ const MapRoutingPage = () => {
       return;
     }
 
-    // Handle landmark clicks
-    if (!isSelectingFromMap && feature?.properties?.isLandmark) {
+    if (feature?.properties?.isLandmark) {
       handleLandmarkSelect(feature.properties);
       return;
     }
 
-    // NEW: Direct map tap functionality
-    if (!isSelectingFromMap) {
-      // Determine which input to fill
-      let inputToFill = null;
-
-      if (mapTapCount === 0) {
-        // First tap - determine which is empty
-        if (!userLocation && !selectedDestination) {
-          // Both empty - fill origin first
-          inputToFill = 'origin';
-        } else if (!userLocation && selectedDestination) {
-          // Only origin empty
-          inputToFill = 'origin';
-        } else if (userLocation && !selectedDestination) {
-          // Only destination empty
-          inputToFill = 'destination';
-        } else {
-          // Both already filled - do nothing
-          return;
-        }
-      } else if (mapTapCount === 1) {
-        // Second tap - fill the other input
-        if (lastTapInput === 'origin' && !selectedDestination) {
-          inputToFill = 'destination';
-        } else if (lastTapInput === 'destination' && !userLocation) {
-          inputToFill = 'origin';
-        } else {
-          // Both already filled or invalid state
-          return;
-        }
-      } else {
-        // Already tapped twice - no more taps
-        return;
-      }
-
-      // Get proper location name based on which input we're filling
-      const locName = inputToFill === 'origin'
-        ? intl.formatMessage({ id: 'mapSelectedLocationFromMap' })
-        : intl.formatMessage({ id: 'mapSelectedLocation' });
-
-      // Create location object
-      const locationData = {
-        floor: mapFloor,
-        name: locName,
-        location: locName, // Use same name for location field
-        coordinates: [latlng.lat, latlng.lng],
-        fromMapSelection: true
-      };
-
-      // Fill the appropriate input
-      if (inputToFill === 'origin') {
-        setUserLocation(locationData);
-        sessionStorage.setItem('currentOrigin', JSON.stringify(locationData));
-        setLastTapInput('origin');
-        setMapTapCount(prev => prev + 1);
-      } else if (inputToFill === 'destination') {
-        setPendingEntrance(null);
-        requestAreaDoors({ lat: latlng.lat, lon: latlng.lng, floor: mapFloor, destination: locationData });
-        setLastTapInput('destination');
-        setMapTapCount(prev => prev + 1);
-      }
+    if (!userLocation) {
+      selectMapEndpoint('origin', latlng, null, mapFloor);
+    } else if (!selectedDestination) {
+      selectMapEndpoint('destination', latlng, null, mapFloor);
     }
   };
 
@@ -1552,12 +1473,6 @@ const MapRoutingPage = () => {
       setShowOriginModal(true);
     }
   };
-
-  useEffect(() => {
-
-    setMapTapCount(0);
-    setLastTapInput(null);
-  }, [userLocation, selectedDestination]);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
