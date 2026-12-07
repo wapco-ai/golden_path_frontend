@@ -65,6 +65,7 @@ const RoutingPage = () => {
   const pauseKey = useMemo(() => pauseRouteKey(routeGeo, destination, transportMode, gender),
     [routeGeo, destination, transportMode, gender]);
   const [pausedNavigation, setPausedNavigation] = useState(() => readPausedNavigation(pauseKey));
+  const [pausedPreviewStep, setPausedPreviewStep] = useState(null);
   const pauseRef = useRef(pausedNavigation);
   const savedTransferTime = pausedNavigation?.escalatorRemainingMs;
   const escalatorClock = useRef(Number.isFinite(savedTransferTime) && savedTransferTime >= 0
@@ -79,6 +80,7 @@ const RoutingPage = () => {
     setResumeError(null);
     pauseRef.current = value;
     setPausedNavigation(value);
+    setPausedPreviewStep(null);
     savePausedNavigation(value);
   }, []);
   const saveActivePause = useCallback(snapshot => {
@@ -1173,6 +1175,9 @@ const RoutingPage = () => {
   // One navigation frame feeds the image and map in both open/closed panel states.
   // In blind navigation, the raw DR estimate feeds the discrepancy calculation.
   const guideStep = routeData?.steps?.[currentStep];
+  const browsingPause = isPaused && pausedPreviewStep !== null && Boolean(routeData?.steps?.[pausedPreviewStep]);
+  const displayedIndex = browsingPause ? pausedPreviewStep : currentStep;
+  const displayedStep = routeData?.steps?.[displayedIndex];
   const blindWalking = !policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
   const escalator = blindWalking && isRoutingActive && !isDemoMode && routeData?.sourceGeo === routeGeo
     ? guideStep?.timedEscalator : null;
@@ -1182,7 +1187,7 @@ const RoutingPage = () => {
   const progressContext = `${pauseKey}|${guideStep?.segmentId ?? ''}|${guideStep?.floor ?? sessionFloor}`;
   const confirmedRouteM = policy.gps_enabled && confirmedProgress?.context === progressContext
     ? confirmedProgress.routeM : null;
-  const navigationFrame = useMemo(() => pausedNavigation?.frame || resolveNavigationFrame({
+  const trackingFrame = useMemo(() => pausedNavigation?.frame || resolveNavigationFrame({
     step: guideStep,
     stepIndex: currentStep,
     routeCoordinates: activeRouteCoordinates(routeGeo, guideStep),
@@ -1198,12 +1203,16 @@ const RoutingPage = () => {
       ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation, userHeading, liveHeading, sessionFloor: routeOriginFloor
   }), [pausedNavigation, guideStep, currentStep, routeGeo, isRoutingActive, isDemoMode,
     hasArrived, isDrActive, drPosition, userLocation, userHeading, routeOriginFloor, sessionFloor, drTimestamp, gpsTimestamp, positionClock, liveRouteM, confirmedRouteM, routePosition, liveHeading, policy.gps_enabled]);
+  const navigationFrame = useMemo(() => browsingPause ? resolveNavigationFrame({
+    step: displayedStep, stepIndex: displayedIndex,
+    routeCoordinates: activeRouteCoordinates(routeGeo, displayedStep), sessionFloor: trackingFrame.floor
+  }) : trackingFrame, [browsingPause, displayedStep, displayedIndex, routeGeo, trackingFrame]);
   useEffect(() => {
     if (isMultifloor(routeGeo) && (!isRoutingActive || isDemoMode)) setSessionFloor(navigationFrame.floor);
   }, [routeGeo, navigationFrame.floor, isRoutingActive, isDemoMode]);
   activeSnapshot.current = isRoutingActive && !isDemoMode && !isPaused
     ? {
-      key: pauseKey, step: currentStep, frame: navigationFrame, startedAt: Date.now(),
+      key: pauseKey, step: currentStep, frame: trackingFrame, startedAt: Date.now(),
       renderedGpsAt: gpsTimestamp,
       dr: {
         geo: drPosition, accuracy: drAccuracy, distance: advancedDeadReckoningService.distanceSinceAnchor,
@@ -1218,7 +1227,7 @@ const RoutingPage = () => {
   const routeImageKey = useMemo(() => JSON.stringify(routeGeo?.geometry || null), [routeGeo]);
   const previewingStep = navigationFrame.mode === 'preview' || navigationFrame.mode === 'demo';
   const guidanceContextKey = JSON.stringify([
-    routeImageKey, currentStep, navigationFrame.mode, navigationFrame.floor, language, effectiveHeading,
+    routeImageKey, displayedIndex, navigationFrame.mode, navigationFrame.floor, language, effectiveHeading,
     previewingStep ? navigationFrame.geo : null
   ]);
   const guidanceImage = useGuidanceImage({
@@ -1695,7 +1704,7 @@ const RoutingPage = () => {
   const pauseNavigation = () => {
     if (!isRoutingActive || pauseRef.current) return;
     cancelResume();
-    saveActivePause({ ...activeSnapshot.current, key: pauseKey, step: currentStep, frame: navigationFrame, startedAt: Date.now() });
+    saveActivePause({ ...activeSnapshot.current, key: pauseKey, step: currentStep, frame: trackingFrame, startedAt: Date.now() });
     audioRef.current?.pause();
     if (policy.gps_enabled) advancedDeadReckoningService.stop();
     else advancedDeadReckoningService.pause();
@@ -1968,11 +1977,12 @@ const RoutingPage = () => {
   const stepCount = routeData?.steps?.length ?? 0;
   const nextGuideStep = routeData?.steps?.[currentStep + 1];
   const guideInstruction = hasArrived ? rngText.arrived
-    : liveRouting ? liveStepInstruction(guideStep, rngText, finalStepContext(guideStep, routeData?.steps?.[currentStep - 1])) : guideStep?.instruction;
-  const confirmsFloor = liveRouting && guideStep?.type === 'stepChangeFloor' && !escalator;
-  const directionDisabled = hasArrived || isPaused || !routeGeo || !guideStep
-    || Boolean(escalator || (liveRouting && blindWalking && nextGuideStep?.timedEscalator))
-    || (liveRouting && !confirmsFloor && currentStep >= stepCount - 1);
+    : liveRouting ? liveStepInstruction(displayedStep, rngText, finalStepContext(displayedStep, routeData?.steps?.[displayedIndex - 1])) : displayedStep?.instruction;
+  const confirmsFloor = liveRouting && !isPaused && guideStep?.type === 'stepChangeFloor' && !escalator;
+  const waitingForEscalator = escalator || (liveRouting && blindWalking && nextGuideStep?.timedEscalator);
+  const directionDisabled = hasArrived || !routeGeo || !displayedStep || isResuming
+    || (!isPaused && Boolean(waitingForEscalator))
+    || (liveRouting && !confirmsFloor && displayedIndex >= stepCount - 1);
 
   const completeFloorTransfer = useCallback((nextIndex, floor, landing, manual) => {
     const dr = advancedDeadReckoningService;
@@ -2012,7 +2022,11 @@ const RoutingPage = () => {
 
   const handleDirectionIconClick = (event) => {
     event.stopPropagation();
-    if (directionDisabled || pauseRef.current) return;
+    if (directionDisabled) return;
+    if (pauseRef.current) {
+      setPausedPreviewStep(previous => Math.min((previous ?? currentStep) + 1, stepCount - 1));
+      return;
+    }
     if (liveRouting) {
       const nextStep = Math.min(currentStep + 1, stepCount - 1);
       if (confirmsFloor) {
@@ -2490,7 +2504,7 @@ const RoutingPage = () => {
           </div>
         )}
         <div className={`map-container-rng ${!showAllRoutesView && !showAlternativeRoutes && isInfoModalOpen ? 'dark-overlay' : 'No-dark-overlay'}`}>
-          <FloorControl routeFloor={navigationFrame.floor} style={{ top: 16, bottom: 'auto' }} />
+          <FloorControl routeFloor={navigationFrame.floor} syncRouteFloor={!browsingPause} style={{ top: 16, bottom: 'auto' }} />
           <RouteMap
             ref={routeMapRef}
             userLocation={navigationLocation}
@@ -2500,9 +2514,9 @@ const RoutingPage = () => {
             arrivalLabel={hasArrived ? guideInstruction : undefined}
             isOverviewMode={showAllRoutesView || showAlternativeRoutes}
             progressRouteM={navigationFrame.routeM}
-            showDrTrace={isRoutingActive && !isDemoMode}
+            showDrTrace={isRoutingActive && !isDemoMode && !browsingPause}
             routeSteps={routeData.steps}
-            currentStep={currentStep}
+            currentStep={displayedIndex}
             isInfoModalOpen={isInfoModalOpen}
             isMapModalOpen={isMapModalOpen}
             origin={origin}
@@ -2648,7 +2662,7 @@ const RoutingPage = () => {
 
                 {/* Current Guide Display */}
                 <div className="current-guide">
-                  {routeData.steps[currentStep] && (
+                  {displayedStep && (
                     <div className="guide-step active">
                       <p className="step-instruction">
                         <span
@@ -2656,7 +2670,7 @@ const RoutingPage = () => {
                           role="button"
                           tabIndex={directionDisabled ? -1 : 0}
                           aria-disabled={directionDisabled}
-                          aria-label={confirmsFloor ? ({ fa: 'تأیید رسیدن به طبقه مقصد', en: 'Confirm arrival on destination floor', ar: 'تأكيد الوصول إلى طابق الوجهة', ur: 'منزل پر پہنچنے کی تصدیق' })[language] : liveRouting ? rngText.nextLive : rngText.next}
+                          aria-label={confirmsFloor ? ({ fa: 'تأیید رسیدن به طبقه مقصد', en: 'Confirm arrival on destination floor', ar: 'تأكيد الوصول إلى طابق الوجهة', ur: 'منزل پر پہنچنے کی تصدیق' })[language] : isPaused ? rngText.previewNext : liveRouting ? rngText.nextLive : rngText.next}
                           onClick={handleDirectionIconClick}
                           onPointerDown={(event) => event.stopPropagation()}
                           onKeyDown={(event) => {
@@ -2666,16 +2680,16 @@ const RoutingPage = () => {
                             }
                           }}
                         >
-                          {renderDirectionArrow(routeData.steps[currentStep].direction)}
+                          {renderDirectionArrow(displayedStep.direction)}
                         </span>
                         <span className="instruction-text">
                           {guideInstruction}
-                          {escalator ? ` ${rngText.floorTransfer}` : ''}
+                          {escalator && !browsingPause ? ` ${rngText.floorTransfer}` : ''}
                           {confirmsFloor
                             ? ({ fa: ' پس از رسیدن، فلش را لمس کنید.', en: ' Tap the arrow after arriving.', ar: ' اضغط السهم بعد الوصول.', ur: ' پہنچنے کے بعد تیر دبائیں۔' })[language] : ''}
                         </span>
                         <span className="step-time">
-                          ({routeData.steps[currentStep].time})
+                          ({displayedStep.time})
                         </span>
                       </p>
                     </div>
