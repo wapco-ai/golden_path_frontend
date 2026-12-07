@@ -3,7 +3,7 @@ import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.j
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId }) => {
@@ -50,8 +50,14 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     sessionStorage.setItem('rngQrCorrectionHintSeen', '1');
     window.gpsCalls = 0;
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
-      getCurrentPosition() { window.gpsCalls++; }, watchPosition() { window.gpsCalls++; return 1; }, clearWatch() {}
+      getCurrentPosition() { window.gpsCalls++; },
+      watchPosition(success) { window.gpsCalls++; window.onGps = success; return 1; },
+      clearWatch() { window.onGps = null; }
     } });
+    window.sendWalkingGps = (meters, accuracy) => window.onGps({
+      timestamp: Date.now(),
+      coords: { latitude: 36.287 + meters / 111195, longitude: 59.615, accuracy }
+    });
     window.motionPermissionRequests = 0;
     window.DeviceMotionEvent = class extends Event {
       static requestPermission() {
@@ -84,7 +90,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     };
   }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
-  await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: { policy: DEFAULT_NAVIGATION_POLICY, version: 1, walk_speed_mps: 1.2 } }));
+  await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
+    policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled }, version: 1, walk_speed_mps: 1.2
+  } }));
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
   if (observeMap) {
@@ -116,6 +124,70 @@ async function walk(page, count, bearing = 0) {
     await page.clock.runFor(20);
   }
 }
+
+test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {
+  test.setTimeout(90000);
+  await setup(page, 46, true, false, null, false, true, null, true);
+  const state = page.locator('.routing-page');
+  const image = page.locator('.live-landmark-image');
+  const meters = () => page.evaluate(() => (window.rngMap.getCenter().lat - 36.287) * 111195);
+  const markerOffset = position => page.evaluate(meters => {
+    const map = window.rngMap;
+    const projected = map.project([59.615, 36.287 + meters / 111195]);
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const marker = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    return Math.hypot(marker.x + marker.width / 2 - canvas.x - projected.x,
+      marker.y + marker.height / 2 - canvas.y - projected.y);
+  }, position);
+  const sendGps = async (position, accuracy) => {
+    await page.evaluate(([position, accuracy]) => window.sendWalkingGps(position, accuracy), [position, accuracy]);
+    await page.clock.runFor(450);
+  };
+  await page.route('**/api/v1/landmark-view-image?*', route => {
+    const lat = Number(new URL(route.request().url()).searchParams.get('geo[lat]'));
+    const area = (lat - 36.287) * 111195 > 25 ? 'inner' : 'entry';
+    return route.fulfill({ json: { status: 'MATCH', source: 'guidance_points',
+      image: { url: `/walking-${area}.png` } } });
+  });
+  await page.route('**/walking-*.png', route => route.fulfill({
+    contentType: 'image/png',
+    body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6aQAAAAASUVORK5CYII=', 'base64')
+  }));
+  await sendGps(0, 3);
+  await page.clock.runFor(2200);
+  await expect(image).toHaveAttribute('src', /walking-entry/);
+  await sendGps(19, 18);
+  expect(await meters()).toBeCloseTo(0, 1);
+  await walk(page, 57, null);
+  await page.clock.runFor(2200);
+  expect(await meters()).toBeGreaterThan(30);
+  await expect(image).toHaveAttribute('src', /walking-inner/);
+  await walk(page, 23, null);
+  expect(await meters()).toBeCloseTo(46, 1);
+  expect(await markerOffset(46)).toBeLessThan(3);
+  await expect(state).toHaveAttribute('data-navigation-mode', 'live');
+  await expect(page.locator('.instruction-text')).not.toHaveText(arrivalMessage);
+
+  await sendGps(15, 2);
+  await sendGps(15, 2);
+  expect(await meters()).toBeCloseTo(46, 1);
+  await sendGps(15, 2);
+  expect(await meters()).toBeCloseTo(15, 1);
+  expect(await markerOffset(15)).toBeLessThan(3);
+  await expect(state).toHaveAttribute('data-current-step', '0');
+  await page.clock.runFor(2100);
+  await expect(image).toHaveAttribute('src', /walking-entry/);
+
+  for (const position of [23, 31, 39]) {
+    await sendGps(position, 3);
+    await page.clock.fastForward(2500);
+  }
+  await sendGps(46, 2);
+  await expect(state).toHaveAttribute('data-navigation-mode', 'live');
+  await page.clock.fastForward(650);
+  await sendGps(46, 2);
+  await expect(state).toHaveAttribute('data-navigation-mode', 'arrived');
+});
 
 test('destination image appears on final step only if route image is unavailable and on arrival', async ({ page }) => {
   await setup(page, 40, false, false, null, false, false, 951);

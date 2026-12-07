@@ -456,7 +456,7 @@ const RoutingPage = () => {
         if (snapshot && !pauseRef.current) {
           // A call can hide the page after the GPS callback but before React commits the marker.
           const fix = gpsFixRef.current;
-          const pendingFix = getNavigationPolicy().gps_enabled && fix && isFresh(fix.timestamp)
+          const pendingFix = !snapshot.gpsWalking && getNavigationPolicy().gps_enabled && fix && isFresh(fix.timestamp)
             && fix.floor === snapshot.frame.floor && fix.timestamp > (snapshot.renderedGpsAt ?? -Infinity)
             && fix.timestamp >= (advancedDeadReckoningService.positionTimestamp ?? -Infinity);
           const frame = pendingFix ? { ...snapshot.frame, geo: { lat: fix.lat, lng: fix.lng } } : snapshot.frame;
@@ -1180,6 +1180,7 @@ const RoutingPage = () => {
   const displayedIndex = browsingPause ? pausedPreviewStep : currentStep;
   const displayedStep = routeData?.steps?.[displayedIndex];
   const blindWalking = !policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
+  const gpsWalking = policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
   const escalator = blindWalking && isRoutingActive && !isDemoMode && routeData?.sourceGeo === routeGeo
     ? guideStep?.timedEscalator : null;
   const routePosition = escalator?.entry ?? snappedGeo;
@@ -1193,17 +1194,18 @@ const RoutingPage = () => {
     stepIndex: currentStep,
     routeCoordinates: activeRouteCoordinates(routeGeo, guideStep),
     isRoutingActive, isDemoMode, hasArrived, isDrActive,
-    drTimestamp, gpsTimestamp: policy.gps_enabled ? gpsTimestamp : null, now: positionClock,
+    drTimestamp: gpsWalking ? null : drTimestamp,
+    gpsTimestamp: policy.gps_enabled && !gpsWalking ? gpsTimestamp : null, now: positionClock,
     drPosition: policy.gps_enabled ? drPosition : routePosition,
     confirmedRouteM,
     liveRouteM: liveRouteM ?? progressTracker.current.routeM ?? 0,
-    anchorGeo: !policy.gps_enabled && routePosition ? routePosition
+    anchorGeo: (!policy.gps_enabled || gpsWalking) && routePosition ? routePosition
       : gpsResumeAnchor.current?.floor === sessionFloor ? gpsResumeAnchor.current.geo
       : qrAnchorRef.current?.floor === sessionFloor ? qrAnchorRef.current.geo : null,
     userLocation: gpsFixRef.current
       ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation, userHeading, liveHeading, sessionFloor: routeOriginFloor
   }), [pausedNavigation, guideStep, currentStep, routeGeo, isRoutingActive, isDemoMode,
-    hasArrived, isDrActive, drPosition, userLocation, userHeading, routeOriginFloor, sessionFloor, drTimestamp, gpsTimestamp, positionClock, liveRouteM, confirmedRouteM, routePosition, liveHeading, policy.gps_enabled]);
+    hasArrived, isDrActive, drPosition, userLocation, userHeading, routeOriginFloor, sessionFloor, drTimestamp, gpsTimestamp, positionClock, liveRouteM, confirmedRouteM, routePosition, liveHeading, policy.gps_enabled, gpsWalking]);
   const navigationFrame = useMemo(() => browsingPause ? resolveNavigationFrame({
     step: displayedStep, stepIndex: displayedIndex,
     routeCoordinates: activeRouteCoordinates(routeGeo, displayedStep), sessionFloor: trackingFrame.floor
@@ -1213,7 +1215,7 @@ const RoutingPage = () => {
   }, [routeGeo, navigationFrame.floor, isRoutingActive, isDemoMode]);
   activeSnapshot.current = isRoutingActive && !isDemoMode && !isPaused
     ? {
-      key: pauseKey, step: currentStep, frame: trackingFrame, startedAt: Date.now(),
+      key: pauseKey, step: currentStep, frame: trackingFrame, startedAt: Date.now(), gpsWalking,
       renderedGpsAt: gpsTimestamp,
       dr: {
         geo: drPosition, accuracy: drAccuracy, distance: advancedDeadReckoningService.distanceSinceAnchor,
@@ -1595,22 +1597,32 @@ const RoutingPage = () => {
     }
       : isFresh(gpsTimestamp, positionClock) ? gpsFixRef.current : null;
     const step = routeData?.steps?.[currentStep];
+    const fix = gpsFixRef.current;
+    const anchor = qrAnchorRef.current;
+    const tracker = progressTracker.current;
     const progress = progressTracker.current.update({
       measurement, steps: routeData?.steps, currentStep,
+      gpsWalk: gpsWalking ? {
+        fix: fix?.floor === sessionFloor ? fix : null,
+        anchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE)
+          ? { ...anchor.geo, timestamp: anchor.timestamp } : null,
+        distance: dr.walkedDistance,
+        stepTimestamp: isDrActive ? drStepTimestamp : null
+      } : null,
       coordinates: activeRouteCoordinates(routeGeo, step),
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
-      floor: sessionFloor, mode: transportMode, now: positionClock
+      floor: sessionFloor, mode: transportMode, now: gpsWalking ? Date.now() : positionClock
     });
-    const { context, confirmedRouteM: routeM } = progressTracker.current;
+    const { context, confirmedRouteM: routeM } = tracker;
     setConfirmedProgress(previous => previous?.context === context && previous.routeM === routeM
       ? previous : { context, routeM });
-    setLiveRouteM(progressTracker.current.routeM);
-    setSnappedGeo(progressTracker.current.snappedGeo);
-    setRouteDistance(progressTracker.current.routeDistance);
+    setLiveRouteM(tracker.routeM);
+    setSnappedGeo(tracker.snappedGeo);
+    setRouteDistance(tracker.routeDistance);
     if (progress.nextStep !== currentStep) setCurrentStep(progress.nextStep);
     if (progress.arrived) finishNavigation();
   }, [routeData?.steps, routeGeo, isRoutingActive, isDemoMode, isPaused, currentStep,
-    isDrActive, drPosition, drAccuracy, userLocation, drTimestamp, drStepTimestamp, gpsTimestamp, positionClock, pauseKey, sessionFloor, transportMode, finishNavigation]);
+    isDrActive, drPosition, drAccuracy, userLocation, drTimestamp, drStepTimestamp, gpsTimestamp, positionClock, pauseKey, sessionFloor, transportMode, gpsWalking, finishNavigation]);
 
   const toggleMapModal = () => {
     setIsMapModalOpen(!isMapModalOpen);
@@ -1740,7 +1752,8 @@ const RoutingPage = () => {
 
   const completeResume = (fix, index, routeM) => {
     if (document.hidden) return;
-    resetProgress(routeM ?? projectPointOnRoute([fix.lng, fix.lat], activeRouteCoordinates(routeGeo, routeData.steps[index]))?.routeM ?? 0);
+    resetProgress(routeM ?? projectPointOnRoute([fix.lng, fix.lat], activeRouteCoordinates(routeGeo, routeData.steps[index]))?.routeM ?? 0,
+      0, gpsWalking ? { lat: fix.lat, lng: fix.lng } : null);
     setCurrentStep(index);
     setHasArrived(false);
     setUserLocation([fix.lat, fix.lng]);
@@ -2015,14 +2028,15 @@ const RoutingPage = () => {
     const dr = advancedDeadReckoningService;
     const { positionAccuracy, distanceSinceAnchor } = dr;
     const blindLanding = policy.gps_enabled ? null : landing;
-    resetProgress(blindLanding ? 0 : null, distanceSinceAnchor, blindLanding);
+    const displayLanding = gpsWalking ? landing : blindLanding;
+    resetProgress(displayLanding ? 0 : null, distanceSinceAnchor, displayLanding);
     setSessionFloor(floor);
     if (manual && landing) confirmedLanding.current = { ...landing, floor, timestamp: Date.now() };
     if (blindLanding && Number.isFinite(positionAccuracy)) {
       dr.reset(blindLanding, { accuracy: positionAccuracy, distanceSinceAnchor, mode: transportMode });
     } else dr.reset(null);
     setCurrentStep(previous => Math.max(previous, nextIndex));
-  }, [policy.gps_enabled, resetProgress, transportMode]);
+  }, [policy.gps_enabled, gpsWalking, resetProgress, transportMode]);
 
   useEffect(() => {
     if (!escalator || isPaused || document.hidden) return;
@@ -2061,7 +2075,7 @@ const RoutingPage = () => {
         completeFloorTransfer(nextStep, guideStep.toFloor, point ? { lng: point[0], lat: point[1] } : null, true);
         return;
       }
-      if (policy.gps_enabled) resetProgress(null, advancedDeadReckoningService.distanceSinceAnchor, null, routeDistance);
+      if (policy.gps_enabled && !gpsWalking) resetProgress(null, advancedDeadReckoningService.distanceSinceAnchor, null, routeDistance);
       // GPS may already have advanced this step by the time the tap is applied.
       setCurrentStep(previous => Math.max(previous, nextStep));
       return;
@@ -2548,7 +2562,10 @@ const RoutingPage = () => {
             isMapModalOpen={isMapModalOpen}
             origin={origin}
             destination={destination}
-            gpsFix={policy.gps_enabled && navigationFrame.mode === 'live' ? gpsFixRef.current : null}
+            smoothNavigationPosition={gpsWalking && !isPaused && navigationFrame.mode === 'live'}
+            gpsFix={policy.gps_enabled && navigationFrame.mode === 'live'
+              ? gpsWalking ? progressTracker.current.walkEstimated ? null : progressTracker.current.walkFix : gpsFixRef.current
+              : null}
             is3DView={is3DView}
             routeGeo={routeGeo}
             routeFloor={navigationFrame.floor}

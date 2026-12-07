@@ -2,7 +2,7 @@ import GpsAccuracyCircle from './GpsAccuracyCircle';
 import { routeCoordinates as getRouteCoordinates, routeCoordinatesOnFloor, routeOnFloor, routeOnMapFloor, isMultifloor } from '../../utils/multifloorRoute';
 import { normalizeFloor } from '../../utils/floors';
 // src/components/map/RouteMap.jsx
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import Map, { Marker, Source, Layer } from 'react-map-gl';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -49,6 +49,7 @@ const RouteMap = forwardRef(({
   showAlternativeRoutes = false,
   navigationControlled = false,
   navigationArrived = false,
+  smoothNavigationPosition = false,
   arrivalLabel,
   isOverviewMode = false,
   onSelectLandmark,
@@ -56,6 +57,8 @@ const RouteMap = forwardRef(({
   routeFloor = 0
 }, ref) => {
   const mapRef = useRef(null);
+  const liveMarker = useRef(null);
+  const displayedMarker = useRef(null);
   const lastHeading = useRef(null);
   const language = useLangStore((state) => state.language);
   const isValidUserLocation = Array.isArray(userLocation)
@@ -76,6 +79,27 @@ const RouteMap = forwardRef(({
   const { mapStyle, mapRenderKey, isEngineeringMap, onMapError } = usePublicFloorMap(
     routeFloor, language, MBTILES_SATELLITE_STYLE, regularMapKey, handleMapError, 'satellite'
   );
+
+  useLayoutEffect(() => {
+    const marker = liveMarker.current;
+    const previous = displayedMarker.current;
+    displayedMarker.current = { marker, lat: markerLat, lng: markerLng, floor: routeFloor };
+    if (!marker || !smoothNavigationPosition || !previous || previous.marker !== marker
+      || previous.floor !== routeFloor || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (previous.lat === markerLat && previous.lng === markerLng) return;
+    const start = performance.now();
+    let frame;
+    const advance = (now) => {
+      const progress = Math.min(1, (now - start) / 300);
+      const lat = previous.lat + (markerLat - previous.lat) * progress;
+      const lng = previous.lng + (markerLng - previous.lng) * progress;
+      marker.setLngLat([lng, lat]);
+      displayedMarker.current = { marker, lat, lng, floor: routeFloor };
+      if (progress < 1) frame = requestAnimationFrame(advance);
+    };
+    advance(start);
+    return () => cancelAnimationFrame(frame);
+  }, [markerLat, markerLng, routeFloor, mapRenderKey, smoothNavigationPosition]);
 
   const center = isValidUserLocation
     ? userLocation
@@ -561,7 +585,7 @@ const RouteMap = forwardRef(({
       <GpsAccuracyCircle id="gps-live-accuracy" point={gpsFix} floor={routeFloor} />
       {/* User location marker */}
       {!useDrPosition && isValidUserLocation && (
-        <Marker longitude={userLocation[1]} latitude={userLocation[0]} anchor="center" style={routeMarkerStyle}>
+        <Marker ref={liveMarker} longitude={userLocation[1]} latitude={userLocation[0]} anchor="center" style={routeMarkerStyle}>
           <ArrowMarker arrived={navigationArrived} label={arrivalLabel} />
         </Marker>
       )}

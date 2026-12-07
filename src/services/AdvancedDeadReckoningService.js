@@ -42,6 +42,7 @@ class AdvancedDeadReckoningService {
     this.anchorTimestamp = null;
     this.positionAccuracy = null;
     this.distanceSinceAnchor = 0;
+    this.walkedDistance = 0;
     this._calibration = null;
     this._strideSample = null;
     this._lastGpsFix = null;
@@ -250,6 +251,7 @@ class AdvancedDeadReckoningService {
     this.anchorTimestamp = trusted && isFresh(timestamp, Date.now(), DR_MAX_ANCHOR_AGE) ? timestamp : null;
     this.positionAccuracy = Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null;
     this.distanceSinceAnchor = Math.max(0, distanceSinceAnchor);
+    this.walkedDistance = 0;
     this._lastGpsFix = null;
   }
 
@@ -402,6 +404,7 @@ class AdvancedDeadReckoningService {
     if (!this.walking) return;
     const now = Date.now();
     this.stepTimestamp = now;
+    this.walkedDistance += this.stepLengthMeters;
     if (!this.policy.gps_enabled) this.distanceSinceAnchor += this.stepLengthMeters;
     if (!Number.isFinite(this.anchorTimestamp) || !Number.isFinite(this.positionAccuracy)
       || (this.policy.gps_enabled && (!isFresh(this.anchorTimestamp, now, DR_MAX_ANCHOR_AGE)
