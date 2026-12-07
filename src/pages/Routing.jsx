@@ -1,3 +1,4 @@
+import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
 import { gpsMeasurement, isFresh, validGeo } from '../utils/locationQuality.js';
@@ -1234,7 +1235,33 @@ const RoutingPage = () => {
     language, geo: navigationFrame.geo, scopeGeo: navigationFrame.scopeGeo, heading: effectiveHeading,
     floor: navigationFrame.floor, ...NAVIGATION_IMAGE_OPTIONS
   }, guidanceContextKey, { repeat: !previewingStep });
-  const guidanceImageUrl = guidanceImage.data?.image?.url;
+  const destinationPoiId = destination?.poiId ?? (destination?.fromLandmarkCard ? destination.value : null);
+  const destinationPhotoEligible = !nearbyDestination && (hasArrived || (
+    isRoutingActive && displayedIndex === routeData?.steps?.length - 1
+      && displayedStep?.type === 'stepArriveDestination'
+  ));
+  const [destinationPhoto, setDestinationPhoto] = useState(null);
+  useEffect(() => {
+    if (!destinationPhotoEligible || !/^[1-9]\d*$/.test(String(destinationPoiId ?? ''))) {
+      setDestinationPhoto(null);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setDestinationPhoto(null);
+    fetchLandmarkPlaces({ poiId: destinationPoiId, language, signal: controller.signal }).then(result => {
+      const place = result?.places?.landmarkPlaces?.find(item => String(item.id) === String(destinationPoiId));
+      if (!controller.signal.aborted && typeof place?.image === 'string' && place.image) {
+        setDestinationPhoto({ id: String(destinationPoiId), url: place.image, title: place.title || place.name });
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [destinationPoiId, destinationPhotoEligible, language]);
+  const destinationLookup = destinationPhoto?.id === String(destinationPoiId)
+    ? { image: { url: destinationPhoto.url }, content: { title: destinationPhoto.title } } : null;
+  const imageLookup = destinationPhotoEligible && destinationLookup && (hasArrived || (
+    !guidanceImage.loading && !guidanceImage.error && guidanceImage.data?.status === 'NO_MATCH'
+  )) ? destinationLookup : guidanceImage.data;
+  const guidanceImageUrl = imageLookup?.image?.url;
 
   useEffect(() => {
     const coords = getRouteCoordinates(routeGeo);
@@ -2475,7 +2502,7 @@ const RoutingPage = () => {
         </div>
         <RngGuidanceImage
           key={JSON.stringify([guidanceContextKey, guidanceImageUrl])}
-          lookup={guidanceImage.data}
+          lookup={imageLookup}
           retryOnNewLookup={navigationFrame.mode === 'live'}
           loading={guidanceImage.loading}
           error={guidanceImage.error}

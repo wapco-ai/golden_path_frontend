@@ -1353,6 +1353,7 @@ const MapRoutingPage = () => {
       coordinates: [latlng.lat, latlng.lng],
       floor,
       fromMapSelection: true,
+      ...(feature?.properties?.isLandmark && { poiId: feature.properties.id ?? feature.properties.poi_id ?? feature.properties.poiId }),
       ...(fix && { source: 'gps', accuracy: fix.accuracy, timestamp: fix.timestamp })
     };
 

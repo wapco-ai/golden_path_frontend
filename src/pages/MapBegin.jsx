@@ -963,6 +963,7 @@ const MapBeginPage = () => {
       location: localizedPlaceAddress(place.address, language),
       coordinates: place.coordinates || [place.lat, place.lng],
       value: place.id ?? place.poi_id ?? place.poiId ?? null,
+      poiId: place.id ?? place.poi_id ?? place.poiId ?? null,
       floor: getPointFloor(place),
       fromLandmarkCard: true
     };
