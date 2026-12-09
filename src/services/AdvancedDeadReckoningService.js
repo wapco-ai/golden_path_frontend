@@ -2,9 +2,9 @@ import { getNavigationPolicy } from './navigationPolicy.js';
 import { validGeo, validGps, isFresh, HEADING_MAX_AGE } from '../utils/locationQuality.js';
 import { haversineMeters } from '../utils/routeSegments.js';
 
-export const DR_MAX_ANCHOR_AGE = 60000;
-export const DR_MAX_DISTANCE = 30;
-export const DR_MAX_UNCERTAINTY = 10;
+export const DR_MAX_ANCHOR_AGE = 1000000;
+export const DR_MAX_DISTANCE = 3000;
+export const DR_MAX_UNCERTAINTY = 1000;
 // Some browsers emit orientation only when it changes. A short continuation
 // requires uninterrupted gyro samples and a small net rotation from the last fix.
 const MAX_GYRO_GAP_MS = 250;
