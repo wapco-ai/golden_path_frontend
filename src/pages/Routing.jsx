@@ -14,6 +14,7 @@ import RouteMap from '../components/map/RouteMap';
 import RngGuidanceImage from '../components/map/RngGuidanceImage';
 import RngQrCorrection from '../components/map/RngQrCorrection';
 import RngPauseControl from '../components/map/RngPauseControl';
+import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
@@ -148,6 +149,8 @@ const RoutingPage = () => {
   const lastDrFix = useRef(null);
   const confirmedLanding = useRef(null);
   const qrAnchorRef = useRef(readRouteQrAnchor(origin));
+  const walkingFromQr = useRef(origin?.source === 'qr');
+  const [walkingTrackingSource, setWalkingTrackingSource] = useState(null);
   const progressTracker = useRef(new NavigationProgressTracker());
   const activeSnapshot = useRef(null);
   const [confirmedProgress, setConfirmedProgress] = useState(null);
@@ -1621,21 +1624,27 @@ const RoutingPage = () => {
     const fix = walkingGpsRef.current;
     const anchor = qrAnchorRef.current;
     const tracker = progressTracker.current;
+    const now = gpsWalking ? Date.now() : positionClock;
+    const walkingDr = gpsWalking && isDrActive && isFresh(drTimestamp, now)
+      && drAccuracy <= DR_MAX_UNCERTAINTY && validGeo(drPosition)
+      ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading(now) } : null;
     const progress = progressTracker.current.update({
       measurement, steps: routeData?.steps, currentStep,
       gpsWalk: gpsWalking ? {
         fix: fix?.floor === sessionFloor ? fix : null,
         anchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE)
           ? { ...anchor.geo, timestamp: anchor.timestamp } : null,
-        dr: isDrActive && isFresh(drTimestamp, Date.now()) && drAccuracy <= DR_MAX_UNCERTAINTY
-          && validGeo(drPosition) ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading() } : null,
+        dr: walkingDr,
         distance: dr.walkedDistance,
         stepTimestamp: isDrActive ? drStepTimestamp : null
       } : null,
       coordinates: activeRouteCoordinates(routeGeo, step),
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
-      floor: sessionFloor, mode: transportMode, now: gpsWalking ? Date.now() : positionClock
+      floor: sessionFloor, mode: transportMode, now
     });
+    if (gpsWalking && walkingFromQr.current && step && step.type !== 'stepChangeFloor') {
+      setWalkingTrackingSource(tracker.walkingPositionSource(now, Number.isFinite(walkingDr?.heading)));
+    }
     const { context, confirmedRouteM: routeM } = tracker;
     setConfirmedProgress(previous => previous?.context === context && previous.routeM === routeM
       ? previous : { context, routeM });
@@ -2046,6 +2055,8 @@ const RoutingPage = () => {
     resetProgress();
     const anchor = qrAnchorRef.current;
     const trustedQr = anchor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE);
+    walkingFromQr.current = origin?.source === 'qr';
+    setWalkingTrackingSource(null);
     const selectedGpsOrigin = !policy.gps_enabled && origin?.source === 'gps' ? getOriginStartLocation() : null;
     const routeStart = trustedQr && routeGeo.properties?.nearbyOrigin
       ? [anchor.geo.lat, anchor.geo.lng] : selectedGpsOrigin || getNavigationStartLocation();
@@ -2597,6 +2608,10 @@ const RoutingPage = () => {
 
       {/* Map Section */}
       <div className="map-section">
+        {gpsWalking && liveRouting && !hasArrived && (
+          <RngTrackingNotice source={walkingTrackingSource} language={language}
+            hidden={isPaused || isInfoModalOpen || showGpsOffline || guideStep?.type === 'stepChangeFloor'} />
+        )}
         {showGpsOffline && !isGpsNoticeDismissed && (
           <div
             ref={gpsNoticeRef}
