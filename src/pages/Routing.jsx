@@ -1632,6 +1632,7 @@ const RoutingPage = () => {
       measurement, steps: routeData?.steps, currentStep,
       gpsWalk: gpsWalking ? {
         fix: fix?.floor === sessionFloor ? fix : null,
+        trustedAnchor: anchor?.floor === sessionFloor ? { ...anchor.geo, timestamp: anchor.timestamp } : null,
         anchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE)
           ? { ...anchor.geo, timestamp: anchor.timestamp } : null,
         dr: walkingDr,
