@@ -3,21 +3,23 @@ import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.j
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId }) => {
+  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance }) => {
+    const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
     const middle = stepTest ? 0.15 : 0.5;
-    const coordinates = [[59.615, 36.287], [59.615, 36.287 + length * middle / 111195], [59.615, 36.287 + length / 111195]];
+    const coordinates = [[lng, lat], [lng, lat + length * middle / 111195], [lng, lat + length / 111195]];
     const meters = value => value / 111195;
     const lowerLength = 12;
     const lower = [[59.615, 36.287], [59.615, 36.287 + meters(lowerLength)]];
     const escalator = multifloor === 'escalator';
     const exit = escalator ? [59.615, lower[1][1] + meters(8)] : lower[1];
     const upper = [exit, [exit[0], exit[1] + meters(length)]];
-    const state = { origin: { name: 'مبدأ', coordinates: [36.287, 59.615], floor: 0,
-      ...(gpsOrigin && { source: 'gps', accuracy: 5, timestamp: Date.now() }) },
-      destination: { name: 'مقصد', coordinates: [coordinates[2][1], 59.615], floor: 0, ...(destinationPoiId && { poiId: destinationPoiId }) },
+    const state = { origin: { name: 'مبدأ', coordinates: [lat, lng], floor: 0,
+      ...(gpsOrigin && { source: 'gps', accuracy: 5, timestamp: Date.now() }),
+      ...(entrance && { name: entrance.name, source: 'qr' }) },
+      destination: { name: 'مقصد', coordinates: [coordinates[2][1], lng], floor: 0, ...(destinationPoiId && { poiId: destinationPoiId }) },
       routeGeo: { type: 'Feature', geometry: { type: 'LineString', coordinates },
         properties: { floor: 0, distanceMeters: length, durationSeconds: length,
           ...(nearby ? { nearbyDestination: { coordinates: [coordinates[2][1], 59.615], floor: 0, label: nearby.label } } : {}) } },
@@ -44,6 +46,11 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
           coord: point([upper[0][0], upper[0][1] + meters(length * 0.75)]), instruction: 'مرحله 3' },
         { type: 'stepArriveDestination', routeM: 1, floor: 1, segmentId: 2, coord: point(upper[1]) }];
     }
+    if (entrance) {
+      const qr = { qrLat: lat, qrLng: lng, qrId: entrance.id, qrFloor: 0,
+        qrCapturedAt: Date.now(), qrVerified: `${lat}|${lng}|${entrance.id}` };
+      for (const [key, value] of Object.entries(qr)) sessionStorage.setItem(key, String(value));
+    }
     localStorage.setItem('route-storage', JSON.stringify({ state, version: 1 }));
     for (const [key, value] of Object.entries(state)) sessionStorage.setItem(key, JSON.stringify(value));
     sessionStorage.setItem('haramCurrentFloor', '0');
@@ -54,9 +61,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
       watchPosition(success) { window.gpsCalls++; window.onGps = success; return 1; },
       clearWatch() { window.onGps = null; }
     } });
-    window.sendWalkingGps = (meters, accuracy) => window.onGps({
+    window.sendWalkingGps = (meters, accuracy, east = 0) => window.onGps({
       timestamp: Date.now(),
-      coords: { latitude: 36.287 + meters / 111195, longitude: 59.615, accuracy }
+      coords: { latitude: lat + meters / 111195, longitude: lng + east / (111195 * Math.cos(lat * Math.PI / 180)), accuracy }
     });
     window.motionPermissionRequests = 0;
     window.DeviceMotionEvent = class extends Event {
@@ -88,7 +95,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         else emitMotion(acceleration);
       });
     };
-  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId });
+  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
     policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled }, version: 1, walk_speed_mps: 1.2
@@ -110,6 +117,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     await page.evaluate(() => { window.location.hash = '#/rng'; });
   } else {
     await page.goto(stepTest ? '/?step-test=1#/rng' : '/#/rng');
+  }
+  if (entrance?.freezeClock) {
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
   }
   await page.locator('.start-routing-button').click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
@@ -147,7 +157,7 @@ test('walking through weak and missing GPS keeps the guide moving and confirms G
   };
   await page.route('**/api/v1/landmark-view-image?*', route => {
     const lat = Number(new URL(route.request().url()).searchParams.get('geo[lat]'));
-    const area = (lat - 36.287) * 111195 > 25 ? 'inner' : 'entry';
+    const area = (lat - 36.287) * 111195 > 15 ? 'inner' : 'entry';
     return route.fulfill({ json: { status: 'MATCH', source: 'guidance_points',
       image: { url: `/walking-${area}.png` } } });
   });
@@ -162,22 +172,25 @@ test('walking through weak and missing GPS keeps the guide moving and confirms G
   expect(await meters()).toBeCloseTo(0, 1);
   await page.clock.fastForward(7000);
   expect(await meters()).toBeCloseTo(0, 1);
-  await walk(page, 57, null);
+  await walk(page, 28);
   await page.clock.runFor(2200);
-  expect(await meters()).toBeGreaterThan(30);
+  const estimatedMeters = await meters();
+  expect(estimatedMeters).toBeGreaterThan(18);
+  expect(estimatedMeters).toBeLessThan(20);
   await expect(image).toHaveAttribute('src', /walking-inner/);
-  await walk(page, 23, null);
-  expect(await meters()).toBeCloseTo(46, 1);
-  expect(await markerOffset(46)).toBeLessThan(3);
+  await page.clock.fastForward(5500);
+  await walk(page, 4, null);
+  expect(await meters()).toBeCloseTo(estimatedMeters, 1);
+  expect(await markerOffset(estimatedMeters)).toBeLessThan(3);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).not.toHaveText(arrivalMessage);
 
-  await sendGps(15, 2);
-  await sendGps(15, 2);
-  expect(await meters()).toBeCloseTo(46, 1);
-  await sendGps(15, 2);
-  expect(await meters()).toBeCloseTo(15, 1);
-  expect(await markerOffset(15)).toBeLessThan(3);
+  await sendGps(10, 2);
+  await sendGps(10, 2);
+  expect(await meters()).toBeCloseTo(estimatedMeters, 1);
+  await sendGps(10, 2);
+  expect(await meters()).toBeCloseTo(10, 1);
+  expect(await markerOffset(10)).toBeLessThan(3);
   await expect(state).toHaveAttribute('data-current-step', '0');
   await page.clock.runFor(2100);
   await expect(image).toHaveAttribute('src', /walking-entry/);
@@ -192,6 +205,117 @@ test('walking through weak and missing GPS keeps the guide moving and confirms G
   await page.clock.fastForward(650);
   await sendGps(46, 2);
   await expect(state).toHaveAttribute('data-navigation-mode', 'arrived');
+});
+
+test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a premature reroute', async ({ page }) => {
+  test.setTimeout(120000);
+  const entrance = { id: '985', name: 'ورودی باب الرضا (ع)', coordinates: [36.285120129044, 59.613485450567005] };
+  await setup(page, 40, true, true, null, false, false, null, true, entrance);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+  const routing = page.locator('.routing-page');
+  const requests = [];
+  const [lat, lng] = entrance.coordinates;
+  await page.route('**/api/v1/routing/route', async route => {
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    const from = [body.origin.lon, body.origin.lat];
+    const to = [body.destination.lon, body.destination.lat];
+    await route.fulfill({ json: {
+      geo: { type: 'Feature', geometry: { type: 'LineString', coordinates: [from, to] }, properties: { floor: 0 } },
+      steps: [
+        { type: 'stepStart', floor: 0, routeM: 0, coord: { lat: from[1], lon: from[0] } },
+        { type: 'stepArriveDestination', floor: 0, routeM: 1, coord: { lat: to[1], lon: to[0] } }
+      ]
+    } });
+  });
+  const meters = () => page.evaluate(lat => (window.rngMap.getCenter().lat - lat) * 111195, lat);
+  const sendGps = async (position, accuracy, east = 0) => {
+    await page.evaluate(args => window.sendWalkingGps(...args), [position, accuracy, east]);
+    await page.clock.runFor(1700);
+  };
+  await sendGps(-15, 18);
+  await sendGps(-15, 35);
+  expect(await meters()).toBeCloseTo(0, 1);
+  await walk(page, 16, 180);
+  await page.clock.runFor(2000);
+  const reverseMeters = await meters();
+  expect(reverseMeters).toBeLessThan(-9);
+  expect(reverseMeters).toBeGreaterThan(-12);
+  await expect(routing).toHaveAttribute('data-current-step', '0');
+  await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
+  expect(requests).toHaveLength(0);
+
+  await sendGps(2, 3);
+  await sendGps(2, 3);
+  expect(await meters()).toBeCloseTo(reverseMeters, 1);
+  await sendGps(2, 3);
+  expect(await meters()).toBeCloseTo(2, 1);
+  expect(requests).toHaveLength(0);
+
+  for (let i = 0; i < 3; i++) await sendGps(2, 3, 10);
+  for (let i = 0; i < 3; i++) await sendGps(2, 7, 16);
+  expect(requests).toHaveLength(0);
+  await sendGps(2, 3, 16);
+  await sendGps(2, 3, 16);
+  expect(requests).toHaveLength(0);
+  await sendGps(2, 3, 16);
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0].origin.lat).toBeCloseTo(lat + 2 / 111195, 8);
+  expect(requests[0].origin.lon).toBeGreaterThan(lng);
+  expect(requests[0].origin.floor).toBe(0);
+  expect(requests[0].destination).toMatchObject({ lat: lat + 40 / 111195, lon: lng, floor: 0 });
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin)?.source)).toBe('gps');
+  await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
+  console.log({ reverseMeters, recoveredMeters: 2, rerouteOrigin: requests[0].origin });
+});
+
+test('QR walking tracking notices appear above the map once per transition for four seconds', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setup(page, 40, false, false, null, false, false, null, true, {
+    id: '985', name: 'ورودی باب الرضا (ع)', coordinates: [36.285120129044, 59.613485450567005],
+    freezeClock: true
+  });
+  const map = page.locator('.map-section');
+  const notice = map.locator('.rng-tracking-notice');
+  const gps = (accuracy) => page.evaluate(accuracy => window.sendWalkingGps(2, accuracy), accuracy);
+  const expectDismissal = async () => {
+    await page.clock.runFor(3999);
+    await expect(notice).toBeVisible();
+    await page.clock.runFor(1);
+    await expect(notice).toHaveCount(0);
+  };
+
+  await expect(notice).toContainText('نشانگر روی آخرین موقعیت می‌ماند.');
+  const bounds = await map.boundingBox();
+  const noticeBounds = await notice.boundingBox();
+  expect(noticeBounds.y - bounds.y).toBeCloseTo(12, 0);
+  expect(noticeBounds.x).toBeGreaterThan(bounds.x);
+  expect(noticeBounds.x + noticeBounds.width).toBeLessThan(bounds.x + bounds.width);
+  await gps(18);
+  await expectDismissal();
+  await gps(18);
+  await page.clock.runFor(50);
+  await expect(notice).toHaveCount(0);
+
+  await walk(page, 5);
+  await expect(notice).toContainText('موقعیت شما با قدم‌ها و قطب‌نما تخمین زده می‌شود.');
+  await page.clock.runFor(4000);
+  await expect(notice).toHaveCount(0);
+  await walk(page, 2);
+  await expect(notice).toHaveCount(0);
+
+  for (let i = 0; i < 2; i++) {
+    await gps(3);
+    await page.clock.runFor(400);
+    await expect(notice).toHaveCount(0);
+  }
+  await gps(3);
+  await expect(notice).toHaveText(/ردیابی با GPS دوباره فعال شد/);
+  await expectDismissal();
+  await gps(3);
+  await page.clock.runFor(50);
+  await expect(notice).toHaveCount(0);
 });
 
 test('destination image appears on final step only if route image is unavailable and on arrival', async ({ page }) => {
@@ -812,7 +936,7 @@ async function openAdminPanel(page, profile) {
   return accountMenu;
 }
 
-test('dashboard administrator opens settings from the account menu and saves the uncertainty limit', async ({ page }) => {
+test('dashboard administrator opens settings from the account menu and saves independent reroute limits', async ({ page }) => {
   let settings = { policy: DEFAULT_NAVIGATION_POLICY, version: 1, walk_speed_mps: 1.2 };
   let saved = null;
   await page.route('**/api/v1/admin/navigation-settings', async route => {
@@ -834,12 +958,18 @@ test('dashboard administrator opens settings from the account menu and saves the
   await settingsEntry.click();
 
   const limit = form.getByLabel('حد هشدار خطای تجمعی (متر)', { exact: true });
+  const accuracy = form.getByLabel('حد خطای GPS برای مسیریابی مجدد (متر)', { exact: true });
+  const distance = form.getByLabel('فاصله از مسیر برای مسیریابی مجدد (متر)', { exact: true });
   await expect(limit).toHaveValue('20');
+  await expect(accuracy).toHaveValue('6');
+  await expect(distance).toHaveValue('12');
   await limit.fill('25');
+  await accuracy.fill('5');
+  await distance.fill('15');
   await form.getByRole('button', { name: 'ذخیره', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('ذخیره شد');
   expect(saved).toEqual({
-    policy: { ...DEFAULT_NAVIGATION_POLICY, warning_uncertainty_m: 25 },
+    policy: { ...DEFAULT_NAVIGATION_POLICY, warning_uncertainty_m: 25, reroute_gps_accuracy_m: 5, reroute_distance_m: 15 },
     version: 1,
     walk_speed_mps: 1.2,
   });
@@ -848,6 +978,8 @@ test('dashboard administrator opens settings from the account menu and saves the
   await expect(form).toHaveCount(0);
   await settingsEntry.click();
   await expect(limit).toHaveValue('25');
+  await expect(accuracy).toHaveValue('5');
+  await expect(distance).toHaveValue('15');
 });
 
 test('another dashboard administrator cannot open navigation settings from the account menu', async ({ page }) => {
