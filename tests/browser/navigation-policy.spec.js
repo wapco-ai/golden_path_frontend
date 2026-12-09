@@ -118,6 +118,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   } else {
     await page.goto(stepTest ? '/?step-test=1#/rng' : '/#/rng');
   }
+  if (entrance?.freezeClock) {
+    await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+  }
   await page.locator('.start-routing-button').click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
 }
@@ -264,6 +267,55 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin)?.source)).toBe('gps');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   console.log({ reverseMeters, recoveredMeters: 2, rerouteOrigin: requests[0].origin });
+});
+
+test('QR walking tracking notices appear above the map once per transition for four seconds', async ({ page }) => {
+  test.setTimeout(120000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await setup(page, 40, false, false, null, false, false, null, true, {
+    id: '985', name: 'ورودی باب الرضا (ع)', coordinates: [36.285120129044, 59.613485450567005],
+    freezeClock: true
+  });
+  const map = page.locator('.map-section');
+  const notice = map.locator('.rng-tracking-notice');
+  const gps = (accuracy) => page.evaluate(accuracy => window.sendWalkingGps(2, accuracy), accuracy);
+  const expectDismissal = async () => {
+    await page.clock.runFor(3999);
+    await expect(notice).toBeVisible();
+    await page.clock.runFor(1);
+    await expect(notice).toHaveCount(0);
+  };
+
+  await expect(notice).toContainText('نشانگر روی آخرین موقعیت می‌ماند.');
+  const bounds = await map.boundingBox();
+  const noticeBounds = await notice.boundingBox();
+  expect(noticeBounds.y - bounds.y).toBeCloseTo(12, 0);
+  expect(noticeBounds.x).toBeGreaterThan(bounds.x);
+  expect(noticeBounds.x + noticeBounds.width).toBeLessThan(bounds.x + bounds.width);
+  await gps(18);
+  await expectDismissal();
+  await gps(18);
+  await page.clock.runFor(50);
+  await expect(notice).toHaveCount(0);
+
+  await walk(page, 5);
+  await expect(notice).toContainText('موقعیت شما با قدم‌ها و قطب‌نما تخمین زده می‌شود.');
+  await page.clock.runFor(4000);
+  await expect(notice).toHaveCount(0);
+  await walk(page, 2);
+  await expect(notice).toHaveCount(0);
+
+  for (let i = 0; i < 2; i++) {
+    await gps(3);
+    await page.clock.runFor(400);
+    await expect(notice).toHaveCount(0);
+  }
+  await gps(3);
+  await expect(notice).toHaveText(/ردیابی با GPS دوباره فعال شد/);
+  await expectDismissal();
+  await gps(3);
+  await page.clock.runFor(50);
+  await expect(notice).toHaveCount(0);
 });
 
 test('destination image appears on final step only if route image is unavailable and on arrival', async ({ page }) => {

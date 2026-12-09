@@ -1,0 +1,61 @@
+.rng-tracking-notice-region {
+  position: absolute;
+  inset: 12px 12px auto;
+  max-width: 400px;
+  margin-inline: auto;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.rng-tracking-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #edf5ff;
+  color: #1455ab;
+  box-shadow: 0 2px 8px #1d42701e;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.rng-tracking-notice[data-source='waiting'] { background: #fff; color: #48566a; }
+.rng-tracking-notice[data-source='gps'] { background: #eaf7ed; color: #205f42; }
+.rng-tracking-notice-icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-block-start: 2px;
+  flex: none;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.75rem;
+  line-height: 1;
+}
+.rng-tracking-notice[data-source='dr'] .rng-tracking-notice-icon::before {
+  content: '';
+  width: 6px;
+  height: 10px;
+  background: currentColor;
+  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
+  transform: rotate(38deg);
+}
+.rng-tracking-notice[data-source='waiting'] .rng-tracking-notice-icon::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.rng-tracking-notice-title { font-weight: 500; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .rng-tracking-notice { animation: rng-tracking-notice 4s both; }
+  @keyframes rng-tracking-notice {
+    0% { opacity: 0; transform: translateY(-4px); }
+    5%, 94% { opacity: 1; transform: translateY(0); }
+    100% { opacity: 0; }
+  }
+}

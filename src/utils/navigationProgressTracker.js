@@ -29,10 +29,17 @@ export class NavigationProgressTracker {
     this.walkArrival = null;
     this.walkEstimated = false;
     this.walkHeading = null;
+    this.walkDrAt = null;
     this.walkDeparture = null;
   }
 
   constructor() { this.reset(); }
+
+  walkingPositionSource(now, hasUsableDr) {
+    if (isFresh(this.walkDeparture?.confirmedAt, now, WALK_FIX_INTERVAL_MS)
+      || (!this.walkEstimated && isFresh(this.walkFix?.timestamp, now, WALK_FIX_INTERVAL_MS))) return 'gps';
+    return hasUsableDr && isFresh(this.walkDrAt, now) ? 'dr' : 'waiting';
+  }
 
   update(input) {
     const { steps, currentStep, coordinates, floor } = input;
@@ -120,6 +127,7 @@ export class NavigationProgressTracker {
         this.walkArrival = null;
         this.walkEstimated = true;
         if (this.confirmWalkingDeparture(fix, now, policy)) {
+          this.walkDeparture.confirmedAt = fix.timestamp;
           this.snappedGeo = { lat: fix.lat, lng: fix.lng };
           return { ...unchanged, rerouteFix: fix };
         }
@@ -142,6 +150,7 @@ export class NavigationProgressTracker {
     this.walkArrival = null;
     if (!dr || dr.timestamp !== stepTimestamp || !Number.isFinite(dr.heading)) {
       this.walkHeading = null;
+      this.walkDrAt = null;
       return unchanged;
     }
 
@@ -152,6 +161,7 @@ export class NavigationProgressTracker {
     if (this.walkHeading.samples < WALK_RECOVERY_SAMPLES) return unchanged;
 
     // Display the estimated location while keeping instructions tied to route progress.
+    this.walkDrAt = stepTimestamp;
     this.snappedGeo = { lat: dr.lat, lng: dr.lng };
     const projection = projectPointOnRoute([dr.lng, dr.lat], coordinates, {
       minAlong: Math.max(0, this.along - policy.route_window_m),
@@ -188,6 +198,7 @@ export class NavigationProgressTracker {
     const recovering = this.walkEstimated;
     this.walkRecovery = null;
     this.walkHeading = null;
+    this.walkDrAt = null;
     this.walkEstimated = false;
     this.walkFix = { ...fix, along: projection.alongDistanceM };
     const lower = Math.min(this.routeM, projection.routeM);
