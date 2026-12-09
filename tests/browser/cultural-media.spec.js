@@ -278,6 +278,7 @@ for (const mode of ['create', 'edit']) {
 }
 
 test('cultural table keeps the selected page and sorting after edit and refresh', async ({ page }) => {
+  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   const { writes } = await setup(page, { totalItems: 14 });
   const waitForList = (sort, pageNumber) => page.waitForResponse((response) => {
     const url = new URL(response.url());
