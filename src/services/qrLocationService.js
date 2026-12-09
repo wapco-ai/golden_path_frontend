@@ -134,7 +134,18 @@ function applyLinkedQrRecord(record, previousPoint) {
   }
   sessionStorage.setItem('qrVerified', qrKey());
   sessionStorage.setItem('qrFloorApplied', qrKey());
-  return readQrPoint();
+  return { ...readQrPoint(), startsRoute: record.group === 'qrcode' && record.subGroup === 'qr-route-origin' };
+}
+
+export function selectLinkedQrOrigin(point) {
+  if (!point?.startsRoute || !point.verified || point.floor === null) return false;
+  for (const key of ['currentDestination', 'locationFromPage', 'locationSelectionType',
+    'mapSelectedLat', 'mapSelectedLng', 'mapSelectedId', 'returnToFinalSearch', 'activeInput',
+    'fromLandmarkCard', 'landmarkCardDestination']) {
+    sessionStorage.removeItem(key);
+  }
+  sessionStorage.setItem('currentOrigin', JSON.stringify({ ...point, name: sessionStorage.getItem('qrName') || point.qrCode }));
+  return true;
 }
 
 export async function acceptLinkedQrPoint(id, language, signal) {

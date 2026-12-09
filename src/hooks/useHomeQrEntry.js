@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { acceptLinkedQrPoint } from '../services/qrLocationService';
+import { acceptLinkedQrPoint, selectLinkedQrOrigin } from '../services/qrLocationService';
 
 const QR_LOOKUP_TIMEOUT_MS = 20000;
 
@@ -38,6 +38,10 @@ export default function useHomeQrEntry(language) {
       if (controller.signal.aborted) return;
       if (!point) {
         restoreHome();
+        return;
+      }
+      if (selectLinkedQrOrigin(point)) {
+        navigate('/mpr', { replace: true });
         return;
       }
       for (const key of ['mapSelectedLat', 'mapSelectedLng', 'mapSelectedId']) sessionStorage.removeItem(key);

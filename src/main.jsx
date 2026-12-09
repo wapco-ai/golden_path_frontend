@@ -8,7 +8,7 @@ import IntlProviderWrapper from './IntlProviderWrapper.jsx';
 import './index.css';
 import { DEFAULT_TILE_FLOOR } from './config/vectorTiles.js';
 import { initializeSessionFloor } from './utils/sessionFloor.js';
-import { captureQrLocation, resolveQrPoint } from './services/qrLocationService.js';
+import { captureQrLocation, resolveQrPoint, selectLinkedQrOrigin } from './services/qrLocationService.js';
 import { registerLegacyMapStyles } from './services/legacyMapStyles.js';
 // main.jsx
 // import maplibregl from 'maplibre-gl';
@@ -68,7 +68,12 @@ if (import.meta.env.PROD) {
 
 // Resolve registered QR coordinates before any page can route from the URL.
 async function mountApp() {
-  await Promise.all([resolveQrPoint(), loadNavigationPolicy()]);
+  const entryUrl = window.location.href;
+  const [point] = await Promise.all([resolveQrPoint(), loadNavigationPolicy()]);
+  if (entryUrl === window.location.href && window.location.hash.split('?')[0] === '#/location'
+      && params.get('id') === point?.qrCode && selectLinkedQrOrigin(point)) {
+    window.history.replaceState(null, '', window.location.pathname + '#/mpr');
+  }
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <IntlProviderWrapper>

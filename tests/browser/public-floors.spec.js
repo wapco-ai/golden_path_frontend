@@ -70,6 +70,22 @@ async function tapMap(page) {
   await map.click({position:{x:130,y:115}});
 }
 
+for (const floor of [0, -1]) test(`printed entrance QR selects the destination from floor ${floor}`, async ({page}) => {
+  const { requests } = await setup(page);
+  const entrance = { ...place(floor, 42), group:'qrcode', subGroup:'qr-route-origin' };
+  await page.route('**/qrcodes/42?**', route => route.fulfill({status:404,json:{}}));
+  await page.route('**/landmark-places?**poi_id=42**', route =>
+    route.fulfill({json:{places:{landmarkPlaces:[entrance]}}}));
+  await page.goto('/#/location?lat=31&lng=51&floor=7&id=42');
+  await expect(page).toHaveURL(/#\/mpr$/);
+  await expect(page.locator('.map-current-location input')).toHaveValue(/مکان آزمایشی/);
+  const origin = await page.evaluate(() => JSON.parse(sessionStorage.currentOrigin));
+  expect(origin).toMatchObject({qrCode:'42', source:'qr', verified:true, coordinates:entrance.coordinates, floor});
+  await tapMap(page);
+  await expect.poll(() => requests.length).toBeGreaterThan(0);
+  expect(requests[0].origin.floor).toBe(floor);
+});
+
 for (const width of [360,430]) test(`mobile ${width}: floor control follows the approved style alignment and menu behavior`, async ({page}, testInfo) => {
   await page.setViewportSize({width,height:850});
   const {errors} = await setup(page);
