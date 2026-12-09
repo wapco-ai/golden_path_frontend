@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { gpsMeasurement, observeGps } from '../src/utils/locationQuality.js';
-import dr, { DR_MAX_ANCHOR_AGE } from '../src/services/AdvancedDeadReckoningService.js';
+import dr, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE } from '../src/services/AdvancedDeadReckoningService.js';
 import { acceptLinkedQrPoint, captureQrLocation, resolveQrPoint, readQrPoint } from '../src/services/qrLocationService.js';
 
 const start = { lat: 36.288, lng: 59.6157 };
@@ -75,9 +75,10 @@ test('unverified, expired and overlong anchors cannot generate fresh DR position
   }
   await dr.start(start, { accuracy: 2 });
   dr._handleOrientation({ type: 'deviceorientationabsolute', alpha: 270 });
-  for (let i = 0; i < 100; i++) dr._processStep();
+  const stepsOverDistanceLimit = Math.ceil(DR_MAX_DISTANCE / dr.stepLengthMeters) + 1;
+  for (let i = 0; i < stepsOverDistanceLimit; i++) dr._processStep();
   assert.equal(dr.positionTimestamp, null);
-  assert.ok(dr.distanceSinceAnchor <= 30);
+  assert.ok(dr.distanceSinceAnchor <= DR_MAX_DISTANCE);
 });
 
 test('a coarse GPS fix cannot replace a fresh QR anchor', async t => {
@@ -201,7 +202,7 @@ test('an explicitly revalidated resume seeds progress inside a long step', () =>
 });
 
 
-test('QR route planning does not expire a 30-second anchor before its 60-second budget', async t => {
+test('QR route planning preserves a 30-second anchor within its allowed lifetime', async t => {
   const oldWindow = globalThis.window, oldMotion = globalThis.DeviceMotionEvent;
   globalThis.window = { addEventListener() {}, removeEventListener() {} }; globalThis.DeviceMotionEvent = {};
   t.after(() => { dr.stop(); globalThis.window = oldWindow; globalThis.DeviceMotionEvent = oldMotion; });
