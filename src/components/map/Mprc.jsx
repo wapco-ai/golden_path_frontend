@@ -27,14 +27,14 @@ ensureRtlOnce();
 
 const groupColors = {
   sahn: '#4caf50',
-  eyvan: '#2196f3',
+  eyvan: '#006b5c',
   ravaq: '#9c27b0',
   masjed: '#ff9800',
-  madrese: '#3f51b5',
-  khadamat: '#607d8b',
-  elmi: '#00bcd4',
+  madrese: '#006b5c',
+  khadamat: '#006b5c',
+  elmi: '#006b5c',
   cemetery: '#795548',
-  qrcode: '#607d8b',
+  qrcode: '#006b5c',
   elevator: '#ffc107',
   other: '#757575'
 };
@@ -430,7 +430,7 @@ const Mprc = ({
               <path
                 d="M54.6562 27.3281C54.6562 39.6299 46.5275 50.0319 35.3486 53.459C35.1079 53.8493 34.8535 54.2605 34.585 54.6924L33.1699 56.9687C30.7353 60.8845 29.5175 62.8418 27.7412 62.8418C25.9651 62.8417 24.7479 60.8842 22.3135 56.9687L20.8975 54.6924C20.6938 54.3648 20.4993 54.0485 20.3115 53.7451C8.61859 50.6476 8.59898e-05 39.9953 -1.19455e-06 27.3281C-5.34814e-07 12.2351 12.2351 -1.85429e-06 27.3281 -1.19455e-06C42.4211 0.000106671 54.6562 12.2352 54.6562 27.3281Z"
                 fill="white"
-                stroke={isSelected ? "#1E90FF" : "#DDD"}
+                stroke={isSelected ? "#006b5c" : "#DDD"}
                 strokeWidth={isSelected ? "2" : "1"}
               />
             </svg>
@@ -574,15 +574,15 @@ const Mprc = ({
 
       {(areaGeometry?.type === 'Polygon' || areaGeometry?.type === 'MultiPolygon') && (
         <Source id="selected-area" type="geojson" data={areaGeometry}>
-          <Layer id="selected-area-fill" type="fill" paint={{ 'fill-color': '#2563eb', 'fill-opacity': 0.2 }} />
-          <Layer id="selected-area-outline" type="line" paint={{ 'line-color': '#1d4ed8', 'line-width': 3 }} />
+          <Layer id="selected-area-fill" type="fill" paint={{ 'fill-color': '#006b5c', 'fill-opacity': 0.2 }} />
+          <Layer id="selected-area-outline" type="line" paint={{ 'line-color': '#006b5c', 'line-width': 3 }} />
         </Source>
       )}
 
       {/* Route line */}
       {!isBasementMap && routeCoords && (
         <Source id="route" type="geojson" data={{ type: 'Feature', geometry: { type: 'LineString', coordinates: routeCoords } }}>
-          <Layer id="route-line" type="line" paint={{ 'line-color': '#4285F4', 'line-width': 4, 'line-opacity': 0.7 }} />
+          <Layer id="route-line" type="line" paint={{ 'line-color': '#006b5c', 'line-width': 4, 'line-opacity': 0.7 }} />
         </Source>
       )}
 

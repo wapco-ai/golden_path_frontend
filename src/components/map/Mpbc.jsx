@@ -28,14 +28,14 @@ const HIDDEN_VECTOR_LAYER_IDS = new Set([
 
 const groupColors = {
   sahn: '#4caf50',
-  eyvan: '#2196f3',
+  eyvan: '#006b5c',
   ravaq: '#9c27b0',
   masjed: '#ff9800',
-  madrese: '#3f51b5',
-  khadamat: '#607d8b',
-  elmi: '#00bcd4',
+  madrese: '#006b5c',
+  khadamat: '#006b5c',
+  elmi: '#006b5c',
   cemetery: '#795548',
-  qrcode: '#607d8b',
+  qrcode: '#006b5c',
   elevator: '#ffc107',
   other: '#757575'
 };
@@ -134,8 +134,6 @@ const Mpbc = ({
     );
   }, [language]);
 
-  // import styleRtl from "../rtl/style.json";
-  // import styleEn from "../rtl/style-en.json";
   const onMove = useCallback((evt) => {
     setViewState(evt.viewState);
     onZoomChange?.(evt.viewState.zoom);
@@ -148,20 +146,16 @@ const Mpbc = ({
     if (!isEngineeringMap) initHaramVectorLayers(event?.target || event, vectorTileConfig);
   }, [isEngineeringMap, vectorTileConfig]);
 
-  // Initialize the map from the QR origin when device tracking is off.
   useEffect(() => {
     const storedLat = sessionStorage.getItem('qrLat');
     const storedLng = sessionStorage.getItem('qrLng');
 
-    // Priority 1: QR code location
     if (initialTripPosition === undefined && storedLat && storedLng && !isTracking && (!userLocation || userLocation.source === 'qr')) {
       const coords = {
         lat: parseFloat(storedLat),
         lng: parseFloat(storedLng)
       };
       setUserCoords(coords);
-
-
 
       setViewState(v => ({
         ...v,
@@ -220,7 +214,6 @@ const Mpbc = ({
       const coords = { lat, lng };
       setUserCoords(coords);
 
-      // CRITICAL FIX: Only center if tracking is enabled AND we're not handling a map selection
       const isMapSelection = sessionStorage.getItem('mapSelectedLat') &&
         sessionStorage.getItem('mapSelectedLng');
 
@@ -238,14 +231,12 @@ const Mpbc = ({
   const displayedGps = isTracking ? mapGpsFix : null;
   const markerCoords = displayedGps || userCoords;
 
-  // Update the destination useEffect to handle swapping:
   useEffect(() => {
     if (selectedDestination?.coordinates) {
       const [lat, lng] = selectedDestination.coordinates;
       const coords = { lat, lng };
       setDestCoords(coords);
 
-      // Only center if we don't have user coords or if we're swapping
       if (!userCoords) {
         setViewState(v => ({
           ...v,
@@ -271,17 +262,14 @@ const Mpbc = ({
           const [flng, flat] = f.geometry.coordinates;
           const d = Math.hypot(flng - lng, flat - lat);
 
-          // CRITICAL FIX: Only consider features that should be selectable
           const { group, subGroupValue } = f.properties || {};
           const subgroup = subGroups[group]?.find(sg => sg.value === subGroupValue);
           const hasImage = subgroup && subgroup.img;
 
-          // Always require an image-backed subgroup to show the bubble
           if (!hasImage) {
             return; // Skip this feature - not selectable
           }
 
-          // When category is selected, only allow selection of features from that category
           if (selectedCategory && !matchesMapCategory(f.properties, selectedCategory)) {
             return; // Skip this feature - not in selected category
           }
@@ -297,7 +285,6 @@ const Mpbc = ({
       }
     }
 
-    // Set the selected feature for the bubble
     setSelectedFeatureForBubble(closestFeature);
 
     if (onMapClick) onMapClick(c, closestFeature);
@@ -385,13 +372,10 @@ const Mpbc = ({
         const subgroup = subGroups[group]?.find(sg => sg.value === subGroupValue);
         const hasImage = subgroup && subgroup.img;
 
-        // If no category is selected, don't show any icon markers (only image markers)
         if (!selectedCategory) return acc;
 
-        // If a category is selected, only show features from that category
         if (!matchesMapCategory(properties, selectedCategory)) return acc;
 
-        // Don't show features that have images (they're handled separately)
         if (hasImage) return acc;
       }
 
@@ -407,11 +391,9 @@ const Mpbc = ({
   const truncateBubbleText = (text) => {
     if (!text) return '';
 
-    // Take first 3 words
     const words = text.split(/\s+/).slice(0, 5);
     let result = words.join(' ');
 
-    // If total length exceeds 30 characters, truncate with ellipsis
     if (result.length > 17) {
       result = result.substring(0, 17) + '...';
     }
@@ -430,16 +412,12 @@ const Mpbc = ({
     [selectedCategory]
   );
 
-  // Clear bubbles that don't match the active category filter
-  // Clear bubbles that don't match the active category filter
   useEffect(() => {
     if (!selectedFeatureForBubble) return;
 
     const featureProps = selectedFeatureForBubble.properties || {};
 
-    // If it's a landmark, check if it matches the selected category
     if (featureProps.isLandmark) {
-      // Check if this landmark matches the selected category
       const matchesCategory = matchesSelectedCategory(featureProps);
 
       if (selectedCategory && !matchesCategory) {
@@ -448,7 +426,6 @@ const Mpbc = ({
       return;
     }
 
-    // For regular features, use the existing logic
     const featureGroup = featureProps.group;
     const featureSubGroup = featureProps.subGroupValue;
     const subgroupHasImage = subGroups[featureGroup]?.some(
@@ -484,10 +461,8 @@ const Mpbc = ({
     <Map
       key={mapRenderKey}
       mapLib={maplibregl}
-      // key={styleKey}
       mapStyle={mapStyle}
       transformRequest={mapAssetRequest}
-      // mapStyle={(language === "fa" || language === "ar" || language === "ur") ? "./rtl/style.json" : "./rtl/style-en.json"}
       styleDiffing={false}
       style={{ width: '100%', height: '100%' }}
       {...viewState}
@@ -520,13 +495,13 @@ const Mpbc = ({
           <div className="location-bubble">
             <svg width="140" height="50" viewBox="0 0 140 50" fill="none" xmlns="http://www.w3.org/2000/svg">
               <rect x="0.5" y="0.5" width="139" height="39" rx="19.5" fill="white" />
-              <rect x="0.5" y="0.5" width="139" height="39" rx="19.5" stroke="#0F71EF" />
+              <rect x="0.5" y="0.5" width="139" height="39" rx="19.5" stroke="#006b5c" />
               <text
                 x="70"
                 y="22"
                 textAnchor="middle"
                 dominantBaseline="middle"
-                fill="#0F71EF"
+                fill="#006b5c"
                 fontFamily="Vazir, Tahoma, sans-serif"
                 fontSize="12"
                 fontWeight="600"
@@ -556,16 +531,12 @@ const Mpbc = ({
       {/* Route line */}
       {routeCoords && (
         <Source id="route" type="geojson" data={{ type: 'Feature', geometry: { type: 'LineString', coordinates: routeCoords } }}>
-          <Layer id="route-line" type="line" paint={{ 'line-color': '#4285F4', 'line-width': 4, 'line-opacity': 0.7 }} />
+          <Layer id="route-line" type="line" paint={{ 'line-color': '#006b5c', 'line-width': 4, 'line-opacity': 0.7 }} />
         </Source>
       )}
 
       {/* Building polygons */}
-      {/* {polygonFeatures.length > 0 && (
-        <Source id="polygons" type="geojson" data={{ type: 'FeatureCollection', features: polygonFeatures }}>
-          <Layer id="polygon-lines" type="line" paint={{ 'line-color': '#333', 'line-width': 2 }} />
-        </Source>
-      )} */}
+      {}
 
       {/* Image markers for subgroups with images */}
       {showImageMarkers && (
@@ -621,4 +592,4 @@ const Mpbc = ({
   );
 };
 
-export default Mpbc; 
+export default Mpbc;

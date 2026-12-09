@@ -75,9 +75,9 @@
 }
 
 .map-style-button-mpr.active {
-  background: #f0f7ff;
-  border-color: #0F71EF;
-  box-shadow: 0 0 0 2px rgba(15, 113, 239, 0.2);
+  background: #006b5c;
+  border-color: #006b5c;
+  box-shadow: 0 0 0 2px rgba(0, 107, 92, 0.2);
 }
 
 /* Categories Scroll */
@@ -111,7 +111,7 @@
 }
 
 .map-category-item.active {
-  background-color: #0F71EF;
+  background-color: #006b5c;
 }
 
 
@@ -182,7 +182,7 @@
 }
 
 .map-category-item2.active {
-  background-color: #0F71EF;
+  background-color: #006b5c;
   font-weight: bold;
 }
 
@@ -259,7 +259,7 @@
 }
 
 .map-gps-button.active {
-  background-color: #2196f3;
+  background-color: #006b5c;
 }
 
 .map-gps-button.active svg {
@@ -267,7 +267,7 @@
 }
 
 .map-gps-button[aria-busy="true"] svg {
-  color: #1976d2;
+  color: #006b5c;
   animation: map-gps-acquiring 1.4s ease-in-out infinite alternate;
 }
 
@@ -304,7 +304,7 @@
 
 
 .map-location-label {
-  color: #4285F4;
+  color: #006b5c;
   margin-bottom: 4px;
   font-family: 'Vazir', Arial, sans-serif;
 }
@@ -411,7 +411,7 @@
   border: none;
   background: transparent;
   font-size: 16px;
-  color: #4285F4;
+  color: #006b5c;
   font-family: 'Vazir', Arial, sans-serif;
   padding: 0;
   font-weight: 500;
@@ -455,7 +455,7 @@
   height: 18px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 5px solid #1E90FF;
+  border: 5px solid #006b5c;
 }
 
 /* Modal Styles */
@@ -673,7 +673,7 @@
   transform: rotate(180deg);
 }
 
-/* Add spacing between icon and text in options for English */
+
 :root:lang(en) .map-option-icon {
   margin-left: 0;
   margin-right: 10px;
@@ -710,7 +710,7 @@
   direction: ltr;
 }
 
-/* Adjust location icons container for English */
+
 :root:lang(en) .location-icons-container {
   margin-left: 10px;
   margin-right: 0;
@@ -729,7 +729,7 @@
   height: 24px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 7px solid #1E90FF;
+  border: 7px solid #006b5c;
 }
 
 .map-marker-selecting-inner {
@@ -891,7 +891,7 @@
   transition: background-color 0.2s;
   border: 1px solid #D9D9D9;
   background-color: transparent;
-  color: #0F71EF;
+  color: #006b5c;
   display: flex;
   flex-direction: row;
   gap: 8px;
@@ -1265,7 +1265,7 @@
 }
 
 .route-info-option.selected {
-  border-color: #0F71EF;
+  border-color: #006b5c;
   background-color: white;
 }
 
@@ -1276,7 +1276,7 @@
 }
 
 .route-info-option.selected span {
-  color: #1E90FF;
+  color: #006b5c;
 }
 
 .option-icon {
@@ -1288,7 +1288,7 @@
 .confirm-button {
   width: 100%;
   padding: 15px;
-  background-color: #0F71EF;
+  background-color: #006b5c;
   color: white;
   border: none;
   border-radius: 12px;
@@ -1304,7 +1304,7 @@
 }
 
 .confirm-button:not(:disabled):hover {
-  background-color: #187bcd;
+  background-color: #006b5c;
 }
 
 .route-info-toggle {
@@ -1457,7 +1457,7 @@
   cursor: pointer;
   transition: all 0.2s ease;
   font-family: 'Vazir', Arial, sans-serif;
-  border: 1px solid #0F71EF;
+  border: 1px solid #006b5c;
   max-height: 100px;
   min-height: 100px;
   align-items: center;
@@ -1515,7 +1515,7 @@
 }
 
 .map-confirm-entry-button.active {
-  background: #0F71EF;
+  background: #006b5c;
   color: white;
   cursor: pointer;
 }
@@ -1554,7 +1554,7 @@
 }
 
 .map-door-marker:focus-visible {
-  outline: 2px solid #0f71ef;
+  outline: 2px solid #006b5c;
   outline-offset: 2px;
 }
 
@@ -1565,7 +1565,7 @@
 }
 
 .map-confirm-entry-button.active:hover {
-  background: #0d66d4;
+  background: #006b5c;
 }
 
 .map-entry-modal .footer-gradient {
@@ -1627,12 +1627,12 @@
 
 /* Selected card styles */
 .map-subgroup-card.selected {
-  border: 4px solid #0F71EF;
+  border: 4px solid #006b5c;
 }
 
-/* Optional: Add a selected indicator */
+
 .map-subgroup-card.selected .map-subgroup-title {
-  color: #0F71EF;
+  color: #006b5c;
   font-weight: 600;
 }
 
@@ -1651,7 +1651,7 @@
   width: 60px;
   height: 60px;
   border-radius: 50%;
-  border: 3px solid #1E90FF;
+  border: 3px solid #006b5c;
   opacity: 0;
   z-index: -1;
   animation: pulseRing 2s infinite;
@@ -1665,7 +1665,7 @@
   width: 80px;
   height: 80px;
   border-radius: 50%;
-  border: 2px solid rgba(30, 144, 255, 0.5);
+  border: 2px solid rgba(0, 107, 92, 0.5);
   opacity: 0;
   z-index: -2;
   animation: pulseRing2 2s infinite;
@@ -1673,11 +1673,11 @@
 
 
 .image-marker-container.selected .image-marker-content {
-  border: 3px solid #1E90FF;
-  box-shadow: 0 0 8px rgba(30, 144, 255, 0.8);
+  border: 3px solid #006b5c;
+  box-shadow: 0 0 8px rgba(0, 107, 92, 0.8);
 }
 
-/* Keep your existing animations */
+
 @keyframes pulseRing {
   0% {
     width: 40px;
@@ -1711,7 +1711,7 @@
 /* Recent Search Menu */
 .recent-search-menu {
   position: absolute;
-  top: 70%; /* Position right below the button */
+  top: 70%; 
   background: white;
   border-radius: 12px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);

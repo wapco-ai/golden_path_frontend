@@ -23,6 +23,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import engineeringMapPreview from '../assets/images/engineering-map.png';
 import mode2 from '../assets/images/mode2.png';
 import mode3 from '../assets/images/mode3.png';
+import img4 from '../assets/images/img4.png';
 
 const landmarkCardBackground = (place) => {
   const image = place.thumbnail || place.image;
@@ -30,8 +31,6 @@ const landmarkCardBackground = (place) => {
 };
 
 const MapBeginPage = () => {
-  // Size the landmark bottom sheet from the currently visible viewport.
-  // visualViewport is important on iOS/Android when browser bars or the keyboard change height.
   const getVisibleViewportHeight = () =>
     typeof window !== 'undefined'
       ? (window.visualViewport?.height || window.innerHeight)
@@ -42,8 +41,6 @@ const MapBeginPage = () => {
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 390;
     const isLandscape = viewportWidth > viewportHeight;
 
-    // This is only a first-paint fallback. Once the landmark card renders,
-    // the measurement effect sets the exact header + card height.
     const ratio = isLandscape ? 0.52 : viewportHeight <= 520 ? 0.58 : 0.42;
     const minHeight = Math.min(250, viewportHeight * 0.34);
     const maxHeight = viewportHeight * (isLandscape ? 0.72 : 0.58);
@@ -163,8 +160,6 @@ const MapBeginPage = () => {
     return null;
   };
 
-
-
   useEffect(() => {
     if (typeof window === 'undefined') {
       return;
@@ -274,7 +269,6 @@ const MapBeginPage = () => {
           ? data.places.landmarkPlaces
           : [];
 
-        // Endpoint search includes every POI; images are optional.
         if (controller.signal.aborted) return;
         setSearchResults(apiLandmarks.map(place => ({
           ...place, image: getLandmarkImage(place)
@@ -291,7 +285,6 @@ const MapBeginPage = () => {
       clearTimeout(timeoutId);
     };
   }, [searchQuery, language]);
-
 
   const handleSearchModalClose = () => {
     setShowSearchModal(false);
@@ -362,7 +355,6 @@ const MapBeginPage = () => {
     navigate(target, { state: { location: selectedLocation } });
   };
 
-  // Overlay dragging is handle-only. The body remains native scroll content.
   const handleModalTouchStart = (e) => {
     if (isModalDragging || !e.touches?.length) return;
     const touchY = e.touches[0].clientY;
@@ -470,7 +462,6 @@ const MapBeginPage = () => {
     navigate(target, { state: { location: locationData } });
   };
 
-
   const handleMapClick = (latlng, feature) => {
     const isLandmarkSelection = feature?.properties?.isLandmark;
 
@@ -570,17 +561,13 @@ const MapBeginPage = () => {
     }
   };
 
-  // Add this useEffect after your existing QR code useEffect
   useEffect(() => {
-    // Check if this is a QR code entry for Bab ol Reza (sahn-payambar-azam)
     if (storedId === 'sahn-payambar-azam_2658' && storedLat && storedLng) {
-      // Find the Sahne Enghelab cultural info from subGroups
       const sahneEnghelabInfo = subGroups.sahn.find(
         item => item.value === 'sahn-payambar-azam'
       );
 
       if (sahneEnghelabInfo) {
-        // Set the selected location with coordinates from QR code
         setSelectedLocation({
           ...sahneEnghelabInfo,
           group: 'sahn',
@@ -588,24 +575,18 @@ const MapBeginPage = () => {
           coordinates: [parseFloat(storedLat), parseFloat(storedLng)]
         });
 
-        // Show location details and routing panel
         setShowLocationDetails(true);
         setShowRouting(true);
         setExpandedSearch(false);
 
-        // Set height to 30vh equivalent for the modal
         const thirtyVhHeight = window.innerHeight * 0.3;
         setCurrentHeight(thirtyVhHeight);
 
-        // Set flag to indicate this is a QR code entry
         setIsQrCodeEntry(true);
       }
     }
   }, [storedId, storedLat, storedLng, language]);
 
-  // For a selected landmark, size the sheet to the pinned search header
-  // plus the complete cultural-information card. This prevents the next
-  // recommendations section from peeking into the initially opened sheet.
   useEffect(() => {
     if (!showRouting || !showLocationDetails || expandedSearch || isModalDragging) {
       return undefined;
@@ -622,8 +603,6 @@ const MapBeginPage = () => {
       const contentHeight = header.getBoundingClientRect().height
         + card.getBoundingClientRect().height;
 
-      // Keep a little room for the sheet edge, while preserving a scrollable
-      // fallback on exceptionally short viewports.
       const viewportHeight = getVisibleViewportHeight();
       const measuredHeight = Math.ceil(contentHeight + 1);
       const maxHeight = Math.round(viewportHeight * 0.9);
@@ -670,7 +649,6 @@ const MapBeginPage = () => {
     const isSameCategory = selectedCategory && selectedCategory.value === category.value;
     setSelectedCategory(isSameCategory ? null : category);
   }
-
 
   const handleSearchBlur = () => {
     setIsSearchFocused(false);
@@ -815,9 +793,7 @@ const MapBeginPage = () => {
     fetchShrineEvents();
   }, []);
 
-
   useEffect(() => {
-    // Check if this is a QR code entry and if it's a landmark
     if (storedId && storedLat && storedLng) {
       const findLandmarkById = () => {
         if (!landmarkPlaces || landmarkPlaces.length === 0) return null;
@@ -830,7 +806,6 @@ const MapBeginPage = () => {
       const foundLandmark = findLandmarkById();
 
       if (foundLandmark) {
-        // Use the same getFirstImage function logic from your fetchLandmarkPlaces useEffect
         const getFirstImage = (place) => {
           if (!place) return null;
           if (Array.isArray(place.image) && place.image.length > 0) {
@@ -852,7 +827,6 @@ const MapBeginPage = () => {
 
         const images = primaryImage ? [primaryImage] : [];
 
-
         setSelectedLocation({
           floor: getPointFloor(foundLandmark),
           group: foundLandmark.group,
@@ -867,21 +841,17 @@ const MapBeginPage = () => {
           coordinates: [parseFloat(storedLat), parseFloat(storedLng)]
         });
 
-        // Show location details and routing panel
         setShowLocationDetails(true);
         setShowRouting(true);
         setExpandedSearch(false);
 
-        // Set height to 41vh for the modal
         const modalHeight = getLandmarkSheetHeight();
         setCurrentHeight(modalHeight);
 
-        // Set flag to indicate this is a QR code entry
         setIsQrCodeEntry(true);
       }
     }
   }, [storedId, storedLat, storedLng, landmarkPlaces, intl]);
-
 
   const handlePlaceClick = (placeTitle, groupValue, subGroupValue) => {
     if (!geoData) return;
@@ -900,7 +870,6 @@ const MapBeginPage = () => {
 
     toast.error(intl.formatMessage({ id: 'noDataFound' }));
   };
-
 
   const eventsToShow = shrineEvents;
 
@@ -963,7 +932,6 @@ const MapBeginPage = () => {
       location: localizedPlaceAddress(place.address, language),
       coordinates: place.coordinates || [place.lat, place.lng],
       value: place.id ?? place.poi_id ?? place.poiId ?? null,
-      poiId: place.id ?? place.poi_id ?? place.poiId ?? null,
       floor: getPointFloor(place),
       fromLandmarkCard: true
     };
@@ -987,7 +955,8 @@ const MapBeginPage = () => {
   return (
     <div className="map-routing-page gp-public-map-page gp-mapbegin">
       {/* Header */}
-      <header className="map-routing-header">
+      <header className="map-routing-header"
+        style={{ backgroundImage: `url(${img4})` }}>
         <button
           className="map-menu-button"
           onClick={() => setIsSidebarOpen(!isSidebarOpen)}
@@ -1010,9 +979,9 @@ const MapBeginPage = () => {
             <path d="M4 18l16 0" />
           </svg>
         </button>
-        <h1 className="map-header-title">
+        {/* <h1 className="map-header-title">
           {intl.formatMessage({ id: 'mapRoutingTitle' })}
-        </h1>
+        </h1> */}
         <button className="map-profile-button" onClick={handleProfileClick}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
             <circle cx="9.99984" cy="5" r="3.33333" fill="#1E2023" />
@@ -1281,14 +1250,12 @@ const MapBeginPage = () => {
             </div>
           )}
 
-
           {showRouting && showLocationDetails && selectedLocation && (
             <div className="selected-location-section" ref={landmarkCardRef}>
               <div className="selected-location-images">
                 <div className="location-image-scroll">
-                  {/* Handle both single image and multiple images */}
+                  { }
                   {Array.isArray(selectedLocation.img) ? (
-                    // Multiple images - create scrollable list
                     selectedLocation.img.map((image, index) => (
                       <div
                         key={index}
@@ -1297,7 +1264,6 @@ const MapBeginPage = () => {
                       ></div>
                     ))
                   ) : (
-                    // Single image
                     <div
                       className="location-main-image"
                       style={{ backgroundImage: `url(${selectedLocation.img})` }}
@@ -1351,7 +1317,7 @@ const MapBeginPage = () => {
                   >
                     {intl.formatMessage({ id: 'moreCulturalInfo' })}
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
-                      <path fillRule="evenodd" clipRule="evenodd" d="M7.0203 3.64645C7.21556 3.84171 7.21556 4.15829 7.0203 4.35355L3.87385 7.5H13.3334C13.6096 7.5 13.8334 7.72386 13.8334 8C13.8334 8.27614 13.6096 8.5 13.3334 8.5H3.87385L7.0203 11.6464C7.21556 11.8417 7.21556 12.1583 7.0203 12.3536C6.82504 12.5488 6.50846 12.5488 6.31319 12.3536L2.31319 8.35355C2.11793 8.15829 2.11793 7.84171 2.31319 7.64645L6.31319 3.64645C6.50846 3.45118 6.82504 3.45118 7.0203 3.64645Z" fill="#0F71EF" />
+                      <path fillRule="evenodd" clipRule="evenodd" d="M7.0203 3.64645C7.21556 3.84171 7.21556 4.15829 7.0203 4.35355L3.87385 7.5H13.3334C13.6096 7.5 13.8334 7.72386 13.8334 8C13.8334 8.27614 13.6096 8.5 13.3334 8.5H3.87385L7.0203 11.6464C7.21556 11.8417 7.21556 12.1583 7.0203 12.3536C6.82504 12.5488 6.50846 12.5488 6.31319 12.3536L2.31319 8.35355C2.11793 8.15829 2.11793 7.84171 2.31319 7.64645L6.31319 3.64645C6.50846 3.45118 6.82504 3.45118 7.0203 3.64645Z" fill="#006b5c" />
                     </svg>
                   </button>
                 </div>
@@ -1903,4 +1869,4 @@ const MapBeginPage = () => {
   );
 };
 
-export default MapBeginPage; 
+export default MapBeginPage;

@@ -15,9 +15,15 @@
   justify-content: space-between;
   align-items: center;
   padding: 16px;
-  background-color: #e3ddd2;
+  background-color: #bb9311;
   z-index: 1000;
   position: relative;
+  background-image: var(--header-bg);
+  background-size: cover;    
+  background-position: center;  
+  background-repeat: no-repeat;
+  background-color: #ffffff;   
+  image-rendering: -webkit-optimize-contrast;
 }
 
 .map-profile-button,
@@ -52,7 +58,7 @@
 /* Categories Scroll */
 .map-categories-scroll {
   padding: 16px;
-  background-color: #e3ddd2;
+  background-color: transparent;
   overflow-x: auto;
   white-space: nowrap;
   scrollbar-width: none;
@@ -77,10 +83,12 @@
   background-color: white;
   border-radius: 20px;
   font-family: 'Vazir', Arial, sans-serif;
+  border: 3px solid #006b5c;
 }
 
 .map-category-item.active {
-  background-color: #0F71EF;
+  background-color: linear-gradient(135deg, #05543E 0%, #08775B 100%);;
+  border: 3px solid #bb9311;
 }
 
 .map-category-name.active {
@@ -174,7 +182,7 @@
 }
 
 .map-gps-button.active {
-  background-color: #2196f3;
+  background-color: #006b5c;
 }
 
 .map-gps-button.active svg {
@@ -192,8 +200,8 @@
   height: 24px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 7px solid #1E90FF;
-  box-shadow: 0 0 6px rgba(30, 144, 255, 0.45);
+  border: 7px solid #006b5c;
+  box-shadow: 0 0 6px rgba(0, 107, 92, 0.45);
   position: relative;
   display: flex;
   align-items: center;
@@ -211,7 +219,7 @@
   width: 60px;
   height: 60px;
   border-radius: 50%;
-  border: 3px solid #1E90FF;
+  border: 3px solid #006b5c;
   opacity: 0;
   z-index: -1;
   animation: pulseRing 2s infinite;
@@ -226,7 +234,7 @@
   width: 80px;
   height: 80px;
   border-radius: 50%;
-  border: 2px solid rgba(30, 144, 255, 0.5);
+  border: 2px solid rgba(0, 107, 92, 0.5);
   opacity: 0;
   z-index: -2;
   animation: pulseRing2 2s infinite;
@@ -251,20 +259,20 @@
   height: 8px;
   background-color: white;
   border-radius: 50%;
-  box-shadow: 0 0 4px rgba(30, 144, 255, 0.8);
+  box-shadow: 0 0 4px rgba(0, 107, 92, 0.8);
 }
 
 @keyframes pulseOrigin {
   0% {
-    box-shadow: 0 0 0 0 rgba(30, 144, 255, 0.7);
+    box-shadow: 0 0 0 0 rgba(0, 107, 92, 0.7);
   }
 
   70% {
-    box-shadow: 0 0 0 15px rgba(30, 144, 255, 0);
+    box-shadow: 0 0 0 15px rgba(0, 107, 92, 0);
   }
 
   100% {
-    box-shadow: 0 0 0 0 rgba(30, 144, 255, 0);
+    box-shadow: 0 0 0 0 rgba(0, 107, 92, 0);
   }
 }
 
@@ -305,7 +313,7 @@
   height: 24px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 7px solid #1E90FF;
+  border: 7px solid #006b5c;
 }
 
 .map-marker-selecting-inner {
@@ -475,7 +483,7 @@ body.modal-open {
   gap: 5px;
   background: none;
   border: none;
-  color: #1E90FF;
+  color: #006b5c;
   font-size: 14px;
   padding: 5px 0;
   font-size: 14px;
@@ -682,8 +690,8 @@ body.modal-open {
 }
 
 .place-action-btn-shrine {
-  background-color: #1E90FF;
-  border: 1px solid #1E90FF;
+  background: linear-gradient(135deg, #05543E 0%, #08775B 100%);
+  border: 3px solid #bb9311;
   border-radius: 20px;
   padding: 6px 0px;
   font-size: 0.9rem;
@@ -698,8 +706,8 @@ body.modal-open {
 }
 
 .place-action-btn {
-  background-color: #1E90FF;
-  border: 1px solid #1E90FF;
+  background: linear-gradient(135deg, #05543E 0%, #08775B 100%);
+  border: 3px solid #bb9311;
   border-radius: 20px;
   width: 20vw;
   padding: 6px 0px;
@@ -716,12 +724,12 @@ body.modal-open {
 
 .place-action-btn2 {
   background-color: white;
-  border: 1px solid #0F71EF;
+  border: 1px solid #006b5c;
   border-radius: 20px;
   width: 20vw;
   padding: 6px 0px;
   font-size: 0.9rem;
-  color: #0F71EF;
+  color: #006b5c;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -732,8 +740,8 @@ body.modal-open {
 }
 
 .place-action-btn-search {
-  background-color: #1E90FF;
-  border: 1px solid #1E90FF;
+  background: linear-gradient(135deg, #05543E 0%, #08775B 100%);
+  border: 3px solid #bb9311;
   border-radius: 20px;
   width: 100%;
   padding: 8px;
@@ -750,12 +758,12 @@ body.modal-open {
 
 .place-action-btn-search2 {
   background-color: white;
-  border: 1px solid #0F71EF;
+  border: 1px solid #006b5c;
   border-radius: 20px;
   width: 100%;
   padding: 8px;
   font-size: 0.8rem;
-  color: #0F71EF;
+  color: #006b5c;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -824,7 +832,7 @@ body.modal-open {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #1E90FF;
+  color: #006b5c;
   font-size: 0.9rem;
   background: none;
   border: none;
@@ -1095,7 +1103,7 @@ body.modal-open {
 
 .shrine-event-action-btn {
   font-family: 'Vazir', Tahoma, sans-serif;
-  background-color: #4285F4;
+  background-color: #006b5c;
   color: white;
   border: none;
   border-radius: 20px;
@@ -1108,7 +1116,7 @@ body.modal-open {
 }
 
 .shrine-event-action-btn:hover {
-  background-color: #357ABD;
+  background-color: #00584c;
 }
 
 .place-rating-section {
@@ -1424,7 +1432,7 @@ body.modal-open {
   gap: 5px;
   background: none;
   border: none;
-  color: #0F71EF;
+  color: #006b5c;
   font-size: 0.9rem;
   padding: 0px;
   border-radius: 10px;
@@ -1437,7 +1445,7 @@ body.modal-open {
 
 .cultural-info-btn:hover,
 .cultural-info-btn:focus-visible {
-  background-color: rgba(15, 113, 239, 0.08);
+  background-color: rgba(0, 107, 92, 0.08);
   outline: none;
 }
 
@@ -1619,7 +1627,7 @@ body.modal-open {
 .view-more-places {
   width: 45px;
   height: 45px;
-  background-color: rgba(30, 144, 255, 0.1);
+  background-color: rgba(0, 107, 92, 0.1);
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -1630,13 +1638,13 @@ body.modal-open {
 }
 
 .view-more-places:hover {
-  background-color: rgba(30, 144, 255, 0.2);
+  background-color: rgba(0, 107, 92, 0.2);
   opacity: 1;
   transform: scale(1.05);
 }
 
 .view-more-places svg {
-  color: #1E90FF;
+  color: #006b5c;
   transform: rotate(180deg);
 }
 
@@ -1673,19 +1681,19 @@ body.modal-open {
   0% {
     transform: scale(1);
     opacity: 0.8;
-    box-shadow: 0 0 0 0 rgba(15, 113, 239, 0.7);
+    box-shadow: 0 0 0 0 rgba(0, 107, 92, 0.7);
   }
 
   70% {
     transform: scale(1.05);
     opacity: 1;
-    box-shadow: 0 0 0 10px rgba(15, 113, 239, 0);
+    box-shadow: 0 0 0 10px rgba(0, 107, 92, 0);
   }
 
   100% {
     transform: scale(1);
     opacity: 0.8;
-    box-shadow: 0 0 0 0 rgba(15, 113, 239, 0);
+    box-shadow: 0 0 0 0 rgba(0, 107, 92, 0);
   }
 }
 
@@ -1893,7 +1901,7 @@ body.modal-open {
 }
 
 .submenu-item-mpr.active {
-  background-color: #e8f0fe;
+  background-color: #e6f2f0;
 }
 
 /* English: Submenu items with left padding */
@@ -1930,13 +1938,13 @@ body.modal-open {
 }
 
 .submenu-item-mpr.active .submenu-radio {
-  border-color: #0F71EF;
+  border-color: #006b5c;
 }
 
 .radio-inner {
   width: 10px;
   height: 10px;
-  background: #0F71EF;
+  background: #006b5c;
   border-radius: 50%;
 }
 
@@ -1948,7 +1956,7 @@ body.modal-open {
 }
 
 .submenu-item-mpr.active .submenu-text {
-  color: #0F71EF;
+  color: #006b5c;
   font-weight: 500;
 }
 
@@ -2122,9 +2130,9 @@ body.sidebar-open {
 }
 
 .map-style-button-mpb.active {
-  background: #f0f7ff;
-  border-color: #0F71EF;
-  box-shadow: 0 0 0 2px rgba(15, 113, 239, 0.2);
+  background: #e6f2f0;
+  border-color: #006b5c;
+  box-shadow: 0 0 0 2px rgba(0, 107, 92, 0.2);
 }
 
 .map-button-preview {
@@ -2194,7 +2202,7 @@ body.sidebar-open {
 }
 
 .map-style-menu-mpr .map-style-option.active .map-preview-container {
-  border-color: #0F71EF;
+  border-color: #006b5c;
 }
 
 @keyframes slideInRight {
@@ -2362,9 +2370,6 @@ body.sidebar-open {
   }
 }
 
-/* ========================================================= */
-/* End Search Modal fixes =================================== */
-/* ========================================================= */
 
 @media (max-width: 767px) {
   .map-routing-page {
@@ -2397,10 +2402,7 @@ body.sidebar-open {
   }
 }
 
-/* --------------------------------------------------------------------------
-   Responsive landmark bottom sheet
-   These rules intentionally override the older fixed vh rules above.
-   -------------------------------------------------------------------------- */
+
 .search-bar-container {
   box-sizing: border-box;
   bottom: 0;
@@ -2601,7 +2603,6 @@ body.sidebar-open {
   }
 }
 
-/* Initial landmark sheet: end exactly at the selected cultural-info card. */
 .modal-content-wrapper {
   padding-bottom: 0;
 }
@@ -2610,7 +2611,6 @@ body.sidebar-open {
   padding-bottom: max(18px, env(safe-area-inset-bottom));
 }
 
-/* Avoid reserving extra space after the selected-place card. */
 .selected-location-section {
   margin-bottom: 0;
 }
