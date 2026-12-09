@@ -1541,27 +1541,6 @@ const MapRoutingPage = () => {
         </button>
       </header>
 
-      {/* Categories Scroll - Hidden when selecting from map */}
-      {!isSelectingFromMap && (
-        <div className="map-categories-scroll">
-          <div className="map-categories-list">
-            {groups.map((category, index) => (
-              <div
-                key={`${category.value}-${index}`}
-                className={`map-category-item ${mapSelectedCategory && mapSelectedCategory.value === category.value ? 'active' : ''}`}
-                onClick={() => handleCategoryClick(category)}
-              >
-                <div className={`map-category-icon ${category.icon} ${mapSelectedCategory && mapSelectedCategory.value === category.value ? 'active' : ''}`}>
-                  <img src={category.png} alt={category.label} width="22" height="22" />
-                </div>
-                <span className={`map-category-name ${mapSelectedCategory && mapSelectedCategory.value === category.value ? 'active' : ''}`}>
-                  {getCategoryLabel(category.label)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Map Container */}
       <div className={`map-routing-container ${isSelectingFromMap ? 'hide-attribution' : ''}`}>
@@ -1589,6 +1568,27 @@ const MapRoutingPage = () => {
           selectedLandmarkId={selectedLandmarkId}
           onLandmarkSelect={handleLandmarkSelect}
         />
+        {/* Categories Scroll - Hidden when selecting from map */}
+        {!isSelectingFromMap && (
+          <div className="map-categories-scroll">
+            <div className="map-categories-list">
+              {groups.map((category, index) => (
+                <div
+                  key={`${category.value}-${index}`}
+                  className={`map-category-item ${mapSelectedCategory && mapSelectedCategory.value === category.value ? 'active' : ''}`}
+                  onClick={() => handleCategoryClick(category)}
+                >
+                  <div className={`map-category-icon ${category.icon} ${mapSelectedCategory && mapSelectedCategory.value === category.value ? 'active' : ''}`}>
+                    <img src={category.png} alt={category.label} width="22" height="22" />
+                  </div>
+                  <span className={`map-category-name ${mapSelectedCategory && mapSelectedCategory.value === category.value ? 'active' : ''}`}>
+                    {getCategoryLabel(category.label)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {!isSelectingFromMap && (
           <button
             className={`map-gps-button ${isTracking ? 'active' : 'inactive'}`}

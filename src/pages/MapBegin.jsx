@@ -990,25 +990,6 @@ const MapBeginPage = () => {
         </button>
       </header>
 
-      {/* Categories Scroll */}
-      <div className="map-categories-scroll">
-        <div className="map-categories-list">
-          {groups.map((category) => (
-            <div
-              key={category.value}
-              className={`map-category-item ${selectedCategory && selectedCategory.value === category.value ? 'active' : ''}`}
-              onClick={() => handleCategoryClick(category)}
-            >
-              <div className={`map-category-icon ${category.icon} ${selectedCategory && selectedCategory.value === category.value ? 'active' : ''}`}>
-                <img src={category.png} alt={category.label} width="22" height="22" />
-              </div>
-              <span className={`map-category-name ${selectedCategory && selectedCategory.value === category.value ? 'active' : ''}`}>
-                {getCategoryLabel(category.label)}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
 
       {/* Map Container */}
       <div className="map-routing-container">
@@ -1033,6 +1014,25 @@ const MapBeginPage = () => {
           setSelectedMapType={setSelectedMapType}
           onZoomChange={handleMapZoomChange}
         />
+        {/* Categories Scroll */}
+        <div className="map-categories-scroll">
+          <div className="map-categories-list">
+            {groups.map((category) => (
+              <div
+                key={category.value}
+                className={`map-category-item ${selectedCategory && selectedCategory.value === category.value ? 'active' : ''}`}
+                onClick={() => handleCategoryClick(category)}
+              >
+                <div className={`map-category-icon ${category.icon} ${selectedCategory && selectedCategory.value === category.value ? 'active' : ''}`}>
+                  <img src={category.png} alt={category.label} width="22" height="22" />
+                </div>
+                <span className={`map-category-name ${selectedCategory && selectedCategory.value === category.value ? 'active' : ''}`}>
+                  {getCategoryLabel(category.label)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
         <button
           className="map-navigate-button"
           onClick={() => navigate('/mpr')}

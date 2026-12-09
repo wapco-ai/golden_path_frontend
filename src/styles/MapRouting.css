@@ -82,11 +82,21 @@
 
 /* Categories Scroll */
 .map-categories-scroll {
-  padding: 16px;
-  background-color: #e3ddd2;
+  position: absolute;
+  top :0;        
+  left: 0;
+  right: 0;               
+  width: 100%;            
+  padding: 0 16px;
+  background: transparent;
   overflow-x: auto;
+  overflow-y: hidden;
   white-space: nowrap;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  z-index: 5;        
+  touch-action: pan-x;  
+  pointer-events: auto;  
 }
 
 .map-categories-scroll::-webkit-scrollbar {
@@ -95,9 +105,10 @@
 
 .map-categories-list {
   display: inline-flex;
-  gap: 8px;
-  padding: 0 8px;
+  gap: 16px;
+  padding: 16px 8px; 
   font-family: 'Vazir', Arial, sans-serif;
+  width: max-content;
 }
 
 .map-category-item {
