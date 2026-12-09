@@ -18,6 +18,8 @@ export const POLICY_FIELDS = {
   gps_max_accuracy_m: [25, 3, 50, 'حد خطای دریافت GPS (متر)'],
   gps_progress_accuracy_m: [6, 1, 10, 'حد خطای پیشروی GPS (متر)'],
   gps_arrival_accuracy_m: [3, 1, 5, 'حد خطای رسیدن GPS (متر)'],
+  reroute_gps_accuracy_m: [6, 1, 20, 'حد خطای GPS برای مسیریابی مجدد (متر)'],
+  reroute_distance_m: [12, 3, 60, 'فاصله از مسیر برای مسیریابی مجدد (متر)'],
 };
 export const DEFAULT_NAVIGATION_POLICY = Object.freeze({ gps_enabled: false,
   ...Object.fromEntries(Object.entries(POLICY_FIELDS).map(([key, [value]]) => [key, value])) });
@@ -36,14 +38,19 @@ let policy = DEFAULT_NAVIGATION_POLICY;
 export const getNavigationPolicy = () => policy;
 // Settings are loaded before mounting; a running trip keeps its existing policy.
 export function setNavigationPolicy(value) {
-  if (!validNavigationPolicy(value)) return false;
-  policy = Object.freeze(Object.fromEntries(Object.keys(DEFAULT_NAVIGATION_POLICY).map(k => [k, value[k]])));
+  const compatible = {
+    reroute_gps_accuracy_m: DEFAULT_NAVIGATION_POLICY.reroute_gps_accuracy_m,
+    reroute_distance_m: DEFAULT_NAVIGATION_POLICY.reroute_distance_m,
+    ...value
+  };
+  if (!validNavigationPolicy(compatible)) return false;
+  policy = Object.freeze(Object.fromEntries(Object.keys(DEFAULT_NAVIGATION_POLICY).map(k => [k, compatible[k]])));
   return true;
 }
 export async function loadNavigationPolicy({ fetcher = globalThis.fetch, storage = globalThis.localStorage } = {}) {
   try {
     const saved = JSON.parse(storage?.getItem(CACHE_KEY) || 'null');
-    if (validNavigationPolicy(saved)) setNavigationPolicy(saved);
+    setNavigationPolicy(saved);
   } catch { /* Storage can be disabled; keep fail-safe defaults. */ }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
