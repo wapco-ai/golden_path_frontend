@@ -605,7 +605,10 @@ test('the home map shows the requested device location without enabling GPS for 
   await page.mouse.move(x + 65, y, { steps: 10 });
   await page.mouse.up();
   await expect.poll(markerX).toBeGreaterThan(centeredX + 25);
-  await page.mouse.move(x + 65, y);
+  // MapLibre zooms around the pointer. Anchor the zoom on the marker to
+  // check that zooming does not re-enable follow mode or recenter the map.
+  const pannedMarker = await marker.boundingBox();
+  await page.mouse.move(pannedMarker.x + pannedMarker.width / 2, pannedMarker.y + pannedMarker.height / 2);
   await page.mouse.wheel(0, 180);
   await expect(locate).toHaveClass(/\bactive\b/);
   await expect(marker).toBeVisible();
