@@ -811,7 +811,7 @@ test('route discrepancy briefly opens a separate warning and keeps the QR badge 
     expect(gap).toBeGreaterThanOrEqual(0);
     await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
     if (panel === 'closed') {
-      await page.locator('.expand-button').click();
+      await page.locator('.info-toggle').click();
       await page.clock.runFor(400);
     }
   }

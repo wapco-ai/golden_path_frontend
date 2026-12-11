@@ -385,7 +385,7 @@ test('failed recalculation retains the route and a delayed GPS response cannot r
   await expect(resume(page)).toBeDisabled();
   await page.waitForFunction(() => typeof window.resumeGps === 'function');
   const pendingGps = await page.evaluateHandle(() => window.resumeGps);
-  await page.locator('.expand-button').click();
+  await page.locator('.info-toggle').click();
   await page.locator('.start-routing-button').click();
   await expect(page).toHaveURL(/#\/mpb$/);
   await pendingGps.evaluate(deliver => deliver({ timestamp: Date.now(), coords: {
