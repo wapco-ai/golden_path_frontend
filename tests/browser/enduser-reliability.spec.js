@@ -44,6 +44,7 @@ async function setup(page, loggedIn = false) {
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
   await page.goto('/#/rng');
   await expect(page.locator('.emergency-button')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__gpsWatches.size)).toBeGreaterThan(0);
 }
 
 async function openEmergency(page) {
@@ -91,6 +92,7 @@ test('persisted user login and QR still allow fresh 20m GPS in an emergency', as
   await expect(page.locator('.emergency-modal')).toHaveCount(0);
   expect(authorization).toBe('Bearer persisted-token');
   expect(sent.location).toMatchObject({ lat: 36.289, lng: 59.617, source: 'gps', accuracy: 20 });
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-current-step', '0');
   await page.evaluate(() => { window.location.hash = '#/notifications'; });
   await expect(page.locator('.notification-card')).toHaveCount(1);
   await page.locator('.notification-card').click();
@@ -117,6 +119,21 @@ test('stale GPS is not sent as the incident location and DR stops on leaving nav
   await page.evaluate(() => { window.location.hash = '#/mpb'; });
   await expect(page.locator('.routing-page')).toHaveCount(0);
   expect(await page.evaluate(async () => (await import('/src/services/AdvancedDeadReckoningService.js')).default.isActive)).toBe(false);
+});
+
+test('GPS outside the configured accuracy limit is not sent as the incident location', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/v1/emergencies', route => route.fulfill({ status: 201,
+    json: { id: 18, status: 'received', requestId: route.request().postDataJSON().requestId } }));
+  await page.evaluate(accuracy => window.__sendGps(36.289, 59.617, accuracy),
+    DEFAULT_NAVIGATION_POLICY.gps_max_accuracy_m + 1);
+  await openEmergency(page);
+  const [request] = await Promise.all([
+    page.waitForRequest('**/api/v1/emergencies'),
+    page.locator('.emergency-submit-button').click(),
+  ]);
+  expect(request.postDataJSON().location).toBeNull();
+  await expect(page.locator('.emergency-modal')).toHaveCount(0);
 });
 
 test('saved destinations include records after the first 50', async ({ page }) => {

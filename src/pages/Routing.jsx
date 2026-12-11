@@ -1,7 +1,7 @@
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
-import { gpsMeasurement, isFresh, validGeo } from '../utils/locationQuality.js';
+import { gpsMeasurement, isFresh, validGeo, validGps } from '../utils/locationQuality.js';
 import FloorControl from '../components/map/FloorControl';
 import { routeCoordinates as getRouteCoordinates, isMultifloor, multifloorSteps, activeRouteCoordinates } from '../utils/multifloorRoute';
 import { withDoorStepInstructions } from '../utils/routeStepInstructions';
@@ -952,21 +952,27 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }
     const draftKey = JSON.stringify([userSessionGeneration, selectedEmergency, emergencyDescription.trim()]);
     if (emergencyRequest.current?.draftKey !== draftKey) {
+      const now = Date.now();
+      const walkingFix = walkingGpsRef.current;
+      const confirmedFix = gpsFixRef.current;
+      // Emergency reporting can use a valid fix before walking navigation confirms it.
+      const gps = walkingFix && validGps(walkingFix, walkingFix.accuracy, walkingFix.timestamp, now)
+        && (!confirmedFix || walkingFix.timestamp > confirmedFix.timestamp) ? walkingFix : confirmedFix;
+      const measuredGpsTimestamp = gps?.timestamp ?? gpsTimestamp;
       const geo = getLiveNavigationGeo({
-        isDrActive, drPosition, userLocation: gpsFixRef.current
-          ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation,
-        drTimestamp, gpsTimestamp, now: Date.now()
+        isDrActive, drPosition, userLocation: gps ? [gps.lat, gps.lng] : userLocation,
+        drTimestamp, gpsTimestamp: measuredGpsTimestamp, now
       });
-      const fromDr = isDrActive && isFresh(drTimestamp)
-        && (!isFresh(gpsTimestamp) || drTimestamp > gpsTimestamp);
+      const fromDr = isDrActive && validGeo(drPosition) && isFresh(drTimestamp, now)
+        && (!isFresh(measuredGpsTimestamp, now) || drTimestamp > measuredGpsTimestamp);
       emergencyRequest.current = {
         draftKey, payload: {
           requestId: crypto.randomUUID(), type: selectedEmergency,
           description: emergencyDescription.trim(),
           location: geo ? {
             ...geo, source: fromDr ? 'dead_reckoning' : 'gps',
-            accuracy: fromDr ? drAccuracy : gpsFixRef.current?.accuracy,
-            timestamp: fromDr ? drTimestamp : gpsTimestamp, floor: getSessionFloor()
+            accuracy: fromDr ? drAccuracy : gps?.accuracy,
+            timestamp: fromDr ? drTimestamp : measuredGpsTimestamp, floor: getSessionFloor()
           } : null
         }
       };
