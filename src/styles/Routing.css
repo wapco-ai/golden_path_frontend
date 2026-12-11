@@ -1167,3 +1167,180 @@
   pointer-events: none;
   transition: opacity 0.25s ease, transform 0.25s ease;
 }
+
+/* Active guidance layout */
+.routing-page .live-image-container {
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  flex: 0 0 calc(48px + clamp(125px, min(54vw, 27dvh), 215px));
+}
+.routing-page .live-image-container.large-photo { flex-basis: 48%; }
+.routing-page .fixed-header-icons {
+  position: relative;
+  box-sizing: border-box;
+  flex: 0 0 48px;
+  align-items: center;
+  padding: 2px 12px;
+  margin: 0;
+  background: #fff;
+}
+.routing-page .fixed-header-icons > button { position: static; margin: 0; min-height: 44px; }
+.routing-page .image-placeholder { flex: 1; min-height: 0; }
+/* Confirmed absence stays compact during background photo refreshes. */
+.routing-page .live-image-container:has([data-no-photo]) { flex-basis: auto; }
+.routing-page .image-placeholder[data-no-photo] {
+  flex: 0 0 32px;
+  height: 32px;
+  background: #f1f4f6;
+  border-block: 1px solid #e1e8eb;
+  box-sizing: border-box;
+}
+.routing-page [data-no-photo] .image-placeholder-text { display: flex; align-items: center; gap: 7px; color: #415461; font-size: 13px; opacity: 1; }
+.routing-page .live-image-container:has([data-no-photo]) .rng-photo-size { display: none; }
+.routing-page .rng-photo-size {
+  position: absolute;
+  bottom: 6px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  color: white;
+  background: #182b36bb;
+}
+.routing-page .map-section {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  height: auto;
+  min-height: 0;
+}
+.routing-page .map-container-rng { flex: 1; height: auto; min-height: 0; }
+.routing-page .info-modal.closed {
+  position: relative;
+  inset: auto;
+  height: auto;
+  transform: none;
+  padding: 0;
+  transition: none;
+}
+.routing-page:is([data-navigation-mode="live"], [data-navigation-mode="paused"]) .info-modal.closed .bottom-controls {
+  display: none;
+}
+.routing-page .info-content { padding: 0 12px max(5px, env(safe-area-inset-bottom)); }
+.routing-page .info-toggle { margin: 0; padding: 4px 0; }
+.routing-page .toggle-handle3 { margin: 0; width: 42px; height: 4px; }
+.routing-page .current-guide { min-height: 0; padding: 0; }
+.routing-page .guide-step.active {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-areas: 'arrow action steps' 'detail detail detail' 'meta meta meta';
+  align-items: center;
+  column-gap: 8px;
+  padding: 0;
+}
+.routing-page .info-modal.open .guide-step.active {
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-areas: 'arrow action' 'detail detail' 'meta meta';
+}
+.routing-page .step-instruction {
+  display: contents;
+  text-align: start;
+  line-height: 1.65;
+  color: #172f36;
+}
+.routing-page .direction-icon-rng {
+  display: grid;
+  grid-area: arrow;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: #0867ba;
+  background: #e8f4ff;
+}
+.routing-page .rng-action { grid-area: action; line-height: 1.4; }
+.routing-page .rng-step-list { grid-area: steps; }
+.routing-page .step-time { grid-area: meta; line-height: 1.4; white-space: normal; }
+.routing-page .instruction-text {
+  grid-area: detail;
+  margin-top: 2px;
+  line-height: 1.45;
+  font-size: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.routing-page .step-time, .routing-page .rng-step-list small {
+  display: block;
+  margin: 0;
+  color: #516471;
+  font-size: 12px;
+}
+.routing-page .rng-browse, .rng-step-list dialog button {
+  min-height: 44px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  color: #125d9f;
+  background: #edf5fa;
+  cursor: pointer;
+}
+.routing-page .rng-step-list dialog {
+  width: min(100%, 520px);
+  max-width: 100%;
+  max-height: 70dvh;
+  box-sizing: border-box;
+  margin: auto auto 0;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  border: 0;
+  border-radius: 18px 18px 0 0;
+  color: #172f36;
+  text-align: start;
+}
+.routing-page .rng-step-list dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  overflow: hidden;
+}
+.rng-step-list dialog ol { overflow-y: auto; overscroll-behavior: contain; }
+.rng-step-list dialog .rng-step-map-button {
+  width: 100%;
+  border: 1px solid #b7d8f3;
+  background: #f0f7fc;
+  font-weight: 600;
+}
+.rng-step-list dialog::backdrop { background: #10273166; }
+.rng-step-list header { display: flex; justify-content: space-between; align-items: center; }
+.rng-step-list ol { margin: 6px 0 0; padding: 0; }
+.rng-step-list li {
+  list-style: none;
+  padding: 10px 6px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  border-top: 1px solid #e1eaec;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rng-step-list li[aria-current] { background: #eff7ff; }
+.rng-step-list li svg { width: 24px; height: 24px; color: #0867ba; }
+.routing-page .rng-map-actions .rng-qr-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  height: auto;
+  min-height: 44px;
+  padding: 4px 12px;
+  border-radius: 22px;
+  font: inherit;
+  font-size: 13px;
+}

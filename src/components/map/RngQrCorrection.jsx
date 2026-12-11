@@ -130,7 +130,7 @@ export default function RngQrCorrection({ text, onScan, distanceWarning, distanc
             openCamera();
           }}
         >
-          <BiQrScan size={25} aria-hidden="true" />
+          <BiQrScan size={22} aria-hidden="true" /><span aria-hidden="true">QR</span>
         </button>
       </div>
       <dialog

@@ -65,11 +65,12 @@ export default function RngGuidanceImage({ lookup, loading, error, retryOnNewLoo
   const waitingToRetry = failedLookup && !loaded && (!retryOnNewLookup || lookup === failedLookup);
   const failed = error || waitingToRetry;
   const showImage = url && loaded;
-  const message = failed ? 'guidanceImageError'
+  const noMatch = lookup?.status === 'NO_MATCH' && !url && !failed;
+  const message = noMatch ? 'guidanceImageUnavailable' : failed ? 'guidanceImageError'
     : loading || url ? 'guidanceImageLoading' : 'guidanceImageUnavailable';
 
   return (
-    <div className="image-placeholder">
+    <div className="image-placeholder" data-no-photo={noMatch || undefined}>
       {url && !failed && (
         <GuidanceImageFile
           url={url}
@@ -83,6 +84,10 @@ export default function RngGuidanceImage({ lookup, loading, error, retryOnNewLoo
       )}
       {!showImage && (
         <div className="image-placeholder-text" role="status">
+          {noMatch && <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m3 3 18 18M8 3h11a2 2 0 0 1 2 2v11M3 8v11a2 2 0 0 0 2 2h11M3 17l5-5 5 5" />
+          </svg>}
           <FormattedMessage id={message} />
         </div>
       )}

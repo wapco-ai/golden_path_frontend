@@ -9,6 +9,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import useOfflineMapStyle from '../../hooks/useOfflineMapStyle';
 import usePublicFloorMap from '../../hooks/usePublicFloorMap';
 import advancedDeadReckoningService from '../../services/AdvancedDeadReckoningService';
+import RngRouteTurnLayer from './RngRouteTurnLayer';
 import ArrowMarker from './ArrowMarker';
 import LandmarkPhotoMarkers, { getLandmarkId } from './LandmarkPhotoMarkers';
 import { fetchLandmarkPlaces } from '../../services/landmarkService';
@@ -18,12 +19,19 @@ import { useLangStore } from '../../store/langStore';
 import { createHaramVectorTileConfig } from '../../config/vectorTiles';
 import voyagerBaseMapStyle from '../../services/osmMapStyle';
 import { MBTILES_SATELLITE_STYLE } from '../../services/mbtilesMapStyle';
-import { haversineMeters, sliceLineByFraction } from '../../utils/routeSegments';
+import { haversineMeters, sliceLineByDistance, sliceLineByFraction } from '../../utils/routeSegments';
+import { projectPointOnRoute } from '../../utils/rngNavigation';
 
 import { forwardRef, useImperativeHandle } from 'react';
 
+const RNG_GUIDANCE_ZOOM = 20;
+const RNG_MARKER_TOP_PADDING_RATIO = 0.44;
+const RNG_MARKER_BOTTOM_CLEARANCE = 54;
 const TERRAIN_PROBE_URL = appConfig.terrainProbeUrl;
-const LANDMARK_NAME_RADIUS_METERS = 200;
+const LANDMARK_CALLOUT_RADIUS_M = 45;
+const LANDMARK_LOOKAHEAD_M = 36;
+const LANDMARK_ROUTE_MARGIN_M = 16;
+const LANDMARK_TURN_MARGIN_M = 15;
 const HIDDEN_VECTOR_LAYER_IDS = new Set([
   'areas-outline',
   'areas-fill',
@@ -31,6 +39,8 @@ const HIDDEN_VECTOR_LAYER_IDS = new Set([
   'doorsAccessPoint',
   'doors'
 ]);
+
+const GUIDANCE_ROUTE_COLOR = '#7436CC';
 
 const RouteMap = forwardRef(({ 
   userLocation,
@@ -48,12 +58,15 @@ const RouteMap = forwardRef(({
   onSelectAlternativeRoute,
   showAlternativeRoutes = false,
   navigationControlled = false,
+  lowerNavigationMarker = false,
   navigationArrived = false,
   smoothNavigationPosition = false,
   arrivalLabel,
   isOverviewMode = false,
   onSelectLandmark,
+  guideTurn,
   progressRouteM = null,
+  showSelectedStepPath = false,
   routeFloor = 0
 }, ref) => {
   const mapRef = useRef(null);
@@ -67,10 +80,6 @@ const RouteMap = forwardRef(({
     && Number.isFinite(userLocation[1]);
   const markerLat = isValidUserLocation ? userLocation[0] : null;
   const markerLng = isValidUserLocation ? userLocation[1] : null;
-  const showLandmarkName = useCallback(({ lng, lat }) => markerLat !== null
-    && haversineMeters([markerLng, markerLat], [lng, lat]) <= LANDMARK_NAME_RADIUS_METERS,
-  [markerLat, markerLng]);
-
   const isRtl = ["fa", "ar", "ur"].includes(language);
   const baseMapStyle = voyagerBaseMapStyle;
   const { handleMapError, styleKey } = useOfflineMapStyle(baseMapStyle);
@@ -161,6 +170,7 @@ const RouteMap = forwardRef(({
   const useDrPosition = isDrActive && !navigationControlled;
   const [heading, setHeading] = useState(userHeading ?? 0);
   const [mapReady, setMapReady] = useState(0);
+  const [mapHeight, setMapHeight] = useState(0);
   const [terrainAvailable, setTerrainAvailable] = useState(false);
   const [landmarkData, setLandmarkData] = useState(null);
   const [bearing, setBearing] = useState(0);
@@ -170,6 +180,25 @@ const RouteMap = forwardRef(({
   const showPhotoLandmarks = is3DView && !isOverviewMode && Boolean(onSelectLandmark);
   const photoLandmarks = showPhotoLandmarks && landmarkData?.language === language
     ? landmarkData.places : [];
+  const activeStep = routeSteps?.[currentStep];
+  const activeLandmark = getStepLandmark(activeStep);
+  const activeRemainingLine = isMultifloor(routeGeo)
+    ? remainingRouteGeo?.features?.find(feature => feature.properties.segmentId === activeStep?.segmentId)?.geometry?.coordinates
+    : remainingRouteGeo?.geometry?.coordinates;
+  const nearbyLine = React.useMemo(() => sliceLineByDistance(activeRemainingLine, 0, LANDMARK_LOOKAHEAD_M),
+    [activeRemainingLine]);
+  const scoreLandmark = useCallback(({ coords, title }) => {
+    if (markerLat === null) return Infinity;
+    const point = [coords.lng, coords.lat];
+    const distance = haversineMeters([markerLng, markerLat], point);
+    if (distance > LANDMARK_CALLOUT_RADIUS_M) return Infinity;
+    const projection = projectPointOnRoute(point, nearbyLine);
+    if (!projection || projection.lateralDistanceM > LANDMARK_ROUTE_MARGIN_M) return Infinity;
+    if (title === activeLandmark) return distance - LANDMARK_CALLOUT_RADIUS_M;
+    const distanceToTurn = guideTurn ? haversineMeters(guideTurn.at, point) : Infinity;
+    if (distanceToTurn <= LANDMARK_TURN_MARGIN_M) return distanceToTurn;
+    return LANDMARK_CALLOUT_RADIUS_M + distance + 2 * projection.lateralDistanceM;
+  }, [markerLng, markerLat, nearbyLine, activeLandmark, guideTurn]);
   const routeMarkerStyle = photoLandmarks.length ? { zIndex: photoLandmarks.length + 1 } : { zIndex: '' };
 
   useEffect(() => {
@@ -305,7 +334,10 @@ const RouteMap = forwardRef(({
     let remainingCoords;
 
     if (Number.isFinite(progressRouteM) || hasRouteM) {
-      const split = Number.isFinite(progressRouteM) ? progressRouteM : activeSegment.fromM;
+      // Preview may place the marker at the instruction's end. Keep its approach
+      // visible so a bend just before the instruction can still be drawn.
+      const split = showSelectedStepPath && hasRouteM ? activeSegment.fromM
+        : Number.isFinite(progressRouteM) ? progressRouteM : activeSegment.fromM;
       traveledCoords = sliceLineByFraction(coords, 0, split);
       remainingCoords = sliceLineByFraction(coords, split, 1);
     } else {
@@ -341,7 +373,7 @@ const RouteMap = forwardRef(({
     } else {
       setRemainingRouteGeo(null);
     }
-  }, [routeGeo, routeSteps, currentStep, progressRouteM, routeFloor]);
+  }, [routeGeo, routeSteps, currentStep, progressRouteM, routeFloor, showSelectedStepPath]);
 
   // Handle map resize when modal opens/closes
   useEffect(() => {
@@ -465,34 +497,51 @@ const RouteMap = forwardRef(({
     }
   }, [routeGeo, routeFloor, navigationControlled]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!navigationControlled || !map) return;
+    const container = map.getContainer();
+    // The guide photo and panels resize the map without resizing the window.
+    const observer = new ResizeObserver(() => {
+      map.resize();
+      setMapHeight(container.clientHeight);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [navigationControlled, mapReady, mapRenderKey]);
+
   // The selected navigation frame is the sole camera authority in RNG.
   // Stop any older transition before applying its position and bearing together.
   useEffect(() => {
     const map = mapRef.current;
     if (!navigationControlled || isOverviewMode || !map || !isValidUserLocation) return;
+    const height = mapHeight || map.getContainer().clientHeight;
+    // Keep the user's geographic position as the camera center and move its
+    // screen position down through padding, with clearance on short maps.
+    const top = lowerNavigationMarker && !isInfoModalOpen
+      ? Math.round(Math.max(0, Math.min(height * RNG_MARKER_TOP_PADDING_RATIO, height - 2 * RNG_MARKER_BOTTOM_CLEARANCE)))
+      : 0;
     map.stop();
     map.easeTo({
       center: [markerLng, markerLat],
+      padding: { top, bottom: 0, left: 0, right: 0 },
       ...(Number.isFinite(userHeading) ? { bearing: userHeading } : {}),
-      zoom: is3DView ? 17 : 18,
+      zoom: RNG_GUIDANCE_ZOOM,
       pitch: is3DView ? 60 : 0,
       duration: 300
     });
-  }, [navigationControlled, isOverviewMode, mapReady, mapRenderKey, currentStep, markerLat, markerLng, userHeading, is3DView, isValidUserLocation]);
+  }, [navigationControlled, lowerNavigationMarker, isOverviewMode, isInfoModalOpen, mapReady, mapRenderKey,
+    mapHeight, currentStep, markerLat, markerLng, userHeading, is3DView, isValidUserLocation]);
 
   // Ensure the main route layers stay above alternative routes
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    if (map.getLayer('traveled-route-line')) {
-      map.moveLayer('traveled-route-line');
-    }
-    if (map.getLayer('remaining-route-line')) {
-      map.moveLayer('remaining-route-line');
-    }
-    if (map.getLayer('remaining-route-border')) {
-      map.moveLayer('remaining-route-border');
+    for (const id of ['traveled-route-line', 'remaining-route-line', 'remaining-route-border',
+      'remaining-route-turn-outline', 'remaining-route-turn-head-outline', 'remaining-route-turn-arrow',
+      'remaining-route-turn-head']) {
+      if (map.getLayer(id)) map.moveLayer(id);
     }
   }, [routeGeo, alternativeRoutes, showAlternativeRoutes]);
   
@@ -506,7 +555,11 @@ const RouteMap = forwardRef(({
           [coords[0][0], coords[0][1]]
         );
         coords.forEach(([lng, lat]) => bounds.extend([lng, lat]));
-        mapRef.current.fitBounds(bounds, { padding: 80, duration: 700, maxZoom: 16 });
+        const map = mapRef.current;
+        if (navigationControlled && map.getPadding().top > 0) {
+          map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+        }
+        map.fitBounds(bounds, { padding: 80, duration: 700, maxZoom: 16 });
       }
     }
   };
@@ -561,7 +614,7 @@ const RouteMap = forwardRef(({
       initialViewState={{
         longitude: center[1],
         latitude: center[0],
-        zoom: is3DView ? 17 : 18,
+        zoom: navigationControlled ? RNG_GUIDANCE_ZOOM : is3DView ? 17 : 18,
         pitch: 0
       }}
       attributionControl={false}
@@ -575,7 +628,9 @@ const RouteMap = forwardRef(({
           isRtl={isRtl}
           isPitched
           bearing={bearing}
-          showName={showLandmarkName}
+          scoreCallout={navigationArrived ? undefined : scoreLandmark}
+          navigationStyle={navigationControlled}
+          turnCoordinate={guideTurn?.at}
           onSelect={onSelectLandmark}
         />
       )}
@@ -662,7 +717,7 @@ const RouteMap = forwardRef(({
           </Source>
         ))}
 
-      {/* Remaining route portion - Original style (white + blue dots) */}
+      {/* Remaining route with a white casing for contrast on the basemap. */}
       {remainingRouteGeo && (remainingRouteGeo.features?.length > 0 || remainingRouteGeo.geometry?.coordinates?.length >= 2) && (
         <Source id="remaining-route" type="geojson" data={remainingRouteGeo}>
           <Layer
@@ -670,7 +725,7 @@ const RouteMap = forwardRef(({
             type="line"
             paint={{
               'line-color': 'white',
-              'line-width': 8
+              'line-width': navigationControlled ? 14 : 8
             }}
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
           />
@@ -678,15 +733,18 @@ const RouteMap = forwardRef(({
             id="remaining-route-border"
             type="line"
             paint={{
-              'line-color': '#0F71EF',
-              'line-width': 8,
-              'line-dasharray': [0, 2]
+              'line-color': navigationControlled ? GUIDANCE_ROUTE_COLOR : '#0F71EF',
+              'line-width': navigationControlled ? 10 : 8,
+              ...(!navigationControlled && { 'line-dasharray': [0, 2] })
             }}
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}
           />
         </Source>
       )}
 
+      {remainingRouteGeo && navigationControlled && !isOverviewMode && !navigationArrived && (
+        <RngRouteTurnLayer turn={guideTurn} />
+      )}
     </Map>
   );
 });
