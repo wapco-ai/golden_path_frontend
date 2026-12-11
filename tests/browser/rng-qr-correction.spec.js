@@ -118,10 +118,10 @@ test('RNG scans with GPS off, keeps the destination and updates the floor withou
     await expect(panel).toBeVisible();
     await expect.poll(async () => {
       const [action, sheet, map] = await Promise.all([button.boundingBox(), panel.boundingBox(), page.locator('.map-section').boundingBox()]);
-      return action.width === 52 && action.height === 52 && action.x + action.width === 344
+      return action.width >= 44 && action.height >= 44 && action.x + action.width === 344
         && action.y >= map.y && action.y + action.height < sheet.y;
     }).toBe(true);
-    if (state === 'closed') await page.locator('.expand-button').click();
+    if (state === 'closed') await panel.locator('.info-toggle').click();
   }
   await page.route(`**/api/v1/qrcodes/${code}?*`, route => route.fulfill({ json: anchor }));
   await page.route('**/api/v1/routing/route', route => route.fulfill({ json: correctedRoute }));

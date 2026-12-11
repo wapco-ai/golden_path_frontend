@@ -134,6 +134,7 @@ test.describe('RNG arrival guidance image', () => {
           await expect.poll(() => arrivalRequests().length).toBe(1);
           expect(arrivalRequests()[0]).toEqual({ atDestination: true, floor: 0, source: 'guidance_points' });
           await expect(status).toHaveText('در حال دریافت تصویر راهنما…');
+          expect((await page.locator('.image-placeholder').boundingBox()).height).toBeGreaterThan(32);
         } finally {
           finishRequest();
         }
@@ -143,10 +144,15 @@ test.describe('RNG arrival guidance image', () => {
           await expect(image).toBeVisible();
           expect(await image.evaluate(element => element.naturalWidth)).toBe(16);
           await expect(status).toHaveCount(0);
+          await expect(page.locator('.rng-photo-size')).toBeVisible();
         } else {
           await expect(status).toHaveText(result === 'no match'
-            ? 'برای این گام تصویر راهنما موجود نیست.' : 'دریافت تصویر راهنما ممکن نشد.');
+            ? 'این گام تصویر راهنما ندارد' : 'دریافت تصویر راهنما ممکن نشد.');
           await expect(image).toHaveCount(0);
+        }
+        if (result === 'no match') {
+          await expect(page.locator('.rng-photo-size')).toBeHidden();
+          await expect(page.locator('.image-placeholder')).toHaveCSS('height', '32px');
         }
         // Stay on the destination longer than the live refresh interval.
         await page.waitForTimeout(1800);
@@ -157,7 +163,7 @@ test.describe('RNG arrival guidance image', () => {
         await expect(screen).toHaveAttribute('data-current-step', '0');
         await expect.poll(() => requests.length).toBeGreaterThan(requestCount);
         expect(requests.at(-1)).toMatchObject({ atDestination: false, floor: multifloor ? -1 : 0 });
-        await expect(status).toHaveText('برای این گام تصویر راهنما موجود نیست.');
+        await expect(status).toHaveText('این گام تصویر راهنما ندارد');
         expect(errors).toEqual([]);
       });
     }
@@ -246,20 +252,20 @@ test('RNG keeps server durations and raw steps when selecting another route and 
   await setupRoute(page, { stored: true, direct: true, arrivalM: 1, durationSeconds: 6, alternatives: [alternative] });
   await page.goto('/#/rng');
   const stepTime = page.locator('.current-guide .step-time');
-  await expect(stepTime).toHaveText('(6 ثانیه)');
+  await expect(stepTime).toContainText('زمان این گام ۶ ثانیه');
   const otherRoutes = page.getByRole('button', { name: /سایر مسیرها/u });
   const alternativeCard = page.locator('.alternative-route-card');
 
   await otherRoutes.click();
   await expect(alternativeCard).toContainText('۱۸ ثانیه');
   await alternativeCard.click();
-  await expect(stepTime).toHaveText('(8 ثانیه)');
+  await expect(stepTime).toContainText('زمان این گام ۸ ثانیه');
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('routeSteps')))).toEqual(expectedSteps);
 
   await otherRoutes.click();
   await expect(alternativeCard).toContainText('۶ ثانیه');
   await alternativeCard.click();
-  await expect(stepTime).toHaveText('(6 ثانیه)');
+  await expect(stepTime).toContainText('زمان این گام ۶ ثانیه');
 });
 
 for (const [screen, viewport] of [

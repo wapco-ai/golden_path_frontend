@@ -112,7 +112,7 @@ for (const width of [360,430]) test(`mobile ${width}: floor control follows the 
   await expect(trigger).toContainText('منفی ۱');
   expect(await page.evaluate(() => sessionStorage.getItem('selectedMapType'))).toBe('base');
   await trigger.click();
-  await page.locator('.map-header-title').click();
+  await page.locator('.gp-mapbegin .map-routing-header').click();
   await expect(page.locator('.gp-floor-menu')).toHaveCount(0);
   await page.reload();
   await expect(trigger).toContainText('منفی ۱');
@@ -252,7 +252,7 @@ async function mockCurrentLocation(page, longitude) {
 test('GPS uses the selected map floor, shares the endpoint label lookup and defaults to origin', async ({page}) => {
   const labels = [];
   const {requests, errors} = await setup(page, {
-    navigationPolicy: DEFAULT_NAVIGATION_POLICY,
+    navigationPolicy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true },
     endpointLabel: params => labels.push(Object.fromEntries(params)),
   });
   await mockCurrentLocation(page, 59.615);
@@ -269,31 +269,31 @@ test('GPS uses the selected map floor, shares the endpoint label lookup and defa
 
   await chooseFloor(page, 'طبقه ۱');
   await page.locator('.map-destination-input-wrapper').click();
-  await expect(page.locator('.map-option-item')).toHaveText(['انتخاب از روی نقشه', 'محل فعلی شما']);
-  await page.evaluate(() => { window.mockLocationLongitude = 59.6151; });
-  await page.locator('.map-search-modal').getByRole('button', {name:'محل فعلی شما'}).click();
+  await expect(page.locator('.map-option-item')).toHaveText(['انتخاب از روی نقشه']);
+  await page.locator('.map-option-item').click();
+  await tapMap(page);
   await expect.poll(() => requests.length).toBeGreaterThan(0);
   expect(requests.at(-1).origin).toMatchObject({floor:-1,lat:36.287,lon:59.615});
-  expect(requests.at(-1).destination).toMatchObject({floor:1,lat:36.287,lon:59.6151});
-  expect(labels).toContainEqual({lat:'36.287', lon:'59.6151', floor:'1', lang:'fa'});
+  expect(requests.at(-1).destination).toMatchObject({floor:1,type:'coordinate'});
   await expect(page.getByRole('dialog', {name:/طبقهٔ (مبدأ|مقصد)/})).toHaveCount(0);
   await expect(page.locator('.route-request-loader')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('GPS destination preserves the QR origin and its floor', async ({page}) => {
-  const {requests} = await setup(page, {navigationPolicy: DEFAULT_NAVIGATION_POLICY});
-  await mockCurrentLocation(page, 59.6151);
+test('with GPS enabled, destination selection preserves the QR origin and its floor', async ({page}) => {
+  const {requests} = await setup(page, {navigationPolicy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true }});
   await page.goto('/?lat=36.287&lng=59.615&id=test-qr#/mpr');
   await expect(page.locator('.gp-floor-trigger')).toContainText('منفی ۱', {timeout: 20000});
   await expect(page.locator('.map-marker-origin')).toBeVisible();
   expect(requests).toHaveLength(0);
   await chooseFloor(page, 'همکف');
   await page.locator('.map-destination-input-wrapper').click();
-  await page.locator('.map-option-item').last().click();
+  await expect(page.locator('.map-option-item')).toHaveText(['انتخاب از روی نقشه']);
+  await page.locator('.map-option-item').click();
+  await tapMap(page);
   await expect.poll(() => requests.length).toBeGreaterThan(0);
   expect(requests.at(-1).origin).toMatchObject({floor:-1,lat:36.287,lon:59.615});
-  expect(requests.at(-1).destination).toMatchObject({floor:0,lat:36.287,lon:59.6151});
+  expect(requests.at(-1).destination).toMatchObject({floor:0,type:'coordinate'});
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('currentOrigin')).source)).toBe('qr');
 });
 

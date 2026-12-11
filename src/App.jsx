@@ -9,6 +9,7 @@ import MapRouting from './pages/MapRouting';
 import Routing from './pages/Routing';
 import MapBegin from './pages/MapBegin';
 import RouteOverview from './pages/RouteOverview';
+import RngStepMapPreview from './pages/RngStepMapPreview';
 import Location from './pages/Location';
 import Plang from './pages/Plang';
 import ProfileInfo from './pages/ProfileInfo';
@@ -46,8 +47,9 @@ const AppContent = () => {
   const location = useHomeQrEntry(intl.locale);
   const navigationType = useNavigationType();
   const endedTrip = endedTripForLocation(location, navigationType);
-  const guidanceBackground = location.pathname === '/location' && location.state?.guidanceBackground?.pathname === '/rng'
-    ? location.state.guidanceBackground : null;
+  const stepPreview = location.pathname === '/rop' && location.state?.stepPreview;
+  const guidanceBackground = (location.pathname === '/location' || stepPreview)
+    && location.state?.guidanceBackground?.pathname === '/rng' ? location.state.guidanceBackground : null;
   const hideHeaderFooter = location.pathname === '/login' || location.pathname === '/profile'|| location.pathname === '/lang'
     || location.pathname === '/location' || location.pathname === '/' || location.pathname === '/mpr'|| location.pathname === '/fs'
     || location.pathname === '/rop' || location.pathname === '/rng'|| location.pathname === '/mpb'
@@ -162,7 +164,7 @@ const AppContent = () => {
           <Route path="/mpr" element={<MapRouting/>} />
           <Route path="/rng" element={
             <div style={{ display: guidanceBackground ? 'none' : 'contents' }}>
-              <Routing />
+              <Routing stepPreviewActive={Boolean(stepPreview && guidanceBackground)} />
             </div>
           } />
           <Route path="/location" element={<Location />} />
@@ -183,6 +185,7 @@ const AppContent = () => {
         {guidanceBackground && (
           <Routes location={location}>
             <Route path="/location" element={<Location />} />
+            {stepPreview && <Route path="/rop" element={<RngStepMapPreview preview={stepPreview} />} />}
           </Routes>
         )}
       </main>

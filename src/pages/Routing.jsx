@@ -1,7 +1,7 @@
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
-import { gpsMeasurement, isFresh, validGeo } from '../utils/locationQuality.js';
+import { gpsMeasurement, isFresh, validGeo, validGps } from '../utils/locationQuality.js';
 import FloorControl from '../components/map/FloorControl';
 import { routeCoordinates as getRouteCoordinates, isMultifloor, multifloorSteps, activeRouteCoordinates } from '../utils/multifloorRoute';
 import { withDoorStepInstructions } from '../utils/routeStepInstructions';
@@ -10,6 +10,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useUserAuthStore } from '../auth/user/userAuthStore';
 import { FormattedMessage, useIntl } from 'react-intl';
 import { formatEndpointLabel } from '../hooks/useRouteEndpointLabel';
+import BackButton from '../components/common/BackButton';
 import RouteMap from '../components/map/RouteMap';
 import RngGuidanceImage from '../components/map/RngGuidanceImage';
 import RngQrCorrection from '../components/map/RngQrCorrection';
@@ -19,6 +20,8 @@ import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnosti
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
 import '../styles/Routing.css';
+import { buildRngTurnGuide, remainingGuideTurns } from '../utils/rngVisualDirections';
+import { stepActionLabel, StepArrow, StepList } from '../components/map/RngStepGuide';
 import { useRouteStore } from '../store/routeStore';
 import { useLangStore } from '../store/langStore';
 import { getPointFloor } from '../utils/floors';
@@ -56,7 +59,7 @@ const readRouteQrAnchor = (origin) => {
   return { geo: { lat: point.coordinates[0], lng: point.coordinates[1] }, timestamp: point.timestamp, floor: point.floor };
 };
 
-const RoutingPage = () => {
+const RoutingPage = ({ stepPreviewActive = false }) => {
   const policy = getNavigationPolicy();
   const showStepDiagnostics = new URLSearchParams(window.location.search).get('step-test') === '1';
   const [snappedGeo, setSnappedGeo] = useState(null);
@@ -112,6 +115,7 @@ const RoutingPage = () => {
   const audioUrlRef = useRef(null);
   const arrivalAnnounced = useRef(false);
   const hasShownTtsErrorRef = useRef(false);
+  const [largePhoto, setLargePhoto] = useState(false);
   const [isMapModalOpen, setIsMapModalOpen] = useState(true);
   const [isInfoModalOpen, setIsInfoModalOpen] = useState(!pausedNavigation);
   const infoModalRef = useRef(null);
@@ -247,7 +251,29 @@ const RoutingPage = () => {
     navigate(-1);
   }, [location.pathname, navigate]);
 
-  const handleRouteOverviewClick = useCallback(() => {
+  const stepListDialog = useRef(null);
+  const restoreStepList = useRef(false);
+  const openStepList = useCallback(() => {
+    const dialog = stepListDialog.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    const list = dialog.querySelector('ol');
+    const active = list?.querySelector('[aria-current="step"]');
+    if (active) list.scrollTop = active.offsetTop - list.offsetTop;
+  }, []);
+
+  useEffect(() => {
+    if (stepPreviewActive) {
+      restoreStepList.current = true;
+      stepListDialog.current?.close();
+      return;
+    }
+    if (!restoreStepList.current || !stepListDialog.current) return;
+    restoreStepList.current = false;
+    openStepList();
+  }, [openStepList, stepPreviewActive]);
+
+  const handleRouteOverviewClick = useCallback((stepPreview) => {
     const routingHistoryIndex = window.history.state?.idx;
 
     sessionStorage.setItem(
@@ -260,8 +286,8 @@ const RoutingPage = () => {
       })
     );
 
-    navigate('/rop');
-  }, [location.pathname, navigate]);
+    navigate('/rop', { state: { guidanceBackground: location, stepPreview } });
+  }, [location, navigate]);
 
   const language = useLangStore(state => state.language);
   const rngText = rngMessages[language] || rngMessages.fa;
@@ -926,21 +952,27 @@ const RoutingPage = () => {
     }
     const draftKey = JSON.stringify([userSessionGeneration, selectedEmergency, emergencyDescription.trim()]);
     if (emergencyRequest.current?.draftKey !== draftKey) {
+      const now = Date.now();
+      const walkingFix = walkingGpsRef.current;
+      const confirmedFix = gpsFixRef.current;
+      // Emergency reporting can use a valid fix before walking navigation confirms it.
+      const gps = walkingFix && validGps(walkingFix, walkingFix.accuracy, walkingFix.timestamp, now)
+        && (!confirmedFix || walkingFix.timestamp > confirmedFix.timestamp) ? walkingFix : confirmedFix;
+      const measuredGpsTimestamp = gps?.timestamp ?? gpsTimestamp;
       const geo = getLiveNavigationGeo({
-        isDrActive, drPosition, userLocation: gpsFixRef.current
-          ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation,
-        drTimestamp, gpsTimestamp, now: Date.now()
+        isDrActive, drPosition, userLocation: gps ? [gps.lat, gps.lng] : userLocation,
+        drTimestamp, gpsTimestamp: measuredGpsTimestamp, now
       });
-      const fromDr = isDrActive && isFresh(drTimestamp)
-        && (!isFresh(gpsTimestamp) || drTimestamp > gpsTimestamp);
+      const fromDr = isDrActive && validGeo(drPosition) && isFresh(drTimestamp, now)
+        && (!isFresh(measuredGpsTimestamp, now) || drTimestamp > measuredGpsTimestamp);
       emergencyRequest.current = {
         draftKey, payload: {
           requestId: crypto.randomUUID(), type: selectedEmergency,
           description: emergencyDescription.trim(),
           location: geo ? {
             ...geo, source: fromDr ? 'dead_reckoning' : 'gps',
-            accuracy: fromDr ? drAccuracy : gpsFixRef.current?.accuracy,
-            timestamp: fromDr ? drTimestamp : gpsTimestamp, floor: getSessionFloor()
+            accuracy: fromDr ? drAccuracy : gps?.accuracy,
+            timestamp: fromDr ? drTimestamp : measuredGpsTimestamp, floor: getSessionFloor()
           } : null
         }
       };
@@ -1192,6 +1224,8 @@ const RoutingPage = () => {
   const browsingPause = isPaused && pausedPreviewStep !== null && Boolean(routeData?.steps?.[pausedPreviewStep]);
   const displayedIndex = browsingPause ? pausedPreviewStep : currentStep;
   const displayedStep = routeData?.steps?.[displayedIndex];
+  const turnGuide = useMemo(() => buildRngTurnGuide(routeData?.sourceGeo, routeData?.steps ?? []), [routeData]);
+  const stepGuide = turnGuide[displayedIndex];
   const blindWalking = !policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
   const gpsWalking = policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
   const escalator = blindWalking && isRoutingActive && !isDemoMode && routeData?.sourceGeo === routeGeo
@@ -1725,7 +1759,7 @@ const RoutingPage = () => {
       velocity: 0,
       moved: false
     };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    e.target.setPointerCapture?.(e.pointerId);
     setIsInfoModalDragging(true);
   };
 
@@ -2101,6 +2135,19 @@ const RoutingPage = () => {
   const nextGuideStep = routeData?.steps?.[currentStep + 1];
   const guideInstruction = hasArrived ? rngText.arrived
     : liveRouting ? liveStepInstruction(displayedStep, rngText, finalStepContext(displayedStep, routeData?.steps?.[displayedIndex - 1])) : displayedStep?.instruction;
+  const finalApproach = liveRouting && !hasArrived && displayedStep?.type === 'stepArriveDestination';
+  const stepPreview = browsingPause || previewingStep;
+  const visualProgress = stepPreview ? displayedStep?.fromM ?? navigationFrame.routeM : navigationFrame.routeM;
+  const mapTurns = useMemo(() => remainingGuideTurns(stepGuide, visualProgress, stepPreview), [stepGuide, visualProgress, stepPreview]);
+  const previewDestination = stepPreview && !finalApproach && displayedStep?.type === 'stepArriveDestination';
+  const nextTurn = !hasArrived && !previewDestination ? mapTurns[0] : null;
+  const turnDistance = nextTurn ? Math.max(0, Math.round(nextTurn.distance - visualProgress * stepGuide.shape.distance)) : null;
+  const pastManeuver = !stepPreview && stepGuide?.shape
+    && (stepGuide.sequence.length > 0 || ['left', 'right', 'bend-left', 'bend-right', 'down'].includes(stepGuide.direction));
+  const displayedDirection = hasArrived ? 'arrived' : nextTurn?.direction
+    ?? (finalApproach || pastManeuver ? 'up' : stepGuide?.direction);
+  const actionLabel = stepActionLabel(intl, displayedDirection, guideInstruction, nextTurn, turnDistance);
+  const stepNumberLabel = intl.formatMessage({ id: 'stepNumber' }, { num: formatDigits(displayedIndex + 1) });
   const confirmsFloor = liveRouting && !isPaused && guideStep?.type === 'stepChangeFloor' && !escalator;
   const waitingForEscalator = escalator || (liveRouting && blindWalking && nextGuideStep?.timedEscalator);
   const directionDisabled = hasArrived || !routeGeo || !displayedStep || isResuming
@@ -2319,27 +2366,6 @@ const RoutingPage = () => {
         );
       default:
         return null;
-    }
-  };
-
-  const renderDirectionArrow = (direction) => {
-    switch (direction) {
-      case 'right':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-narrow-right"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M5 12l14 0" /><path d="M15 16l4 -4" /><path d="M15 8l4 4" /></svg>;
-      case 'left':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-narrow-left"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M5 12l14 0" /><path d="M5 12l4 4" /><path d="M5 12l4 -4" /></svg>;
-      case 'up':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-narrow-up"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 5l0 14" /><path d="M16 9l-4 -4" /><path d="M8 9l4 -4" /></svg>;
-      case 'down':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-narrow-down"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 5l0 14" /><path d="M16 15l-4 4" /><path d="M8 15l4 4" /></svg>;
-      case 'bend-right':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-merge-alt-left"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M8 7l4 -4l4 4" /><path d="M18 21v.01" /><path d="M18 18.01v.01" /><path d="M17 15.02v.01" /><path d="M14 13.03v.01" /><path d="M12 3v5.394a6.737 6.737 0 0 1 -3 5.606a6.737 6.737 0 0 0 -3 5.606v1.394" /></svg>;
-      case 'bend-left':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-merge-alt-right"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M16 7l-4 -4l-4 4" /><path d="M6 21v.01" /><path d="M6 18.01v.01" /><path d="M7 15.02v.01" /><path d="M10 13.03v.01" /><path d="M12 3v5.394a6.737 6.737 0 0 0 3 5.606a6.737 6.737 0 0 1 3 5.606v1.394" /></svg>;
-      case 'arrived':
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="#e74c3c" className="icon icon-tabler icons-tabler-filled icon-tabler-map-pin"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M18.364 4.636a9 9 0 0 1 .203 12.519l-.203 .21l-4.243 4.242a3 3 0 0 1 -4.097 .135l-.144 -.135l-4.244 -4.243a9 9 0 0 1 12.728 -12.728zm-6.364 3.364a3 3 0 1 0 0 6a3 3 0 0 0 0 -6z" /></svg>;
-      default:
-        return <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="icon icon-tabler icons-tabler-outline icon-tabler-arrow-narrow-right"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M5 12l14 0" /><path d="M15 16l4 -4" /><path d="M15 8l4 4" /></svg>;
     }
   };
 
@@ -2567,13 +2593,9 @@ const RoutingPage = () => {
       </div> */}
 
       {/* Live Image Container */}
-      <div className="live-image-container">
+      <div className={`live-image-container${largePhoto ? ' large-photo' : ''}`}>
         <div className="fixed-header-icons">
-          <button className="back-btn6" onClick={handleBackNavigation}>
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path fillRule="evenodd" clipRule="evenodd" d="M11.2244 4.55806C11.4685 4.31398 11.8642 4.31398 12.1083 4.55806L17.1083 9.55806C17.3524 9.80214 17.3524 10.1979 17.1083 10.4419L12.1083 15.4419C11.8642 15.686 11.4685 15.686 11.2244 15.4419C10.9803 15.1979 10.9803 14.8021 11.2244 14.5581L15.1575 10.625H3.33301C2.98783 10.625 2.70801 10.3452 2.70801 10C2.70801 9.65482 2.98783 9.375 3.33301 9.375H15.1575L11.2244 5.44194C10.9803 5.19786 10.9803 4.80214 11.2244 4.55806Z" fill="#1E2023" />
-            </svg>
-          </button>
+          <BackButton onClick={handleBackNavigation} />
           <button className="emergency-button" onClick={toggleEmergencyModal}>
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="icon icon-tabler icons-tabler-filled icon-tabler-alert-triangle"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 1.67c.955 0 1.845 .467 2.39 1.247l.105 .16l8.114 13.548a2.914 2.914 0 0 1 -2.307 4.363l-.195 .008h-16.225a2.914 2.914 0 0 1 -2.582 -4.2l.099 -.185l8.11 -13.538a2.914 2.914 0 0 1 2.491 -1.403zm.01 13.33l-.127 .007a1 1 0 0 0 0 1.986l.117 .007l.127 -.007a1 1 0 0 0 0 -1.986l-.117 -.007zm-.01 -7a1 1 0 0 0 -.993 .883l-.007 .117v4l.007 .117a1 1 0 0 0 1.986 0l.007 -.117v-4l-.007 -.117a1 1 0 0 0 -.993 -.883z" /></svg>
             <span><FormattedMessage id="emergencyButtonLabel" /></span>
@@ -2604,7 +2626,12 @@ const RoutingPage = () => {
           loading={guidanceImage.loading}
           error={guidanceImage.error}
         />
-        <div className="map-fade-rng"></div>
+        <button type="button" className="rng-photo-size" aria-label={intl.formatMessage({ id: 'guidanceImageAlt' })}
+          aria-expanded={largePhoto} onClick={() => setLargePhoto(!largePhoto)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d={largePhoto ? 'M10 3v7H3m11 11v-7h7' : 'M3 10V3h7m11 11v7h-7'} />
+          </svg>
+        </button>
       </div>
 
       {/* Map Section */}
@@ -2638,10 +2665,13 @@ const RoutingPage = () => {
             userLocation={navigationLocation}
             userHeading={navigationFrame.mapHeading ?? effectiveHeading}
             navigationControlled={true}
+            lowerNavigationMarker={isRoutingActive && !isDemoMode}
             navigationArrived={hasArrived}
             arrivalLabel={hasArrived ? guideInstruction : undefined}
             isOverviewMode={showAllRoutesView || showAlternativeRoutes}
+            guideTurn={nextTurn}
             progressRouteM={navigationFrame.routeM}
+            showSelectedStepPath={browsingPause || (!isPaused && ['preview', 'demo'].includes(navigationFrame.mode))}
             showDrTrace={isRoutingActive && !isDemoMode && !browsingPause}
             routeSteps={routeData.steps}
             currentStep={displayedIndex}
@@ -2811,8 +2841,9 @@ const RoutingPage = () => {
                             }
                           }}
                         >
-                          {renderDirectionArrow(displayedStep.direction)}
+                          <StepArrow direction={displayedDirection} />
                         </span>
+                        <strong className="rng-action">{actionLabel || stepNumberLabel}</strong>
                         <span className="instruction-text">
                           {guideInstruction}
                           {escalator && !browsingPause ? ` ${rngText.floorTransfer}` : ''}
@@ -2820,9 +2851,24 @@ const RoutingPage = () => {
                             ? ({ fa: ' پس از رسیدن، فلش را لمس کنید.', en: ' Tap the arrow after arriving.', ar: ' اضغط السهم بعد الوصول.', ur: ' پہنچنے کے بعد تیر دبائیں۔' })[language] : ''}
                         </span>
                         <span className="step-time">
-                          ({displayedStep.time})
+                          {[
+                            actionLabel && stepNumberLabel,
+                            displayedStep.distance && !formatDigits(guideInstruction).includes(formatDigits(displayedStep.distance))
+                              && formatDigits(displayedStep.distance),
+                            displayedStep.time && intl.formatMessage({ id: 'rngStepTime' }, { time: formatDigits(displayedStep.time) }),
+                          ].filter(Boolean).join(' · ')}
                         </span>
                       </p>
+                      <StepList steps={routeData.steps} guide={turnGuide} index={displayedIndex}
+                        dialog={stepListDialog} showTrigger={!isInfoModalOpen} onOpen={openStepList}
+                        onPreview={routeData.sourceGeo && (() => handleRouteOverviewClick({
+                          index: displayedIndex,
+                          geo: routeData.sourceGeo,
+                          originFloor: routeOriginFloor,
+                          steps: routeData.steps.map(({ instruction, distance, time, type, floor, coordinates }, index) => ({
+                            instruction, distance, time, type, floor, coordinates, direction: turnGuide[index]?.direction
+                          })),
+                        }))} />
                     </div>
                   )}
                 </div>
@@ -2830,7 +2876,8 @@ const RoutingPage = () => {
 
               {isInfoModalOpen && (
                 <div className="route-buttons">
-                  <button className="route-button" onClick={handleRouteOverviewClick}>
+                  <button type="button" className="route-button" aria-haspopup="dialog"
+                    onClick={openStepList}>
                     <div className="button-icon">
                       <svg width="22" height="22" viewBox="0 0 21 20" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <path fillRule="evenodd" clipRule="evenodd" d="M15.916 11.6666C14.3052 11.6666 12.9993 12.8819 12.9993 14.3811C12.9993 15.8684 13.9302 17.6041 15.3827 18.2248C15.7212 18.3695 16.1108 18.3695 16.4494 18.2248C17.9018 17.6041 18.8327 15.8684 18.8327 14.3811C18.8327 12.8819 17.5268 11.6666 15.916 11.6666ZM15.916 15.4166C16.3763 15.4166 16.7493 15.0435 16.7493 14.5833C16.7493 14.1231 16.3763 13.75 15.916 13.75C15.4558 13.75 15.0827 14.1231 15.0827 14.5833C15.0827 15.0435 15.4558 15.4166 15.916 15.4166Z" fill="#1E2023" />
@@ -2838,7 +2885,7 @@ const RoutingPage = () => {
                         <path fillRule="evenodd" clipRule="evenodd" d="M9.87573 4.16663C9.87573 3.82145 10.1556 3.54163 10.5007 3.54163H13.944C16.2367 3.54163 17.1086 6.53579 15.1743 7.76668L6.49826 13.2878C5.61904 13.8473 6.01537 15.2083 7.0575 15.2083H8.99185L8.80879 15.0252C8.56471 14.7812 8.56471 14.3854 8.80879 14.1414C9.05287 13.8973 9.4486 13.8973 9.69267 14.1414L10.9427 15.3914C11.1868 15.6354 11.1868 16.0312 10.9427 16.2752L9.69267 17.5252C9.4486 17.7693 9.05287 17.7693 8.80879 17.5252C8.56471 17.2812 8.56471 16.8854 8.80879 16.6414L8.99185 16.4583H7.0575C4.7648 16.4583 3.89291 13.4641 5.82716 12.2332L14.5032 6.71211C15.3824 6.15261 14.9861 4.79163 13.944 4.79163H10.5007C10.1556 4.79163 9.87573 4.5118 9.87573 4.16663Z" fill="#1E2023" />
                       </svg>
                     </div>
-                    <span><FormattedMessage id="routeOverview" /></span>
+                    <span><FormattedMessage id="rngStepList" /></span>
                   </button>
                   <span className="sdivider"></span>
                   <button className="route-button" onClick={handleAllRoutesClick}>
@@ -2849,7 +2896,7 @@ const RoutingPage = () => {
                         <path d="M16.9333 2.60041L15.8548 2.22651C15.2707 2.02399 14.8213 1.8682 14.4441 1.76786C14.198 1.70241 13.9716 1.89555 13.9716 2.15017V14.7753C13.9716 14.9827 14.1246 15.1578 14.3257 15.2088C14.6501 15.2911 15.04 15.4263 15.5743 15.6115C16.8687 16.0602 17.5159 16.2846 18.0083 16.0568C18.1832 15.9759 18.3401 15.8583 18.4691 15.7113C18.8327 15.2975 18.8327 14.588 18.8327 13.1689V5.3412C18.8327 4.33622 18.8327 3.83372 18.5705 3.45542C18.3084 3.07712 17.85 2.91822 16.9333 2.60041Z" fill="#1E2023" />
                       </svg>
                     </div>
-                    <span><FormattedMessage id="allRoutes" /></span>
+                    <span><FormattedMessage id="rngWholeRoute" /></span>
                   </button>
                   {!isRoutingActive && routeData.alternativeRoutes.length > 0 && (
                     <>

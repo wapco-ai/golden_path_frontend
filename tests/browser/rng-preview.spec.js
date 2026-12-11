@@ -42,6 +42,11 @@ async function setup(page, raw = realRoute, waitForMap = true) {
     const lib = (await import(modulePath)).default;
     const originalEase = lib.Map.prototype.easeTo;
     lib.Map.prototype.easeTo = function (...args) { window.__rngMap = this; return originalEase.apply(this, args); };
+    const addSource = lib.Map.prototype.addSource;
+    lib.Map.prototype.addSource = function (id, ...args) {
+      if (id === 'rng-preview-step') window.stepPreviewMap = this;
+      return addSource.call(this, id, ...args);
+    };
     const originalMarker = lib.Marker.prototype.setLngLat;
     lib.Marker.prototype.setLngLat = function (...args) {
       window.__rngMarkers ||= new Set(); window.__rngMarkers.add(this);
@@ -150,6 +155,38 @@ test('repeated vertices on a bend preserve the local heading and endpoint', asyn
   expect(fourth.bearing).toBeLessThan(25);
 });
 
+test('server door steps use nearby bends and the map shows a purple route with white casing', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const snapshot = await setup(page);
+  const panelArrow = page.locator('.direction-icon-rng svg');
+  await expect(panelArrow).toHaveAttribute('data-direction', 'bend-left');
+  await expect.poll(() => page.evaluate(() => {
+    const map = window.__rngMap;
+    if (!map.getLayer('remaining-route-border')) return null;
+    return [
+      map.getPaintProperty('remaining-route-border', 'line-color'),
+      map.getPaintProperty('remaining-route-border', 'line-width'),
+      map.getPaintProperty('remaining-route-line', 'line-width'),
+      map.getLayer('remaining-route-turn-outline') ? map.getPaintProperty('remaining-route-turn-outline', 'line-color') : null,
+      map.getLayer('remaining-route-turn-head') ? map.getPaintProperty('remaining-route-turn-head', 'fill-color') : null,
+    ];
+  })).toEqual(['#7436CC', 10, 14, '#172235', 'white']);
+
+  const instruction = await page.locator('.instruction-text').textContent();
+  await page.getByRole('button', { name: 'گام‌های مسیر', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('li[aria-current="step"] svg')).toHaveAttribute('data-direction', 'bend-right');
+  expect(await dialog.locator('li svg').evaluateAll(icons => icons.map(icon => icon.dataset.direction)))
+    .toEqual(['bend-right', 'entrance', 'bend-left', 'bend-right', 'entrance', 'bend-left', 'arrived']);
+  await expect(dialog.locator('li[aria-current="step"]')).toContainText(instruction);
+  await expect(dialog.locator('li').filter({ hasText: 'وارد' }).first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'پیش‌نمایش گام‌ها روی نقشه' }).click();
+  await expect(page.locator('.rng-preview-instruction strong')).toHaveText(instruction);
+  await expect.poll(() => page.evaluate(() => window.stepPreviewMap?.getSource('rng-preview-step')
+    ?.serialize().data.features.find(feature => feature.geometry.type === 'LineString')?.geometry.coordinates))
+    .toEqual(sliceLineByFraction(snapshot.geo.geometry.coordinates, 0, snapshot.steps[1].routeM));
+});
+
 test('same-area repetitions are skipped while the turn and arrival stay visible', async ({ page }) => {
   const line = [[59.615, 36.287], [59.616, 36.287], [59.616, 36.288]];
   const firstLeg = haversineMeters(line[0], line[1]);
@@ -203,6 +240,8 @@ test('floor transfer, arrival and wrap keep their own positions and floors', asy
   await check(0, 'حرکت همکف', 0, a[0]);
   await page.locator('.direction-icon-rng').click();
   await check(1, 'انتقال طبقه', 0, a[1]);
+  await expect(page.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'floor-down');
+  await expect.poll(() => page.evaluate(() => Boolean(window.__rngMap.getLayer('remaining-route-turn-arrow')))).toBe(false);
   expect((await readMap(page)).bearing).toBeGreaterThan(89);
   expect((await readMap(page)).bearing).toBeLessThan(91);
   await page.locator('.direction-icon-rng').click();

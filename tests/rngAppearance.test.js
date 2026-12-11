@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 // Source-level appearance guards, not a substitute for device/screenshot tests.
@@ -18,18 +18,10 @@ test('navigation audio errors are logged without a user notification', () => {
   assert.doesNotMatch(executable, /toast\.error\([^\n]*ttsPlaybackError/);
 });
 
-test('RNG uses an existing release stylesheet with no added panel overrides', () => {
-  // Compare canonical text, including Windows checkouts using CRLF.
+test('RNG uses the approved compact guidance layout', () => {
   const css = Buffer.from(readFileSync(new URL('../src/styles/Routing.css', import.meta.url), 'utf8')
     .replace(/\r\n/g, '\n'), 'utf8');
-  // Production retained b00bf18; main already includes the image border from 4773306.
-  const existingStyles = [
-    'bbe9df5b62414289eff18043cfabb8085c42cc90',
-    'aeee60e52e85965181f79b8765deec186eacd763',
-  ];
-  assert.ok(existingStyles.includes(blobHash(css)), 'Unexpected RNG stylesheet change');
-  assert.ok(!existsSync(new URL('../src/styles/RngNavigation.css', import.meta.url)));
-  assert.doesNotMatch(source, /RngNavigation\.css/);
+  assert.equal(blobHash(css), '49b2e6266e8ef675cc09d0fdf83bdef03af88b59');
 });
 
 test('the original guide has no additional demo toolbar, exit button or counter', () => {

@@ -3,10 +3,10 @@ import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.j
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance }) => {
+  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
     const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
     const middle = stepTest ? 0.15 : 0.5;
     const coordinates = [[lng, lat], [lng, lat + length * middle / 111195], [lng, lat + length / 111195]];
@@ -27,6 +27,40 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         routeM: [0, middle, 1][i], coord: { lon, lat },
         instruction: i === 2 && nearby ? nearby.instruction : `مرحله ${i + 1}` })),
       alternativeRoutes: [], transportMode: 'walk', gender: 'female' };
+    if (visualRoute) {
+      const north = meters(20);
+      const east = north / Math.cos(lat * Math.PI / 180);
+      const points = [[lng, lat], [lng, lat + north], [lng + east, lat + north], [lng + east, lat + 2 * north]];
+      state.routeGeo.geometry.coordinates = points;
+      state.destination.coordinates = [...points.at(-1)].reverse();
+      state.routeSteps = points.map(([lon, lat], i) => ({
+        type: ['stepStart', 'stepTurnRight', 'stepTurnLeft', 'stepArriveDestination'][i],
+        coord: { lon, lat }, routeM: i / 3,
+        instruction: ['شروع حرکت', visualRoute, 'به چپ بپیچید.', 'پایان مسیر'][i],
+      }));
+    }
+    if (visualRoute === 'bend-after-step') {
+      state.routeSteps = [state.routeSteps[0], { type: 'stepGoStraight', coord: { lon: lng, lat: lat + meters(6) },
+        routeM: 0.1, instruction: '۶ متر به سمت ورودی حرکت کنید.' }, state.routeSteps.at(-1)];
+    }
+    if (['gradual', 'close-bends', 'first-bend', 'short-exit'].includes(visualRoute)) {
+      const curve = visualRoute === 'gradual' ? [[0, 10], [22, 10], [44, 10], [66, 10]]
+        : visualRoute === 'short-exit' ? [[0, 9], [24, 0.5], [24, 20.5]]
+        : visualRoute === 'first-bend' ? [[0, 9], [24, 21]] : [[0, 10], [90, 1], [0, 25]];
+      const points = [[lng, lat]];
+      for (const [heading, distance] of curve) {
+        const angle = heading * Math.PI / 180;
+        const [x, y] = points.at(-1);
+        points.push([x + meters(distance * Math.sin(angle)) / Math.cos(y * Math.PI / 180),
+          y + meters(distance * Math.cos(angle))]);
+      }
+      state.routeGeo.geometry.coordinates = points;
+      state.destination.coordinates = [...points.at(-1)].reverse();
+      state.routeSteps = [state.routeSteps[0], { ...state.routeSteps.at(-1), coord: { lon: points.at(-1)[0], lat: points.at(-1)[1] } }];
+    }
+    if (visualRoute === 'final-bends') {
+      state.routeSteps = [state.routeSteps[0], state.routeSteps.at(-1)];
+    }
     if (multifloor) {
       const point = ([lon, lat]) => ({ lon, lat });
       state.routeGeo = { type: 'Feature', geometry: { type: 'MultiLineString', coordinates: [lower, upper] },
@@ -95,7 +129,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         else emitMotion(acceleration);
       });
     };
-  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance });
+  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
     policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled }, version: 1, walk_speed_mps: 1.2
@@ -777,7 +811,7 @@ test('route discrepancy briefly opens a separate warning and keeps the QR badge 
     expect(gap).toBeGreaterThanOrEqual(0);
     await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
     if (panel === 'closed') {
-      await page.locator('.expand-button').click();
+      await page.locator('.info-toggle').click();
       await page.clock.runFor(400);
     }
   }
@@ -1003,4 +1037,321 @@ test('another dashboard administrator cannot open navigation settings from the a
   await expect(accountMenu.getByRole('button', { name: 'تنظیمات', exact: true })).toHaveCount(0);
   await expect(page.locator('.settings-modal-container')).toHaveCount(0);
   expect(settingsRequests).toBe(0);
+});
+
+
+test('RNG follows the user lower on the screen at zoom 20, including while paused and after resize', async ({ page }) => {
+  await setup(page, 46, true);
+  const markerPosition = () => page.evaluate(() => {
+    const map = window.rngMap;
+    if (!map || map.isMoving()) return null;
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const marker = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    return {
+      zoom: map.getZoom(),
+      relativeY: (marker.y + marker.height / 2 - canvas.y) / canvas.height,
+      centerLat: map.getCenter().lat,
+      height: canvas.height,
+    };
+  });
+
+  async function checkCamera() {
+    await expect.poll(async () => {
+      await page.clock.runFor(400);
+      const current = await markerPosition();
+      if (!current) return null;
+      return { zoom: current.zoom, lowerOnMap: current.relativeY >= 0.68 && current.relativeY <= 0.76 };
+    }).toEqual({ zoom: 20, lowerOnMap: true });
+    return markerPosition();
+  }
+
+  await page.route('**/api/v1/landmark-view-image?*', route => route.fulfill({ json: {
+    status: 'MATCH', source: 'guidance_points', image: { url: '/camera-test.svg' }
+  } }));
+  await page.route('**/camera-test.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' }));
+  await page.clock.runFor(2000);
+  await expect(page.locator('.live-landmark-image')).toBeVisible();
+  const start = await checkCamera();
+  await walk(page, 9);
+  const moved = await checkCamera();
+  expect(moved.centerLat).toBeGreaterThan(start.centerLat);
+
+  await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  const paused = await checkCamera();
+  expect(paused.centerLat).toBeCloseTo(moved.centerLat, 7);
+  await page.locator('.rng-photo-size').click();
+  const resized = await checkCamera();
+  expect(resized.height).toBeLessThan(paused.height);
+  expect(resized.centerLat).toBeCloseTo(paused.centerLat, 7);
+});
+
+test('RNG compact guide shows complete text and matching turn arrows on a mobile route', async ({ page }, testInfo) => {
+  const instruction = 'از معبر عبوری باب الجواد و صحن به صحن پیامبر اعظم بروید.';
+  await setup(page, 60, true, false, null, false, false, null, false, null, instruction);
+  const panel = page.locator('.info-modal.closed');
+  const current = page.locator('.routing-page');
+  const start = await current.getAttribute('data-current-step');
+  await expect(panel.locator('.instruction-text')).toHaveText(instruction);
+  await expect(panel.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'right');
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 780 });
+    const text = panel.locator('.instruction-text');
+    const box = await text.boundingBox();
+    expect(box.height).toBeGreaterThan(32);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    expect(box.y + box.height).toBeLessThanOrEqual(780);
+    expect(await text.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    expect((await panel.boundingBox()).height).toBeLessThan(135);
+    expect((await page.locator('.map-container-rng').boundingBox()).height).toBeGreaterThan(350);
+  }
+  await page.screenshot({ path: testInfo.outputPath('rng-guide.png') });
+  await panel.locator('.rng-browse').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('li[aria-current="step"]')).toContainText(instruction);
+  await expect(dialog.locator('li svg').nth(0)).toHaveAttribute('data-direction', 'right');
+  await expect(dialog.locator('li svg').nth(1)).toHaveAttribute('data-direction', 'left');
+  await page.screenshot({ path: testInfo.outputPath('rng-step-list.png') });
+  await dialog.getByRole('button', { name: 'بستن' }).click();
+  await expect(current).toHaveAttribute('data-current-step', start);
+  for (const bearing of [0, 90]) {
+    await page.evaluate(b => {
+      const map = window.rngMap;
+      const bend = map.getSource('remaining-route').serialize().data.geometry.coordinates[1];
+      map.jumpTo({ bearing: b, pitch: 60, center: bend });
+    }, bearing);
+    await expect.poll(() => arrowAlignment(page, 'right', 1)).toEqual({ anchor: true, tip: true, width: true });
+  }
+  await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  await panel.locator('.direction-icon-rng').click();
+  await expect(panel.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'left');
+  await expect(current).toHaveAttribute('data-current-step', start);
+});
+
+async function visibleRouteArrows(page) {
+  return page.evaluate(() => (window.rngMap?.getSource('remaining-route-turns')?.serialize().data.features ?? [])
+    .filter(feature => feature.properties.part === 'head').map(feature => feature.properties.direction));
+}
+
+async function arrowAlignment(page, direction, vertex) {
+  return page.evaluate(({ direction, vertex }) => {
+    const map = window.rngMap;
+    const source = map?.getSource('remaining-route-turns');
+    const feature = source?.serialize().data.features.find(f => f.properties.part === 'head' && f.properties.direction === direction);
+    const line = map?.getSource('remaining-route')?.serialize().data.geometry?.coordinates;
+    if (!feature || !line?.[vertex + 1]) return null;
+    const [shoulder, tip] = feature.geometry.coordinates[0].map(point => map.project(point));
+    const shaft = source.serialize().data.features
+      .filter(f => f.properties.part === 'shaft')
+      .map(f => f.geometry.coordinates.map(point => map.project(point)))
+      .find(([, bend]) => Math.hypot(bend.x - map.project(line[vertex]).x,
+        bend.y - map.project(line[vertex]).y) < 1);
+    if (!shaft) return null;
+    const [start, bend] = shaft;
+    const before = map.project(line[vertex - 1]);
+    const at = map.project(line[vertex]), after = map.project(line[vertex + 1]);
+    const dx = after.x - at.x, dy = after.y - at.y;
+    const length = Math.hypot(dx, dy);
+    const foot = ((tip.x - at.x) * dx + (tip.y - at.y) * dy) / length;
+    const lateral = Math.abs((tip.x - at.x) * dy - (tip.y - at.y) * dx) / length;
+    return {
+      anchor: Math.hypot(bend.x - at.x, bend.y - at.y) < 1
+        && Math.hypot(start.x - at.x, start.y - at.y) > 1
+        && Math.abs((start.x - at.x) * (before.y - at.y) - (start.y - at.y) * (before.x - at.x))
+          / Math.hypot(before.x - at.x, before.y - at.y) < 1,
+      tip: foot > 1 && foot <= length + 1 && lateral < 1,
+      width: Math.abs((shoulder.x - at.x) * dy - (shoulder.y - at.y) * dx) / length > 4
+    };
+  }, { direction, vertex });
+}
+
+test('final walk shows the next bend and clears passed turns without announcing arrival', async ({ page }) => {
+  await setup(page, 60, true, false, null, false, false, null, false, null, 'final-bends');
+  const panel = page.locator('.current-guide');
+  const action = panel.locator('.rng-action');
+  const step = await page.locator('.routing-page').getAttribute('data-current-step');
+  await expect.poll(() => visibleRouteArrows(page)).toContain('right');
+  await expect(panel.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'right');
+  await expect(action).toHaveText('۲۰ متر دیگر، پیچ به راست');
+  await panel.locator('.rng-browse').click();
+  await expect(page.getByRole('dialog')).toContainText('پیچ به راست، سپس پیچ به چپ');
+  await page.getByRole('dialog').getByRole('button', { name: 'بستن' }).click();
+  await expect(panel.locator('.instruction-text')).toHaveText('۶۰ متر به سمت مقصد حرکت کنید.');
+  await walk(page, 30, 0);
+  await expect(action).toContainText('متر دیگر، پیچ به چپ');
+  await expect(panel.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'left');
+  // Face the second leg: its bend was outside the narrow viewport while facing north.
+  await page.evaluate(() => window.rngMap.jumpTo({ bearing: 90 }));
+  await expect.poll(() => visibleRouteArrows(page)).toEqual(['left']);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-current-step', step);
+  await walk(page, 30, 90);
+  await expect.poll(() => visibleRouteArrows(page)).toEqual([]);
+  await expect(action).toHaveText('مسیر را ادامه دهید.');
+  await expect(panel.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'up');
+  await expect(panel.locator('.instruction-text')).not.toHaveText(arrivalMessage);
+});
+
+test('gradual bend has one shared panel and map arrow anchored on the projected curve', async ({ page }) => {
+  await setup(page, 40, true, false, null, false, false, null, false, null, 'gradual');
+  await expect.poll(() => visibleRouteArrows(page)).toEqual(['right']);
+  await expect(page.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'right');
+  await expect(page.locator('.rng-action')).toHaveText('۲۰ متر دیگر، پیچ به راست');
+  await expect.poll(() => arrowAlignment(page, 'right', 2)).toEqual({ anchor: true, tip: true, width: true });
+});
+
+test('only the next of two close bends is shown even when zoomed in', async ({ page }) => {
+  await setup(page, 36, true, false, null, false, false, null, false, null, 'close-bends');
+  await page.clock.runFor(500);
+  for (const bearing of [0, 90]) {
+    await page.evaluate(b => window.rngMap.jumpTo({ bearing: b, pitch: 60 }), bearing);
+    await expect.poll(() => visibleRouteArrows(page)).toEqual(['right']);
+  }
+  await page.evaluate(() => window.rngMap.jumpTo({ zoom: 22, pitch: 0, bearing: 0,
+    center: window.rngMap.getSource('remaining-route').serialize().data.geometry.coordinates[1] }));
+  await expect.poll(() => visibleRouteArrows(page)).toEqual(['right']);
+  await page.evaluate(() => window.rngMap.jumpTo({ zoom: 20, pitch: 60 }));
+  const panel = page.locator('.direction-icon-rng svg');
+  for (let i = 0; i < 24 && await panel.getAttribute('data-direction') === 'right'; i++) {
+    await walk(page, 1, 0);
+  }
+  await expect(panel).toHaveAttribute('data-direction', 'left');
+  await expect.poll(() => visibleRouteArrows(page)).toEqual(['left']);
+});
+
+test('first 24 degree bend is drawn on the route before and during pause', async ({ page }) => {
+  await setup(page, 30, true, false, null, false, false, null, false, null, 'first-bend');
+  const panel = page.locator('.direction-icon-rng svg');
+  await expect(panel).toHaveAttribute('data-direction', 'bend-right');
+  await expect.poll(() => visibleRouteArrows(page)).toEqual(['bend-right']);
+  await expect.poll(() => page.evaluate(() => {
+    const map = window.rngMap;
+    const source = map.getSource('remaining-route-turns');
+    const features = source.serialize().data.features;
+    const arrow = features.find(feature => feature.properties.part === 'head');
+    const shaft = features.find(feature => feature.properties.part === 'shaft');
+    if (!arrow || !shaft) return false;
+    const outline = features.find(feature => feature.properties.part === 'outline');
+    if (arrow.geometry.type !== 'Polygon' || shaft.geometry.type !== 'LineString' || !outline || features.length !== 3) return false;
+    const [wing, tip, otherWing] = arrow.geometry.coordinates[0].map(point => map.project(point));
+    const headCenter = [(wing.x + tip.x + otherWing.x) / 3, (wing.y + tip.y + otherWing.y) / 3];
+    const [start, bend] = shaft.geometry.coordinates.map(point => map.project(point));
+    const shaftCenter = [(start.x + bend.x) / 2, (start.y + bend.y) / 2];
+    const [, outlineTip] = outline.geometry.coordinates[0].map(point => map.project(point));
+    const outlineEdge = [(outlineTip.x + tip.x) / 2, (outlineTip.y + tip.y) / 2];
+    return map.queryRenderedFeatures(headCenter, { layers: ['remaining-route-turn-head'] }).length > 0
+      && map.queryRenderedFeatures(outlineEdge, { layers: ['remaining-route-turn-head-outline'] }).length > 0
+      && map.queryRenderedFeatures(shaftCenter, { layers: ['remaining-route-turn-arrow'] }).length > 0;
+  })).toBe(true);
+  await expect.poll(() => arrowAlignment(page, 'bend-right', 1)).toEqual({ anchor: true, tip: true, width: true });
+  await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'ادامه مسیر', exact: true })).toBeVisible();
+  await expect(page.getByText('راهنمای مسیر متوقف است', { exact: true })).toHaveCount(0);
+  await expect.poll(() => arrowAlignment(page, 'bend-right', 1)).toEqual({ anchor: true, tip: true, width: true });
+});
+
+test('solid turn head continues along the route past a short first exit segment', async ({ page }) => {
+  await setup(page, 30, true, false, null, false, false, null, false, null, 'short-exit');
+  await expect.poll(() => page.evaluate(() => {
+    const map = window.rngMap;
+    const head = map.getSource('remaining-route-turns')?.serialize().data.features
+      .find(feature => feature.properties.part === 'head');
+    const line = map.getSource('remaining-route')?.serialize().data.geometry?.coordinates;
+    if (!head || !line || line.length < 4) return false;
+    const [, tip] = head.geometry.coordinates[0].map(point => map.project(point));
+    const start = map.project(line[1]), join = map.project(line[2]), end = map.project(line[3]);
+    const dx = end.x - join.x, dy = end.y - join.y;
+    const length = Math.hypot(dx, dy);
+    const along = ((tip.x - join.x) * dx + (tip.y - join.y) * dy) / length;
+    const lateral = Math.abs((tip.x - join.x) * dy - (tip.y - join.y) * dx) / length;
+    return along > 1 && lateral < 1 && Math.hypot(tip.x - start.x, tip.y - start.y) > 15;
+  })).toBe(true);
+});
+
+test('nearby bend beyond the six metre step stays in both guides', async ({ page }) => {
+  await setup(page, 60, true, false, null, false, false, null, false, null, 'bend-after-step');
+  const panel = page.locator('.current-guide');
+  await expect(panel.locator('.instruction-text')).toHaveText('۶ متر به سمت ورودی حرکت کنید.');
+  await expect(panel.locator('.rng-action')).toHaveText('۲۰ متر دیگر، پیچ به راست');
+  await expect(panel.locator('.direction-icon-rng svg')).toHaveAttribute('data-direction', 'right');
+  await expect.poll(() => visibleRouteArrows(page)).toContain('right');
+});
+
+test('both RNG panel states open one step list and map preview returns to the same session', async ({ page }, testInfo) => {
+  await setup(page, 60, true, false, null, false, false, null, false, null, 'وارد صحن شوید.');
+  const rng = page.locator('.routing-page');
+  const panel = rng.locator('.info-modal');
+  const trigger = rng.getByRole('button', { name: 'گام‌های مسیر', exact: true });
+  const list = rng.getByRole('dialog');
+  await expect.poll(() => page.evaluate(() => Boolean(window.rngMap))).toBe(true);
+  await page.evaluate(() => {
+    window.rngSession = document.querySelector('.routing-page');
+    const prototype = Object.getPrototypeOf(window.rngMap);
+    const addSource = prototype.addSource;
+    prototype.addSource = function (id, ...args) {
+      if (id === 'rng-preview-step') window.stepPreviewMap = this;
+      return addSource.call(this, id, ...args);
+    };
+  });
+
+  await expect(panel).toHaveClass(/closed/);
+  await expect(trigger).toHaveCount(1);
+  await trigger.click();
+  await expect(list).toBeVisible();
+  await list.getByRole('button', { name: 'بستن', exact: true }).click();
+  await panel.locator('.info-toggle').click();
+  await expect(panel).toHaveClass(/open/);
+  await expect(trigger).toHaveCount(1);
+  await expect(panel.locator('.rng-browse')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'نمای کل مسیر', exact: true })).toBeVisible();
+  await panel.locator('.direction-icon-rng').click();
+  await expect(rng).toHaveAttribute('data-current-step', '1');
+  await trigger.click();
+  await expect(list).toBeVisible();
+
+  const active = await list.locator('li[aria-current="step"] > div').evaluate(el => el.firstChild.textContent);
+  await list.getByRole('button', { name: 'پیش‌نمایش گام‌ها روی نقشه', exact: true }).click();
+  const preview = page.locator('.rng-preview-page');
+  const selectedLine = () => page.evaluate(() => window.stepPreviewMap?.getSource('rng-preview-step')
+    ?.serialize().data.features.find(feature => feature.geometry.type === 'LineString')?.geometry.coordinates);
+  await expect(page).toHaveURL(/#\/rop$/);
+  await expect(rng).toBeHidden();
+  await expect(preview.locator('.rng-preview-step-number')).toHaveText('گام ۲');
+  await expect(preview.locator('.rng-preview-instruction strong')).toHaveText(active);
+  await expect.poll(selectedLine).toBeTruthy();
+  expect(await page.evaluate(() => [window.stepPreviewMap.getPaintProperty('rng-preview-step-line', 'line-color'),
+    window.stepPreviewMap.getPaintProperty('rng-preview-route-line', 'line-color')])).toEqual(['#7436cc', '#8398aa']);
+  await page.screenshot({ path: testInfo.outputPath('step-map-preview.png') });
+  const second = await selectedLine();
+  await preview.getByRole('button', { name: 'گام قبلی', exact: true }).click();
+  await expect(preview.locator('.rng-preview-step-number')).toHaveText('گام ۱');
+  await expect(preview.getByRole('button', { name: 'گام قبلی', exact: true })).toBeDisabled();
+  await expect.poll(selectedLine).not.toEqual(second);
+  await preview.getByRole('button', { name: 'گام بعدی', exact: true }).click();
+  await expect.poll(selectedLine).toEqual(second);
+  await preview.getByRole('button', { name: 'بازگشت', exact: true }).click();
+  await expect(page).toHaveURL(/#\/rng$/);
+  await expect(list).toBeVisible();
+  await expect(rng).toHaveAttribute('data-current-step', '1');
+  expect(await rng.evaluate(el => el === window.rngSession)).toBe(true);
+});
+
+test('step map preview browses a floor transfer without changing the live route floor', async ({ page }) => {
+  await setup(page, 40, false, false, null, true);
+  const rng = page.locator('.routing-page');
+  const originalFloor = await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'));
+  await rng.getByRole('button', { name: 'گام‌های مسیر', exact: true }).click();
+  await rng.getByRole('button', { name: 'پیش‌نمایش گام‌ها روی نقشه', exact: true }).click();
+  const preview = page.locator('.rng-preview-page');
+  const floor = preview.locator('.rng-preview-floor');
+  await expect(floor).toContainText('همکف');
+  const next = preview.getByRole('button', { name: 'گام بعدی', exact: true });
+  await next.click();
+  await expect(preview.locator('.rng-preview-instruction strong')).toHaveText('به طبقه ۱ بروید.');
+  await next.click();
+  await expect(preview.locator('.rng-preview-instruction strong')).toHaveText('حرکت در طبقهٔ مقصد');
+  await expect(floor).toHaveText('طبقه ۱');
+  expect(await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'))).toBe(originalFloor);
+  await preview.getByRole('button', { name: 'بازگشت', exact: true }).click();
+  await expect(rng.getByRole('dialog')).toBeVisible();
 });

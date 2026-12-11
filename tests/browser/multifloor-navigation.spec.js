@@ -96,6 +96,7 @@ test('ending a trip opens the home map at the confirmed landing and retires the 
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   });
+  await page.locator('.info-toggle').click();
   await page.getByRole('button', { name: 'پایان و بستن سفر' }).click();
   await expect(page).toHaveURL(/#\/mpb$/);
   await expect.poll(() => page.evaluate(() => window.tripEndedToastShown), { timeout: 15000 }).toBe(true);
@@ -130,6 +131,7 @@ test('ending a trip during a pause keeps the last verified QR location and floor
   await page.goto('/#/rng', { waitUntil: 'commit' });
   await page.locator('.start-routing-button').click();
   await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  await page.locator('.info-toggle').click();
   await page.getByRole('button', { name: 'پایان و بستن سفر' }).click();
   await expect(page).toHaveURL(/#\/mpb$/);
   await expect(page.getByText('آخرین موقعیت ثبت‌شده', { exact: true })).toBeVisible();
