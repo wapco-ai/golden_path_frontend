@@ -1,3 +1,4 @@
+import NavigationDecision, { DestinationSummary } from '../components/map/NavigationDecision';
 import { acquireGpsEndpoint } from '../utils/locationQuality.js';
 import { clearQrLocation } from '../services/qrLocationService.js';
 import SearchPlaceIcon from '../components/SearchPlaceIcon';
@@ -53,8 +54,10 @@ const MapRoutingPage = () => {
   const language = useLangStore(state => state.language);
   const getCategoryLabel = (label) => intl.messages?.[label] ?? label;
   const [showDestinationModal, setShowDestinationModal] = useState(false);
-  const [showOriginModal, setShowOriginModal] = useState(false);
-  const [selectedDestination, setSelectedDestination] = useState(null);
+  const requestedDestination = location.state?.chooseOriginFor;
+  const [gpsDialog, setGpsDialog] = useState(null);
+  const [showOriginModal, setShowOriginModal] = useState(Boolean(requestedDestination));
+  const [selectedDestination, setSelectedDestination] = useState(requestedDestination ?? null);
   const [showEntryModal, setShowEntryModal] = useState(false);
   const [pendingEntrance, setPendingEntrance] = useState(null);
   const [entryTarget, setEntryTarget] = useState('destination');
@@ -70,7 +73,7 @@ const MapRoutingPage = () => {
   const storedQrName = sessionStorage.getItem('qrName');
   const [userLocation, setUserLocation] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeInput, setActiveInput] = useState(null);
+  const [activeInput, setActiveInput] = useState(requestedDestination ? 'origin' : null);
   const [isGpsPending, setIsGpsPending] = useState(false);
   const [gpsSample, setGpsSample] = useState(null);
   const [isSelectingFromMap, setIsSelectingFromMap] = useState(false);
@@ -113,7 +116,7 @@ const MapRoutingPage = () => {
   const [searchResults, setSearchResults] = useState([]);
   const [landmarkSearchResults, setLandmarkSearchResults] = useState(null);
 
-  useQrOrigin(setUserLocation, language, intl.formatMessage({ id: 'mapCurrentLocationName' }), !location.state?.fromFinalSearch && !location.state?.showOriginModal && !location.state?.showDestinationModal && !sessionStorage.getItem('locationFromPage'));
+  useQrOrigin(setUserLocation, language, intl.formatMessage({ id: 'mapCurrentLocationName' }), !requestedDestination && !location.state?.fromFinalSearch && !location.state?.showOriginModal && !location.state?.showDestinationModal && !sessionStorage.getItem('locationFromPage'));
 
 
   useEffect(() => {
@@ -208,6 +211,7 @@ const MapRoutingPage = () => {
   const cancelEndpointSelection = useCallback(() => {
     endpointSelectionRequest.current?.abort();
     endpointSelectionRequest.current = null;
+    setGpsDialog(null);
     setIsGpsPending(false);
     setGpsSample(null);
   }, []);
@@ -446,6 +450,7 @@ const MapRoutingPage = () => {
   };
 
   useEffect(() => {
+    if (requestedDestination) return;
     const returnToFinalSearch = sessionStorage.getItem('returnToFinalSearch');
     const activeInput = sessionStorage.getItem('activeInput');
 
@@ -630,7 +635,8 @@ const MapRoutingPage = () => {
       setDestinationStore(destination);
       sessionStorage.setItem('currentOrigin', JSON.stringify(origin));
       sessionStorage.setItem('currentDestination', JSON.stringify(destination));
-      navigate('/fs', { replace: Boolean(location.state?.fromFinalSearch) });
+      if (origin.source !== 'qr') clearQrLocation();
+      navigate('/fs', { replace: Boolean(requestedDestination || location.state?.fromFinalSearch) });
     }
   }, [
     userLocation,
@@ -643,7 +649,7 @@ const MapRoutingPage = () => {
     showOriginModal,
     isSelectingFromMap,
     showEntryModal,
-    location.state?.fromFinalSearch, askFloor, clearFloorRequest
+    requestedDestination, location.state?.fromFinalSearch, askFloor, clearFloorRequest
   ]);
 
   const handleSubgroupSelect = async (subgroup) => {
@@ -1383,11 +1389,10 @@ const MapRoutingPage = () => {
     }
   };
 
-  const handleCurrentLocationSelect = (target) => {
+  const handleCurrentLocationSelect = (target, replacing = false) => {
     if (showEntryModal || isGpsPending) return;
-    if (!target && (userLocation?.source === 'qr' || sessionStorage.getItem('qrId')
-      || (sessionStorage.getItem('qrLat') && sessionStorage.getItem('qrLng')))) {
-      setIsTracking(true);
+    if (!target && userLocation?.coordinates && userLocation.source !== 'gps') {
+      setGpsDialog('replace');
       return;
     }
 
@@ -1398,10 +1403,12 @@ const MapRoutingPage = () => {
       toast.warn(intl.formatMessage({ id }, values), { toastId: messageId, autoClose: 3500 });
     };
     if (!window.isSecureContext) {
+      if (replacing) return setGpsDialog('failure');
       notify('mapGpsSecureConnection');
       return;
     }
     if (!navigator.geolocation) {
+      if (replacing) return setGpsDialog('failure');
       notify('mapGpsUnavailable');
       return;
     }
@@ -1410,6 +1417,7 @@ const MapRoutingPage = () => {
     const request = new AbortController();
     endpointSelectionRequest.current = request;
     const floor = mapFloor;
+    if (replacing) setGpsDialog('pending');
     setIsGpsPending(true);
     setIsTracking(false);
 
@@ -1432,6 +1440,7 @@ const MapRoutingPage = () => {
       },
       onFailure: (reason, accuracy) => {
         finish();
+        if (replacing) return setGpsDialog(reason === 'permission' ? 'denied' : 'failure');
         const message = {
           disabled: 'gpsOfflineMessage',
           permission: 'mapGpsPermission',
@@ -1480,6 +1489,7 @@ const MapRoutingPage = () => {
 
   useEffect(() => {
     const handleClickOutside = (event) => {
+      if (event.target.closest?.('.nav-decision')) return;
       if (modalRef.current && !modalRef.current.contains(event.target)) {
         cancelEndpointSelection();
         setShowDestinationModal(false);
@@ -1505,6 +1515,10 @@ const MapRoutingPage = () => {
 
   return (
     <div className="map-routing-page gp-public-map-page gp-maprouting">
+      {gpsDialog && <NavigationDecision kind={gpsDialog} point={userLocation} language={language}
+        onDismiss={cancelEndpointSelection}
+        onPrimary={['pending', 'denied'].includes(gpsDialog) ? cancelEndpointSelection : () => handleCurrentLocationSelect('origin', true)}
+        onSecondary={gpsDialog === 'denied' ? () => handleInputClick('origin') : cancelEndpointSelection} />}
       {/* Header */}
       <header className="map-routing-header"
         style={{ backgroundImage: `url(${img4})` }}>
@@ -1976,6 +1990,11 @@ const MapRoutingPage = () => {
                   className="map-modal-back-button"
                   onClick={() => {
                     cancelEndpointSelection();
+                    if (requestedDestination && activeInput === 'origin') {
+                      if (location.state?.fromShare) navigate('/mpb', { replace: true, state: { reopenIncoming: true } });
+                      else navigate(-1);
+                      return;
+                    }
                     activeInput === 'destination' ? setShowDestinationModal(false) : setShowOriginModal(false);
                   }}
                 >
@@ -2023,6 +2042,8 @@ const MapRoutingPage = () => {
                 </button>
               )}
             </form>
+            {showOriginModal && selectedDestination && requestedDestination && !modalSelectedCategory &&
+              <DestinationSummary point={selectedDestination} language={language} />}
 
             {!modalSelectedCategory && (
               <div className="map-categories-scroll2">

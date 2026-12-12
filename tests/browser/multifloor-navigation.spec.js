@@ -82,6 +82,8 @@ test('ending a trip opens the home map at the confirmed landing and retires the 
   await page.goto('/#/rop', { waitUntil: 'commit' });
   await page.locator('.start-routing-btn').click();
   await page.locator('.start-routing-button').click();
+  const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  if (await presence.isVisible()) await presence.click();
   await page.locator('.direction-icon-rng').click();
   await expect(page.locator('.instruction-text')).toContainText('با آسانسور به طبقه یک بروید');
   await page.locator('.direction-icon-rng').click();
@@ -130,6 +132,8 @@ test('ending a trip during a pause keeps the last verified QR location and floor
   await setupRoute(page, true);
   await page.goto('/#/rng', { waitUntil: 'commit' });
   await page.locator('.start-routing-button').click();
+  const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  if (await presence.isVisible()) await presence.click();
   await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
   await page.locator('.info-toggle').click();
   await page.getByRole('button', { name: 'پایان و بستن سفر' }).click();

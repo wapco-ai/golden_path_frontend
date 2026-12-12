@@ -334,6 +334,8 @@ test('live navigation keeps the basement basemap until the user confirms the tra
     service.start = async () => {};
   });
   await page.locator('.start-routing-button').click();
+  const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  if (await presence.isVisible()) await presence.click();
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   await context.setGeolocation({ longitude: b[0], latitude: b[1], accuracy: 5 });
   const confirm = page.getByRole('button', { name: 'تأیید رسیدن به طبقه مقصد' });

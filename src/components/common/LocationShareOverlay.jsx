@@ -5,6 +5,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { USER_ACCESS_TOKEN_KEY, useUserAuthStore } from '../../auth/user/userAuthStore';
 import { useLangStore } from '../../store/langStore';
+import { validPoint } from '../../utils/navigationDecisions';
+import { isFresh } from '../../utils/locationQuality';
+import { readQrPoint } from '../../services/qrLocationService';
 import { useRouteStore } from '../../store/routeStore';
 import { getSessionFloor } from '../../utils/sessionFloor';
 import { getLocationShareText } from '../../utils/locationShareMessages';
@@ -212,6 +215,13 @@ const LocationShareOverlay = () => {
     refreshShares();
   }, [refreshShares]);
 
+  useEffect(() => {
+    if (location.state?.reopenIncoming && shouldRender) {
+      openIncoming();
+      navigate(location.pathname, { replace: true, state: null });
+    }
+  }, [location, navigate, openIncoming, shouldRender]);
+
   const closeModal = useCallback(() => {
     setIsOpen(false);
   }, []);
@@ -316,6 +326,19 @@ const LocationShareOverlay = () => {
       return;
     }
 
+    const qr = readQrPoint();
+    const current = useRouteStore.getState().origin;
+    const origin = qr?.verified && isFresh(qr.timestamp, Date.now(), 1000000) ? { ...qr, name: sessionStorage.getItem('qrName') || qr.qrCode }
+      : current?.source === 'gps' && isFresh(current.timestamp) ? current : null;
+    const store = useRouteStore.getState();
+    store.setRouteGeo(null);
+    store.setRouteSteps([]);
+    store.setAlternativeRoutes([]);
+    store.setOrigin(origin);
+    if (!validPoint(origin) || origin.floor == null) {
+      navigate('/mpr', { state: { chooseOriginFor: destination, fromShare: true } });
+      return;
+    }
     navigate('/fs');
   };
 

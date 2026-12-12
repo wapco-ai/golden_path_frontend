@@ -245,6 +245,7 @@
   "ur": "اردو",
   "ar": "عربی",
   "en": "انگلیسی",
+  "rngLocationPermissionMissing": "مجوز دسترسی به موقعیت مکانی داده نشده است.",
   "gpsOfflineMessage": "GPS دستگاه شما خاموش است",
   "stepPrefix": "مرحله {num} از {total}  ",
   "appVersionLabel": "نسخه نرم‌افزار: {version}",

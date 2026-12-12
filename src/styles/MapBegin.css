@@ -2626,3 +2626,5 @@ body.sidebar-open {
 .selected-location-section {
   margin-bottom: 0;
 }
+.gp-mapbegin .map-categories-scroll { padding-block-start: 0; }
+.gp-mapbegin .map-categories-scroll > .map-categories-list { padding-block-start: 8px; }

@@ -10,10 +10,10 @@ const point = (m, offset = 0) => ({ lat: m / 111195, lng: offset / 111195 });
 const coordinates = [[0, 0], [0, 50 / 111195]];
 const steps = [{ fromM: 0 }, { fromM: 0.5 }, { fromM: 1, type: 'stepArriveDestination' }];
 function feed(tracker, m, { currentStep = 0, heading = 0, offset = 0, ...extra } = {}) {
-  const timestamp = 100000 + Math.round(m * 1000);
+  const timestamp = extra.timestamp ?? 100000 + Math.round(m * 1000);
   return tracker.update({ measurement: { ...point(m, offset), heading, timestamp, positionTimestamp: timestamp,
     distanceSinceAnchor: m, source: 'dead_reckoning', ...extra },
-    steps, currentStep, coordinates, context: 'trip|0', now: timestamp, mode: 'walk' });
+    steps, currentStep, coordinates, floor: 0, context: 'trip|0', now: timestamp, mode: 'walk' });
 }
 test.beforeEach(() => setNavigationPolicy(defaults));
 
@@ -36,7 +36,7 @@ test('invalid settings never replace a valid offline policy or enable GPS', asyn
   assert.equal(validNavigationPolicy({ ...defaults, arrival_samples: 2.5 }), false);
 });
 
-test('step-only navigation advances in sequence and arrives without a destination QR', () => {
+test('consistent steps advance in sequence and require confirmation instead of automatic arrival', () => {
   const tracker = new NavigationProgressTracker();
   let currentStep = 0, arrived = false;
   for (let m = 0.7; m <= 51; m += 0.7) {
@@ -45,13 +45,16 @@ test('step-only navigation advances in sequence and arrives without a destinatio
     if (result.arrived) { arrived = true; break; }
   }
   assert.equal(currentStep, 2);
-  assert.equal(arrived, true);
+  assert.equal(arrived, false);
+  assert.equal(tracker.estimatedNear, true);
   assert.equal(tracker.routeM, 1);
   assert.ok(tracker.routeDistance < 0.7);
 });
 
 test('a discrepancy above 20 m never blocks progress or uses reported accuracy', () => {
   const tracker = new NavigationProgressTracker();
+  feed(tracker, 0.2);
+  feed(tracker, 0.4);
   feed(tracker, 0.7, { accuracy: 80 });
   assert.ok(tracker.routeDistance < 0.01);
   assert.equal(feed(tracker, 1.4, { offset: 22 }).arrived, false);
@@ -65,7 +68,7 @@ test('a discrepancy above 20 m never blocks progress or uses reported accuracy',
   assert.ok(tracker.routeDistance < 0.01);
 });
 
-test('the tracked endpoint completes the route even when the raw estimate is off route', () => {
+test('the tracked endpoint does not imply arrival with a large raw discrepancy', () => {
   const tracker = new NavigationProgressTracker();
   let currentStep = 0;
   for (let m = 0.7; m <= 50; m += 0.7) {
@@ -76,14 +79,16 @@ test('the tracked endpoint completes the route even when the raw estimate is off
   assert.equal(tracker.snappedGeo.lng, 0);
   assert.ok(tracker.routeDistance > 20);
   assert.ok(tracker.routeM < 1);
-  assert.equal(feed(tracker, 50.4, { offset: 22, currentStep }).arrived, true);
+  assert.equal(feed(tracker, 50.4, { offset: 22, currentStep }).arrived, false);
+  assert.equal(tracker.estimatedNear, false);
   assert.equal(tracker.routeM, 1);
 });
 
 test('the discrepancy projects onto the bounded section of a single long edge', () => {
   const tracker = new NavigationProgressTracker();
+  feed(tracker, 0.35);
   feed(tracker, 0.7);
-  feed(tracker, 45, { distanceSinceAnchor: 1.4 });
+  feed(tracker, 45, { distanceSinceAnchor: 1.4, timestamp: 101400, positionTimestamp: 101400 });
   assert.ok(Math.abs(tracker.routeDistance - 40.6) < 0.01);
   assert.ok(Math.abs(tracker.along - 1.4) < 0.01);
 });
@@ -106,28 +111,33 @@ test('floor changes and duplicate samples never auto-confirm arrival', () => {
   for (let i = 0; i < 5; i++) assert.deepEqual(tracker.update(input), { nextStep: 0, arrived: false });
 });
 
-test('missing heading allows endpoint arrival and preserves the last known discrepancy', () => {
+test('missing heading freezes progress and preserves the last known discrepancy', () => {
   const tracker = new NavigationProgressTracker();
   feed(tracker, 0.7, { offset: 22 });
   const distance = tracker.routeDistance;
   assert.equal(feed(tracker, 49.9, { currentStep: 2, heading: null, positionTimestamp: null }).arrived, false);
   const result = feed(tracker, 50.6, { currentStep: 2, heading: null, positionTimestamp: null });
-  assert.equal(result.arrived, true);
-  assert.equal(tracker.routeM, 1);
+  assert.equal(result.arrived, false);
+  assert.equal(tracker.routeM, 0);
   assert.equal(tracker.routeDistance, distance);
 });
 
-test('arrival requires the final step and the destination floor', () => {
-  const tracker = new NavigationProgressTracker();
-  assert.equal(feed(tracker, 51, { currentStep: 0 }).arrived, false);
-  const update = (floor, timestamp, distance) => tracker.update({
-    measurement: { timestamp, distanceSinceAnchor: distance, source: 'dead_reckoning' },
-    steps: [{ ...steps[2], floor: 1 }], currentStep: 0, coordinates, floor,
-    context: 'trip|1', now: timestamp,
-  });
-  assert.equal(update(0, 160000, 52).arrived, false);
-  assert.equal(tracker.routeM, 1);
-  assert.equal(update(1, 161000, 53).arrived, true);
+test('estimated arrival requires the final segment and destination floor', () => {
+  for (const floor of [0, 1]) {
+    const tracker = new NavigationProgressTracker();
+    const update = m => tracker.update({
+      measurement: { ...point(m), timestamp: m * 1000, positionTimestamp: m * 1000, heading: 0,
+        distanceSinceAnchor: m, source: 'dead_reckoning' },
+      steps: [{ ...steps[2], floor: 1 }], currentStep: 0, coordinates, floor, mode: 'walk',
+      context: 'trip|1', now: m * 1000
+    });
+    let result;
+    for (let m = 1; m <= 50; m++) result = update(m);
+    assert.equal(result.arrived, false);
+    assert.equal(Boolean(result.askArrival), floor === 1);
+    tracker.dismissArrival();
+    assert.equal(Boolean(update(51).askArrival), false);
+  }
 });
 
 test('DR keeps the raw path and detected walking distance independent without a drift coefficient', async t => {

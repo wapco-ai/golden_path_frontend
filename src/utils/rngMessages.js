@@ -25,7 +25,9 @@ const clean = value => typeof value === 'string' ? value.trim() : '';
 
 export const withPreviewArrivalInstruction = (steps, intl, destinationName) => {
   const arrival = steps.at(-1);
-  if (arrival?.type !== 'stepArriveDestination' || clean(arrival.instruction)) return steps;
+  if (arrival?.type !== 'stepArriveDestination') return steps;
+  const received = clean(arrival.instruction);
+  if (received && received !== intl.formatMessage({ id: arrival.type }, { name: '' }).trim()) return steps;
 
   const name = clean(destinationName) || intl.formatMessage({ id: 'destination' }).trim();
   const instruction = intl.formatMessage({ id: arrival.type }, { name });

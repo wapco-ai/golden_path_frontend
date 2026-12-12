@@ -10,7 +10,8 @@ import { getSessionFloor, setSessionFloor } from '../utils/sessionFloor';
 import { routeCoordinates as getRouteCoordinates, routeOnMapFloor, routeCoordinatesOnFloor } from '../utils/multifloorRoute';
 // src/pages/FinalSearch.jsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { validPoint } from '../utils/navigationDecisions';
+import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { FormattedMessage, useIntl } from 'react-intl';
 import Map, { Marker, Source, Layer, Popup } from 'react-map-gl';
 import maplibregl from 'maplibre-gl';
@@ -45,6 +46,15 @@ const HIDDEN_VECTOR_LAYER_IDS = new Set([
 ]);
 
 const FinalSearch = () => {
+  const origin = useRouteStore(s => s.origin);
+  const destination = useRouteStore(s => s.destination);
+  if (!validPoint(origin) && !validPoint(readQrPoint())) {
+    return <Navigate to="/mpr" replace state={{ chooseOriginFor: destination }} />;
+  }
+  return <FinalSearchContent />;
+};
+
+const FinalSearchContent = () => {
   const isValidLngLat = (coords) => {
     if (!Array.isArray(coords) || coords.length < 2) return false;
     const [lat, lng] = coords;
@@ -96,25 +106,12 @@ const FinalSearch = () => {
     setAlternativeRoutes: storeSetAlternativeRoutes,
     setGender: storeSetGender
   } = useRouteStore();
-  const qrLat = sessionStorage.getItem('qrLat');
-  const qrLng = sessionStorage.getItem('qrLng');
   const storedRouteSahns = sessionStorage.getItem('routeSahns')
     ? JSON.parse(sessionStorage.getItem('routeSahns'))
     : [];
-  const [origin, setOrigin] = useState(
-    storedOrigin ||
-    (qrLat && qrLng
-      ? {
-        ...readQrPoint(),
-        name: intl.formatMessage({ id: 'mapCurrentLocationName' }),
-        coordinates: [parseFloat(qrLat), parseFloat(qrLng)]
-      }
-      : {
-        name: intl.formatMessage({ id: 'defaultBabRezaName' }),
-        floor: 0,
-        coordinates: [36.2970, 59.6069]
-      })
-  );
+  const [origin, setOrigin] = useState(() => validPoint(storedOrigin) ? storedOrigin : {
+    ...readQrPoint(), name: intl.formatMessage({ id: 'mapCurrentLocationName' })
+  });
   const [destination, setDestination] = useState(
     storedDestination || {
       name: intl.formatMessage({ id: 'destSahnEnqelabName' }),
@@ -328,7 +325,7 @@ const FinalSearch = () => {
 
     const hasStoredRoute = storedRouteGeo && storedRouteSteps && storedRouteSteps.length > 0;
     const hasStoredSelection =
-      hasStoredRoute &&
+      hasStoredRoute && (origin.source !== 'gps' || !storedAlternativeRoutes?.length) &&
       JSON.stringify(doorEndpoint(origin)) === JSON.stringify(doorEndpoint(storedOrigin)) &&
       JSON.stringify(doorEndpoint(destination)) === JSON.stringify(doorEndpoint(storedDestination)) &&
       (destination.privateArea ? destination.areaId : null) ===

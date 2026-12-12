@@ -68,6 +68,8 @@ async function setup(page, { audio = true, landmarks, route = routeGeo } = {}) {
   await expect(page.locator('.instruction-text')).toBeVisible();
   await expect(page.locator('.rng-pause-button')).toHaveCount(0);
   await page.locator('.start-routing-button').click();
+  const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  if (await presence.isVisible()) await presence.click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
 }
 

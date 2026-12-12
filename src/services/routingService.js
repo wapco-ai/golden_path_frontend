@@ -43,7 +43,7 @@ const buildRequestBody = ({ origin, destination, mode, gender, lang, maxAlternat
     mode: normalizedMode,
     gender: gender || 'both',
     lang: lang || 'fa',
-    maxAlternatives: typeof maxAlternatives === 'number' ? maxAlternatives : 2,
+    maxAlternatives: origin?.source === 'gps' ? 0 : typeof maxAlternatives === 'number' ? maxAlternatives : 2,
     ...(allowNearbyDestination ? { allowNearbyDestination: true } : {}),
     ...(normalizedFloor !== null ? { floor: normalizedFloor } : {}),
     origin: originPayload,
@@ -261,7 +261,7 @@ const mapRoute = (route = {}, originName = '', destinationName = '') => {
 
 export const normalizeRouteSnapshot = (data = {}, origin = null, destination = null, fallbackMode = 'walk', fallbackGender = 'both') => {
   const mainRoute = mapRoute(data, origin?.name || '', destination?.name || '');
-  const alternatives = Array.isArray(data.alternatives)
+  const alternatives = origin?.source !== 'gps' && Array.isArray(data.alternatives)
     ? data.alternatives.map(alt => mapRoute(alt, origin?.name || '', destination?.name || ''))
     : [];
 

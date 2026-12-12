@@ -245,6 +245,7 @@
   "ur": "Urdu",
   "ar": "Arabic",
   "en": "English",
+  "rngLocationPermissionMissing": "Location access has not been granted.",
   "gpsOfflineMessage": "Your GPS is off",
   "stepPrefix": "Stage {num} of {total}  ",
   "appVersionLabel": "Version: {version}",

@@ -244,6 +244,7 @@
   "ur": "اردو",
   "ar": "عربی",
   "en": "انگریزی",
+  "rngLocationPermissionMissing": "مقام تک رسائی کی اجازت نہیں دی گئی ہے۔",
   "gpsOfflineMessage": "آپ کا GPS ڈیوائس بند ہے",
   "stepPrefix": "مرحلہ {num} از {total}  ",
   "appVersionLabel": "ایپ ورژن: {version}",

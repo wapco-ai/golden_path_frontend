@@ -14,6 +14,7 @@ import '../styles/RouteOverview.css';
 import useOfflineMapStyle from '../hooks/useOfflineMapStyle';
 import { mapAssetRequest } from '../services/legacyMapStyles';
 import usePublicFloorMap from '../hooks/usePublicFloorMap';
+import { withPreviewArrivalInstruction } from '../utils/rngMessages';
 import { useRouteStore } from '../store/routeStore';
 import useLocaleDigits from '../utils/useLocaleDigits';
 import { initHaramVectorLayers } from '../utils/initVectorLayers';
@@ -683,7 +684,7 @@ const RouteOverview = () => {
     });
   };
   const routeData = useMemo(() => {
-    const displaySteps = withDoorStepInstructions(routeSteps, intl, routeGeo);
+    const displaySteps = withPreviewArrivalInstruction(withDoorStepInstructions(routeSteps, intl, routeGeo), intl, destination?.name);
     const multi = multifloorSteps(routeGeo, displaySteps, (s, i) => intl.formatMessage({ id: s.type }, { name: s.name, title: s.title, num: i + 1 }));
     if (multi) return multi.map(s => ({ ...s, distance: s.distanceMeters, stepType: s.type, stepTitle: s.title, stepName: s.name, doorNames: s.type === 'stepPassDoor' ? [s.name] : [] }));
     if (!routeCoordinates || routeCoordinates.length < 2) return [];

@@ -9,7 +9,7 @@ const CAMERA = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 
 const READER_OPTIONS = { formats: ['QRCode'], maxNumberOfSymbols: 1 };
 const HINT_KEY = 'rngQrCorrectionHintSeen';
 
-export default function RngQrCorrection({ text, onScan, distanceWarning, distanceMessageOpen, onDistanceWarningClick }) {
+export default function RngQrCorrection({ triggerRef, text, onScan, distanceWarning, distanceMessageOpen, onDistanceWarningClick }) {
   const dialog = useRef(null);
   const videoRef = useRef(null);
   const request = useRef(null);
@@ -119,6 +119,7 @@ export default function RngQrCorrection({ text, onScan, distanceWarning, distanc
         ) : showHint && <span className="rng-qr-hint" aria-hidden="true">{text.scan}</span>}
         <button
           type="button"
+          ref={triggerRef}
           className="rng-qr-button"
           aria-label={text.scan}
           aria-haspopup="dialog"

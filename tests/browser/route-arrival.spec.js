@@ -152,7 +152,7 @@ test.describe('RNG arrival guidance image', () => {
         }
         if (result === 'no match') {
           await expect(page.locator('.rng-photo-size')).toBeHidden();
-          await expect(page.locator('.image-placeholder')).toHaveCSS('height', '32px');
+          expect((await page.locator('.image-placeholder').boundingBox()).height).toBeGreaterThan(32);
         }
         // Stay on the destination longer than the live refresh interval.
         await page.waitForTimeout(1800);
@@ -204,6 +204,8 @@ test.describe('RNG live guidance image recovery', () => {
 
       await page.goto('/#/rng');
       await page.locator('.start-routing-button').click();
+      const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+      if (await presence.isVisible()) await presence.click();
       await expect(screen).toHaveAttribute('data-navigation-mode', 'live');
       if (multifloor) {
         await page.locator('.direction-icon-rng').click();

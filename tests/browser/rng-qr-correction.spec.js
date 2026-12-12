@@ -97,6 +97,8 @@ async function startRoute(page, endpoint = destination) {
   const button = page.getByRole('button', { name: 'اصلاح مسیر با QR' });
   await expect(button).toHaveCount(0);
   await page.locator('.start-routing-button').click();
+  const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  if (await presence.isVisible()) await presence.click();
   await expect(button).toBeVisible();
   return button;
 }

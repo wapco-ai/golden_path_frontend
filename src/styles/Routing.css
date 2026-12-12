@@ -1187,17 +1187,36 @@
 }
 .routing-page .fixed-header-icons > button { position: static; margin: 0; min-height: 44px; }
 .routing-page .image-placeholder { flex: 1; min-height: 0; }
-/* Confirmed absence stays compact during background photo refreshes. */
-.routing-page .live-image-container:has([data-no-photo]) { flex-basis: auto; }
-.routing-page .image-placeholder[data-no-photo] {
-  flex: 0 0 32px;
-  height: 32px;
-  background: #f1f4f6;
-  border-block: 1px solid #e1e8eb;
-  box-sizing: border-box;
+.routing-page .image-placeholder {
+  background: #fcf8ee url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20720%20360%22%20preserveAspectRatio%3D%22none%22%3E%0A%3Cdefs%3E%0A%3ClinearGradient%20id%3D%22gold%22%3E%3Cstop%20stop-color%3D%22%23c88a25%22%2F%3E%3Cstop%20offset%3D%22.37%22%20stop-color%3D%22%23ffe9a8%22%2F%3E%3Cstop%20offset%3D%22.65%22%20stop-color%3D%22%23efc055%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23c3841b%22%2F%3E%3C%2FlinearGradient%3E%0A%3CradialGradient%20id%3D%22light%22%3E%3Cstop%20stop-color%3D%22%23fff%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23fbf6ea%22%2F%3E%3C%2FradialGradient%3E%0A%3Cpattern%20id%3D%22star%22%20width%3D%2256%22%20height%3D%2256%22%20patternUnits%3D%22userSpaceOnUse%22%3E%3Cpath%20d%3D%22M0%200H56V56H0ZM28%200%2056%2028%2028%2056%200%2028Z%20M8%208H48V48H8Z%22%20fill%3D%22none%22%20stroke%3D%22%23bca677%22%20stroke-width%3D%221.3%22%2F%3E%3C%2Fpattern%3E%0A%3Cpattern%20id%3D%22arc%22%20width%3D%2240%22%20height%3D%2268%22%20patternUnits%3D%22userSpaceOnUse%22%3E%3Cpath%20d%3D%22M2%2068V30Q2%2018%2020%209Q38%2018%2038%2030V68M7%2068V30Q7%2021%2020%2015Q33%2021%2033%2030V68%22%20fill%3D%22%23e1efe8%22%20stroke%3D%22%2354988c%22%20stroke-width%3D%221.5%22%2F%3E%3Cpath%20d%3D%22M13%2068V39Q13%2030%2020%2027Q27%2030%2027%2039V68%22%20fill%3D%22%23b9d9cf%22%2F%3E%3C%2Fpattern%3E%0A%3Cg%20id%3D%22tower%22%20stroke%3D%22%23428c81%22%20stroke-width%3D%221.8%22%20fill%3D%22%23e6f4e9%22%3E%3Cpath%20d%3D%22M-12%200L-8-151H8L12%200Z%22%2F%3E%3Cpath%20d%3D%22M-6-4L-4-140M6-4L4-140M-10-109H10M-10-114H10M-12-47H12%22%2F%3E%3Cpath%20d%3D%22M-9-132L-16-142V-152H16V-142L9-132Z%22%20fill%3D%22%2387c4b5%22%2F%3E%3Cpath%20d%3D%22M-17-151H17M-17-145H17M-19-154H19%22%2F%3E%3Cpath%20d%3D%22M-8-154V-175H8V-154M-3-154V-170H3V-154%22%2F%3E%3Cpath%20d%3D%22M-10-175Q-12-182%200-191Q12-182%2010-175ZM0-191V-204%22%20fill%3D%22url%28%23gold%29%22%20stroke%3D%22%23bd8a39%22%2F%3E%3C%2Fg%3E%0A%3Cg%20id%3D%22portal%22%20stroke%3D%22%23468f84%22%20stroke-width%3D%222%22%20fill%3D%22%23f3f6e8%22%3E%3Cpath%20d%3D%22M-52%200V-116H52V0M-56-116H56V-123H-56Z%22%2F%3E%3Cpath%20d%3D%22M-43%200V-107H43V0M-36%200V-63Q-36-80%200-99Q36-80%2036-63V0%22%20fill%3D%22%23cde4d9%22%2F%3E%3Cpath%20d%3D%22M-28%200V-60Q-28-76%200-89Q28-76%2028-60V0%22%20fill%3D%22%2388bdb0%22%2F%3E%3Cpath%20d%3D%22M-19%200V-51Q-19-66%200-75Q19-66%2019-51V0%22%20fill%3D%22%23f7f3e5%22%2F%3E%3C%2Fg%3E%0A%3C%2Fdefs%3E%0A%3Crect%20width%3D%22720%22%20height%3D%22360%22%20fill%3D%22url%28%23light%29%22%2F%3E%3Cpath%20fill%3D%22url%28%23star%29%22%20opacity%3D%22.29%22%20d%3D%22M0%200H178Q46%2042%200%20166ZM720%200H542Q674%2042%20720%20166Z%22%2F%3E%0A%3Cg%20opacity%3D%22.8%22%3E%3Cuse%20href%3D%22%23tower%22%20transform%3D%22translate%2895%20334%29%20scale%28.8%29%22%2F%3E%3Cuse%20href%3D%22%23tower%22%20transform%3D%22translate%28625%20334%29%20scale%28.8%29%22%2F%3E%3C%2Fg%3E%0A%3Cuse%20href%3D%22%23tower%22%20transform%3D%22translate%28232%20302%29%20scale%281.1%29%22%2F%3E%3Cuse%20href%3D%22%23tower%22%20transform%3D%22translate%28488%20302%29%20scale%281.1%29%22%2F%3E%0A%3Cg%20stroke%3D%22%23ba8327%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22M360%20131V78%22%2F%3E%3Cpath%20d%3D%22M361%2080Q379%2071%20393%2081L391%2098Q375%2088%20361%2096Z%22%20fill%3D%22%23167e70%22%20stroke%3D%22%23167e70%22%2F%3E%3Ccircle%20cx%3D%22360%22%20cy%3D%22112%22%20r%3D%224%22%20fill%3D%22%23dfad44%22%2F%3E%3Cpath%20d%3D%22M292%20234C266%20178%20315%20156%20360%20125C405%20156%20454%20178%20428%20234Z%22%20fill%3D%22url%28%23gold%29%22%2F%3E%3Cpath%20d%3D%22M302%20221Q287%20184%20343%20147%22%20stroke%3D%22%23fff5c8%22%20stroke-width%3D%224%22%20fill%3D%22none%22%2F%3E%3Cpath%20d%3D%22M289%20233H431V246H289ZM294%20246H426V301H294Z%22%20fill%3D%22%23f9dfa1%22%2F%3E%3C%2Fg%3E%0A%3Cpath%20stroke%3D%22%2353988b%22%20stroke-width%3D%223%22%20fill%3D%22%23f8f6e6%22%20d%3D%22M0%20360V275H260V263H460V275H720V360%22%2F%3E%3Crect%20y%3D%22292%22%20width%3D%22720%22%20height%3D%2268%22%20fill%3D%22url%28%23arc%29%22%2F%3E%3Cpath%20d%3D%22M0%20282H720M0%20288H720%22%20stroke%3D%22%2365a595%22%20stroke-width%3D%222%22%2F%3E%0A%3Cuse%20href%3D%22%23portal%22%20transform%3D%22translate%28360%20360%29%20scale%281.12%20.89%29%22%2F%3E%3Cuse%20href%3D%22%23portal%22%20transform%3D%22translate%28140%20360%29%20scale%28.71%20.8%29%22%2F%3E%3Cuse%20href%3D%22%23portal%22%20transform%3D%22translate%28580%20360%29%20scale%28.71%20.8%29%22%2F%3E%3C%2Fsvg%3E") center bottom / 100% 100% no-repeat;
+  overflow: hidden;
 }
-.routing-page [data-no-photo] .image-placeholder-text { display: flex; align-items: center; gap: 7px; color: #415461; font-size: 13px; opacity: 1; }
-.routing-page .live-image-container:has([data-no-photo]) .rng-photo-size { display: none; }
+.routing-page .image-placeholder-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.routing-page .live-image-container:not(:has(.live-landmark-image:not([hidden]))) .rng-photo-size { display: none; }
+.routing-page .live-landmark-image[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .routing-page .image-placeholder:has(.image-placeholder-text)::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    left: 39%;
+    top: 34.8%;
+    width: 22%;
+    height: 30%;
+    clip-path: polygon(50% 0,85% 38%,96% 60%,92% 100%,8% 100%,4% 60%,15% 38%);
+    background: linear-gradient(110deg, transparent 33%, #fff8cc91 50%, transparent 67%) 100% 0 / 350% 100%;
+    animation: rngDomeGlow 7s ease-in-out infinite;
+  }
+  .routing-page .live-landmark-image:not([hidden]) { animation: rngPhotoReveal .3s ease-out; }
+}
+@keyframes rngDomeGlow { 0%, 60% {background-position:100% 0} 95%,100% {background-position:0 0} }
+@keyframes rngPhotoReveal { from {opacity:0} to {opacity:1} }
 .routing-page .rng-photo-size {
   position: absolute;
   bottom: 6px;

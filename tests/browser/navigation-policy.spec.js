@@ -92,7 +92,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     window.gpsCalls = 0;
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
       getCurrentPosition() { window.gpsCalls++; },
-      watchPosition(success) { window.gpsCalls++; window.onGps = success; return 1; },
+      watchPosition(success, error) { window.gpsCalls++; window.onGps = success; window.onGpsError = error; return 1; },
       clearWatch() { window.onGps = null; }
     } });
     window.sendWalkingGps = (meters, accuracy, east = 0) => window.onGps({
@@ -156,8 +156,17 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
   }
   await page.locator('.start-routing-button').click();
+  const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  if (await presence.isVisible()) await presence.click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
 }
+async function confirmEstimatedArrival(page) {
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  const dialog = page.locator('.nav-decision[data-kind="arrival"]');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('.nav-primary').click();
+}
+
 async function walk(page, count, bearing = 0) {
   for (let i = 0; i < count; i++) {
     await page.clock.fastForward(600);
@@ -279,8 +288,8 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await walk(page, 16, 180);
   await page.clock.runFor(2000);
   const reverseMeters = await meters();
-  expect(reverseMeters).toBeLessThan(-9);
-  expect(reverseMeters).toBeGreaterThan(-12);
+  expect(reverseMeters).toBeCloseTo(0, 1);
+  await expect(page.locator('.nav-decision')).toHaveCount(0);
   await expect(routing).toHaveAttribute('data-current-step', '0');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   expect(requests).toHaveLength(0);
@@ -308,6 +317,32 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   console.log({ reverseMeters, recoveredMeters: 2, rerouteOrigin: requests[0].origin });
 });
+
+for (const state of ['prompt', 'denied']) {
+  test(`QR walking reports missing location permission when browser state is ${state}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript(state => {
+      const permission = Object.assign(new EventTarget(), { state });
+      navigator.permissions.query = async () => permission;
+    }, state);
+    await setup(page, 40, false, false, null, false, false, null, true, {
+      id: '985', name: 'ورودی باب الرضا (ع)', coordinates: [36.285120129044, 59.613485450567005],
+      freezeClock: true
+    });
+    const notice = page.locator('.rng-tracking-notice');
+    const callsAtStart = await page.evaluate(() => window.gpsCalls);
+    if (state === 'prompt') {
+      await expect(notice).not.toContainText('مجوز دسترسی');
+      await page.evaluate(() => window.onGpsError({ code: 1 }));
+    }
+    await expect(notice).toHaveText('مجوز دسترسی به موقعیت مکانی داده نشده است.');
+    await expect(page.locator('.gps-offline-notification')).toHaveCount(0);
+    await page.clock.runFor(4000);
+    await walk(page, 5);
+    await expect(notice).toHaveCount(0);
+    expect(await page.evaluate(() => window.gpsCalls)).toBe(callsAtStart);
+  });
+}
 
 test('QR walking tracking notices appear above the map once per transition for four seconds', async ({ page }) => {
   test.setTimeout(120000);
@@ -375,6 +410,7 @@ test('destination image appears on final step only if route image is unavailable
   await page.clock.runFor(2500);
   await expect(page.locator('.live-landmark-image')).toHaveAttribute('src', /destination-photo/);
   await walk(page, 28);
+  await confirmEstimatedArrival(page);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'arrived');
   await expect(page.locator('.live-landmark-image')).toHaveAttribute('src', /destination-photo/);
 });
@@ -434,7 +470,7 @@ test('a timed escalator changes the basemap after the transfer step without GPS 
   await expect(next).toBeDisabled();
   expect(await floor()).toBe('0');
 
-  await walk(page, 1);
+  await walk(page, 3); // Re-establish direction after the 12s pause.
   await expect(instruction).toContainText('در حال تغییر طبقه با پله‌برقی');
   await expect(next).toBeDisabled();
   await page.clock.runFor(380);
@@ -493,13 +529,14 @@ test('changing a same-floor step keeps the blind marker on the route with a drif
   await page.clock.runFor(380);
   const advanced = await mapCenter();
   expect(advanced[0]).toBeCloseTo(before[0], 8);
-  expect(advanced[1] - after[1]).toBeCloseTo(0.7 / 111195, 7);
+  expect(advanced[1]).toBeCloseTo(after[1], 7); // 90 degrees from this path is rejected.
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-test('Haram default ignores GPS and reaches the destination using actual motion events without scanning', async ({ page }) => {
+test('Haram default ignores GPS and requires confirmation after actual motion events', async ({ page }) => {
   await setup(page);
   await walk(page, 58);
+  await confirmEstimatedArrival(page);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'arrived');
   await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
   await expect(page.getByTestId('step-diagnostics')).toHaveCount(0);
@@ -511,6 +548,7 @@ test('arrival marks the map with a green check in both panel states and clears o
   await setup(page, 47);
   await expect(page.locator('[data-navigation-marker="active"]')).toHaveCount(1);
   await walk(page, 68);
+  await confirmEstimatedArrival(page);
   const marker = page.locator('[data-navigation-marker="arrived"]');
   await expect(marker).toHaveCount(1);
   await expect(marker).toHaveAttribute('aria-label', arrivalMessage);
@@ -530,8 +568,8 @@ test('arrival marks the map with a green check in both panel states and clears o
   await expect(page.locator('[data-navigation-marker="arrived"]')).toHaveCount(0);
 });
 
-for (const [scenario, heading] of [['five-degree bias', 5], ['missing heading', null]]) {
-  test(`the 47 m endpoint completes navigation with ${scenario}`, async ({ page }) => {
+for (const [scenario, heading] of [['three-degree bias', 3], ['five-degree bias', 5], ['missing heading', null]]) {
+  test(`the 47 m endpoint handles ${scenario}`, async ({ page }) => {
     test.setTimeout(120000);
     await page.addInitScript(() => {
       window.spokenInstructions = [];
@@ -548,6 +586,14 @@ for (const [scenario, heading] of [['five-degree bias', 5], ['missing heading', 
     await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
     await expect(qrButton).toBeVisible();
     await walk(page, 1, heading);
+    if (heading === null || heading === 5) {
+      await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
+      if (heading === null) await expect(routing).toHaveAttribute('data-current-step', '0');
+      await expect(page.locator('.nav-decision')).toHaveCount(0);
+      expect(await page.evaluate(text => window.spokenInstructions.includes(text), arrivalMessage)).toBe(false);
+      return;
+    }
+    await confirmEstimatedArrival(page);
     await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
     await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
     await expect(page.locator('[data-navigation-marker="arrived"]')).toBeVisible();
@@ -570,6 +616,7 @@ test('a GPS-selected origin anchors walking DR without new GPS requests', async 
   await setup(page, 40, false, false, null, false, true);
   await expect(page.locator('.gps-offline-notification')).toHaveCount(0);
   await walk(page, 58);
+  await confirmEstimatedArrival(page);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'arrived');
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
@@ -724,14 +771,16 @@ test('step-test counts sensor steps and distinguishes the final instruction from
   await setup(page, 40, false, true);
   await expect(page.getByTestId('step-diagnostic-steps')).toHaveText('0');
   await walk(page, 2);
+  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('0.0');
+  await walk(page, 1);
   const routing = page.locator('.routing-page');
   await expect(routing).toHaveAttribute('data-current-step', '1');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).toHaveText('۳۴ متر به سمت مقصد حرکت کنید.');
-  await expect(page.getByTestId('step-diagnostic-samples')).toHaveText('24');
-  await expect(page.getByTestId('step-diagnostic-steps')).toHaveText('2');
-  await expect(page.getByTestId('step-diagnostic-distance')).toHaveText('1.4');
-  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('1.4');
+  await expect(page.getByTestId('step-diagnostic-samples')).toHaveText('36');
+  await expect(page.getByTestId('step-diagnostic-steps')).toHaveText('3');
+  await expect(page.getByTestId('step-diagnostic-distance')).toHaveText('2.1');
+  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('2.1');
   await expect(page.getByTestId('step-diagnostic-state')).toHaveText('فعال · 2');
 });
 
@@ -782,7 +831,7 @@ test('route discrepancy briefly opens a separate warning and keeps the QR badge 
   await walk(page, 8, 90);
   await expect(warning).toHaveCount(0);
   await expect(badge).toHaveCount(0);
-  await walk(page, 16, 90);
+  await walk(page, 24, 90);
   const state = page.locator('.routing-page');
   const progress = page.getByTestId('step-diagnostic-progress');
   await expect(warning).toHaveText(/QR/);
@@ -792,13 +841,13 @@ test('route discrepancy briefly opens a separate warning and keeps the QR badge 
   const mapBounds = await page.locator('.map-container-rng').boundingBox();
   expect(messageBounds.y).toBeGreaterThanOrEqual(headerBounds.y + headerBounds.height - 1);
   expect(messageBounds.y + messageBounds.height).toBeLessThanOrEqual(mapBounds.y);
-  await expect(progress).toHaveText('16.8');
+  await expect(progress).toHaveText('0.0');
   await page.clock.fastForward(4100);
   await expect(warning).toHaveCount(0);
   await expect(badge).toHaveAttribute('aria-expanded', 'false');
 
   await walk(page, 8, 0);
-  await expect(progress).toHaveText('22.4');
+  await expect(progress).toHaveText('5.6');
   await expect(warning).toHaveCount(0);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
   await expect(state).toHaveAttribute('data-current-step', '1');
@@ -833,15 +882,16 @@ test('route discrepancy briefly opens a separate warning and keeps the QR badge 
   await expect(badge).toBeVisible();
 
   await walk(page, 18, 0);
-  await expect(badge).toHaveCount(0);
+  await expect(badge).toBeVisible();
   await expect(warning).toHaveCount(0);
-  await expect(state).toHaveAttribute('data-navigation-mode', 'arrived');
+  await expect(state).toHaveAttribute('data-navigation-mode', 'live');
+  await expect(page.locator('.nav-decision')).toHaveCount(0);
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
 test('pause and confirmed resume preserve the measured route discrepancy without GPS', async ({ page }) => {
   await setup(page, 100, false, true);
-  await walk(page, 26, 90);
+  await walk(page, 32, 90);
   const distance = page.getByTestId('step-diagnostic-routeDistance');
   const before = await distance.innerText();
   expect(Number(before)).toBeGreaterThan(20);
@@ -889,20 +939,23 @@ test('pause and resume keep the map position, accept late sensor data, and requi
   await expect(steps).toHaveText('10');
   await walk(page, 1);
   await expect(steps).toHaveText('11');
+  await expect(progress).toHaveText(progressBefore);
+  await walk(page, 2);
   expect((await mapState()).remainingStart).toBeGreaterThan(before.remainingStart);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).toHaveText('۳۴ متر به سمت مقصد حرکت کنید.');
 
   // Pause near the destination and complete the remaining steps after resuming.
-  await walk(page, 42);
-  await expect(steps).toHaveText('53');
+  await walk(page, 37);
+  await expect(steps).toHaveText('50');
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
   await pause.click();
   page.once('dialog', dialog => dialog.accept());
   await resume.click();
   await walk(page, 1);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
-  await walk(page, 4);
+  await walk(page, 7);
+  await confirmEstimatedArrival(page);
   await expect(state).toHaveAttribute('data-navigation-mode', 'arrived');
   await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
   expect(await page.evaluate(() => [window.gpsCalls, window.motionPermissionRequests])).toEqual([0, 1]);
@@ -916,6 +969,7 @@ test('a nearby endpoint is named while walking and uses the common arrival messa
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).toHaveText('۲۰ متر به سمت باب الجواد حرکت کنید.');
   await walk(page, 28);
+  await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
   await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
 });
@@ -927,6 +981,7 @@ test('a nearby endpoint without a name or backend text still gets localized guid
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).toHaveText('۲۰ متر تا انتهای مسیر ادامه دهید.');
   await walk(page, 28);
+  await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
   await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
 });
@@ -942,10 +997,13 @@ test('a multifloor final step is measured from the preceding walk step on the de
   await page.getByRole('button', { name: 'تأیید رسیدن به طبقه مقصد' }).click();
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   expect(await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'))).toBe('1');
-  await walk(page, 57, null);
+  await walk(page, 3, null);
+  await expect(routing).toHaveAttribute('data-current-step', '2');
+  await walk(page, 57);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).toHaveText('۱۰ متر به سمت مقصد حرکت کنید.');
-  await walk(page, 1, null);
+  await walk(page, 1);
+  await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
   await expect(page.locator('[data-navigation-marker="arrived"]')).toHaveAttribute('aria-label', arrivalMessage);
   await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);

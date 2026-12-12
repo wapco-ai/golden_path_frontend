@@ -244,6 +244,7 @@
   "ur": "الأردية",
   "ar": "العربية",
   "en": "الإنجليزية",
+  "rngLocationPermissionMissing": "لم يتم منح إذن الوصول إلى الموقع.",
   "gpsOfflineMessage": "جهاز تحديد المواقع الخاص بك مغلق",
   "stepPrefix": "الخطوة {num} من {total}  ",
   "appVersionLabel": "إصدار التطبيق: {version}",

@@ -15,6 +15,8 @@ import RouteMap from '../components/map/RouteMap';
 import RngGuidanceImage from '../components/map/RngGuidanceImage';
 import RngQrCorrection from '../components/map/RngQrCorrection';
 import RngPauseControl from '../components/map/RngPauseControl';
+import NavigationDecision from '../components/map/NavigationDecision';
+import { matchesDestinationQr, originAnchor } from '../utils/navigationDecisions';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
@@ -153,7 +155,14 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const lastDrFix = useRef(null);
   const confirmedLanding = useRef(null);
   const qrAnchorRef = useRef(readRouteQrAnchor(origin));
-  const walkingFromQr = useRef(origin?.source === 'qr');
+  const walkingStart = useRef(null);
+  const qrButton = useRef(null);
+  const [confirmStart, setConfirmStart] = useState(false);
+  const [confirmArrival, setConfirmArrival] = useState(false);
+  const dismissArrival = () => {
+    progressTracker.current.dismissArrival();
+    setConfirmArrival(false);
+  };
   const [walkingTrackingSource, setWalkingTrackingSource] = useState(null);
   const progressTracker = useRef(new NavigationProgressTracker());
   const activeSnapshot = useRef(null);
@@ -165,6 +174,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [drAccuracy, setDrAccuracy] = useState(null);
   const resetProgress = useCallback((routeM = null, distance = 0, displayGeo = null, discrepancy = null) => {
     const tracker = progressTracker.current;
+    setConfirmArrival(false);
+    setConfirmStart(false);
+    walkingStart.current = null;
     tracker.reset(routeM, distance);
     tracker.snappedGeo = displayGeo;
     tracker.routeDistance = discrepancy;
@@ -186,7 +198,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [showAllRoutesView, setShowAllRoutesView] = useState(false);
   const [showAlternativeRoutes, setShowAlternativeRoutes] = useState(false);
   const [was3DViewBeforeRouteView, setWas3DViewBeforeRouteView] = useState(false);
-  const [showGpsOffline, setShowGpsOffline] = useState(false);
+  const [gpsPermission, setGpsPermission] = useState(null);
+  const permissionMissing = gpsPermission === 'denied';
   const [is3DView, setIs3DView] = useState(Boolean(pausedNavigation));
   const [drPosition, setDrPosition] = useState(null);
   const [drGeoPath, setDrGeoPath] = useState([]);
@@ -197,6 +210,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [isDemoMode, setIsDemoMode] = useState(false);
   const [hasArrived, setHasArrived] = useState(false);
   const finishNavigation = useCallback(() => {
+    setConfirmArrival(false);
     setHasArrived(true);
     setIsRoutingActive(false);
     setIs3DView(false);
@@ -618,6 +632,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (signal.aborted) return;
     if (!newOrigin) return 'invalid';
     if (newOrigin.floor === null) return 'floor';
+    if (!pauseRef.current && !routeGeo?.properties?.nearbyDestination
+      && matchesDestinationQr(newOrigin, destination, routeData?.steps, currentStep, getSessionFloor(), policy.arrival_radius_m)) {
+      setCurrentStep(routeData.steps.length - 1);
+      finishNavigation();
+      return;
+    }
 
     const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
     let result;
@@ -994,40 +1014,28 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }
   };
 
+  const gpsWalking = policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
+  const walkingNoticeActive = gpsWalking && isRoutingActive && !isDemoMode && !hasArrived;
+  const showGpsOffline = policy.gps_enabled && !isInfoModalOpen
+    && (!navigator.geolocation || (permissionMissing && !walkingNoticeActive));
+
   useEffect(() => {
-    const checkGpsStatus = () => {
-      if (!policy.gps_enabled) { setShowGpsOffline(false); return; }
-      if (!navigator.geolocation) {
-        setShowGpsOffline(true);
-        return;
-      }
-
-      navigator.permissions?.query({ name: 'geolocation' }).then(permissionStatus => {
-        // Only show if info modal is closed
-        setShowGpsOffline(permissionStatus.state === 'denied' && !isInfoModalOpen);
-
-        const handleChange = () => {
-          setShowGpsOffline(permissionStatus.state === 'denied' && !isInfoModalOpen);
-        };
-
-        permissionStatus.addEventListener('change', handleChange);
-        return () => permissionStatus.removeEventListener('change', handleChange);
-      }).catch(() => {
-        setShowGpsOffline(false);
-      });
+    if (!policy.gps_enabled || !navigator.geolocation || !navigator.permissions?.query) return;
+    let active = true;
+    let status;
+    const onChange = () => setGpsPermission(status.state);
+    navigator.permissions.query({ name: 'geolocation' }).then(result => {
+      if (!active) return;
+      status = result;
+      // A watch callback may already have reported the result of the prompt.
+      setGpsPermission(current => current ?? status.state);
+      status.addEventListener?.('change', onChange);
+    }).catch(() => { /* The GPS watch can report permission errors itself. */ });
+    return () => {
+      active = false;
+      status?.removeEventListener?.('change', onChange);
     };
-
-    checkGpsStatus();
-  }, [isInfoModalOpen]);
-
-  useEffect(() => {
-    // Haram guidance uses DR even if the browser has blocked geolocation.
-    if (policy.gps_enabled && navigator.geolocation) {
-      navigator.permissions?.query({ name: 'geolocation' }).then(permissionStatus => {
-        setShowGpsOffline(permissionStatus.state === 'denied' && !isInfoModalOpen);
-      }).catch(() => { });
-    }
-  }, [isInfoModalOpen, policy.gps_enabled]);
+  }, [policy.gps_enabled]);
 
   // Dismiss GPS offline notice when tapping anywhere outside of it
   useEffect(() => {
@@ -1227,7 +1235,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const turnGuide = useMemo(() => buildRngTurnGuide(routeData?.sourceGeo, routeData?.steps ?? []), [routeData]);
   const stepGuide = turnGuide[displayedIndex];
   const blindWalking = !policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
-  const gpsWalking = policy.gps_enabled && ['walk', 'walking'].includes(transportMode);
   const escalator = blindWalking && isRoutingActive && !isDemoMode && routeData?.sourceGeo === routeGeo
     ? guideStep?.timedEscalator : null;
   const routePosition = escalator?.entry ?? snappedGeo;
@@ -1601,6 +1608,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     let active = true;
     const watchId = navigator.geolocation.watchPosition((position) => {
       if (!active || !getNavigationPolicy().gps_enabled || pauseRef.current?.reason === 'background') return;
+      setGpsPermission('granted');
       if (['walk', 'walking'].includes(useRouteStore.getState().transportMode)) {
         const fix = gpsMeasurement(position, walkingGpsRef.current);
         const timestamp = position.timestamp;
@@ -1632,7 +1640,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       setHasPreciseGps(true);
       setUserLocation([geo.lat, geo.lng]);
       if (Number.isFinite(position.coords.heading)) setUserHeading(position.coords.heading);
-    }, () => {
+    }, (error) => {
+      if (!active) return;
+      if (error?.code === 1) setGpsPermission('denied');
       // Keep the last valid marker; its timestamp controls whether it can advance a route.
       setHasPreciseGps(false);
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
@@ -1651,24 +1661,26 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       timestamp: isDrActive ? (policy.gps_enabled ? drTimestamp : drStepTimestamp) : null,
       positionTimestamp: drTimestamp, source: 'dead_reckoning',
       heading: dr.getHeading(),
+      trusted: isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE),
       distanceSinceAnchor: dr.distanceSinceAnchor
     }
       : isFresh(gpsTimestamp, positionClock) ? gpsFixRef.current : null;
     const step = routeData?.steps?.[currentStep];
     const fix = walkingGpsRef.current;
-    const anchor = qrAnchorRef.current;
+    const anchor = walkingStart.current ?? qrAnchorRef.current;
     const tracker = progressTracker.current;
-    const now = gpsWalking ? Date.now() : positionClock;
+    const now = Date.now();
     const walkingDr = gpsWalking && isDrActive && isFresh(drTimestamp, now)
       && drAccuracy <= DR_MAX_UNCERTAINTY && validGeo(drPosition)
       ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading(now) } : null;
     const progress = progressTracker.current.update({
       measurement, steps: routeData?.steps, currentStep,
       gpsWalk: gpsWalking ? {
-        fix: fix?.floor === sessionFloor ? fix : null,
-        trustedAnchor: anchor?.floor === sessionFloor ? { ...anchor.geo, timestamp: anchor.timestamp } : null,
+        fix: fix?.floor === sessionFloor && (!anchor || fix.timestamp >= anchor.timestamp) ? fix : null,
+        trustedAnchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, now, DR_MAX_ANCHOR_AGE)
+          ? { ...anchor.geo, timestamp: anchor.timestamp, accuracy: anchor.accuracy } : null,
         anchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE)
-          ? { ...anchor.geo, timestamp: anchor.timestamp } : null,
+          ? { ...anchor.geo, timestamp: anchor.timestamp, accuracy: anchor.accuracy } : null,
         dr: walkingDr,
         distance: dr.walkedDistance,
         stepTimestamp: isDrActive ? drStepTimestamp : null
@@ -1677,8 +1689,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
       floor: sessionFloor, mode: transportMode, now
     });
-    if (gpsWalking && walkingFromQr.current && step && step.type !== 'stepChangeFloor') {
-      setWalkingTrackingSource(tracker.walkingPositionSource(now, Number.isFinite(walkingDr?.heading)));
+    if ((gpsWalking || blindWalking) && step && step.type !== 'stepChangeFloor') {
+      const source = tracker.walkingPositionSource(now, Number.isFinite(dr.getHeading(now)));
+      setWalkingTrackingSource(!gpsWalking && source === 'dr' ? null : source);
+      setConfirmArrival(Boolean(progress.askArrival && getPointFloor(destination) === sessionFloor
+        && Number.isFinite(dr.getHeading(now)) && isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE)));
     }
     const { context, confirmedRouteM: routeM } = tracker;
     setConfirmedProgress(previous => previous?.context === context && previous.routeM === routeM
@@ -1687,7 +1702,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setSnappedGeo(tracker.snappedGeo);
     setRouteDistance(tracker.routeDistance);
     if (progress.nextStep !== currentStep) setCurrentStep(progress.nextStep);
-    if (progress.arrived) finishNavigation();
+    if (progress.arrived && (!gpsWalking || getPointFloor(destination, step?.floor) === sessionFloor)) finishNavigation();
     const confirmedFix = progress.walkingFix ?? progress.rerouteFix;
     if (confirmedFix) {
       const { lat, lng, accuracy, timestamp } = confirmedFix;
@@ -1735,7 +1750,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     });
   }, [routeData?.steps, routeData?.sourceGeo, routeGeo, isRoutingActive, isDemoMode, isPaused, currentStep,
     isDrActive, drPosition, drAccuracy, userLocation, drTimestamp, drStepTimestamp, gpsTimestamp, walkingGpsTimestamp,
-    positionClock, pauseKey, sessionFloor, transportMode, gpsWalking, finishNavigation,
+    positionClock, pauseKey, sessionFloor, transportMode, gpsWalking, blindWalking, finishNavigation,
     destination, routeSteps, gender, language, resetProgress, persistRouteData]);
 
   const toggleMapModal = () => {
@@ -2074,7 +2089,15 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     toast.success(intl.formatMessage({ id: 'tripEnded' }));
   };
 
-  const startRouting = () => {
+  const startRouting = (confirmed = false) => {
+    const walking = gpsWalking || blindWalking;
+    const start = walking && originAnchor(origin, readRouteQrAnchor(origin), walkingGpsRef.current, policy, Date.now(), confirmed);
+    if (walking && !start) {
+      setConfirmStart(true);
+      return;
+    }
+    setConfirmStart(false);
+    setIsInfoModalOpen(false);
     gpsResumeAnchor.current = null;
     cancelResume();
     walkingRerouteAt.current = null;
@@ -2090,20 +2113,30 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     resetProgress();
     const anchor = qrAnchorRef.current;
     const trustedQr = anchor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE);
-    walkingFromQr.current = origin?.source === 'qr';
+    walkingStart.current = start || null;
+    if (start && blindWalking) {
+      progressTracker.current.snappedGeo = start.geo;
+      setSnappedGeo(start.geo);
+    }
+    if (walking && start.source !== 'qr') qrAnchorRef.current = null;
+    if (walking && start.source === 'gps') {
+      walkingGpsRef.current = { ...start.geo, floor: start.floor, timestamp: start.timestamp, accuracy: start.accuracy };
+    }
+
     setWalkingTrackingSource(null);
     const selectedGpsOrigin = !policy.gps_enabled && origin?.source === 'gps' ? getOriginStartLocation() : null;
     const routeStart = trustedQr && routeGeo.properties?.nearbyOrigin
       ? [anchor.geo.lat, anchor.geo.lng] : selectedGpsOrigin || getNavigationStartLocation();
-    const [lat, lng] = routeStart || userLocation;
-    setSessionFloor(trustedQr ? anchor.floor ?? routeOriginFloor : routeOriginFloor);
+    const [lat, lng] = start ? [start.geo.lat, start.geo.lng] : routeStart || userLocation;
+    setSessionFloor(start ? start.floor : trustedQr ? anchor.floor ?? routeOriginFloor : routeOriginFloor);
     setUserLocation([lat, lng]);
     setDrPosition({ lat, lng });
     setIsRoutingActive(true);
-    const fix = policy.gps_enabled && isFresh(gpsFixRef.current?.timestamp) ? gpsFixRef.current : null;
+    const fix = !walking && policy.gps_enabled && isFresh(gpsFixRef.current?.timestamp) ? gpsFixRef.current : null;
     const manualAnchor = !policy.gps_enabled && origin?.source !== 'gps' && origin?.source !== 'qr' && origin?.coordinates?.length === 2;
     advancedDeadReckoningService.start(fix ? { lat: fix.lat, lng: fix.lng } : { lat, lng }, fix
       ? { timestamp: fix.timestamp, accuracy: fix.accuracy, mode: transportMode }
+      : start ? { timestamp: start.timestamp, accuracy: start.accuracy, trusted: true, mode: transportMode }
       : {
         timestamp: trustedQr ? anchor.timestamp : Date.now(),
         accuracy: trustedQr ? policy.qr_accuracy_m : selectedGpsOrigin && Number.isFinite(origin.accuracy)
@@ -2157,7 +2190,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const completeFloorTransfer = useCallback((nextIndex, floor, landing, manual) => {
     const dr = advancedDeadReckoningService;
     const { positionAccuracy, distanceSinceAnchor } = dr;
-    const blindLanding = policy.gps_enabled ? null : landing;
+    qrAnchorRef.current = null;
+    walkingGpsRef.current = null;
+    const blindLanding = policy.gps_enabled && !(gpsWalking && manual) ? null : landing;
     const displayLanding = gpsWalking ? landing : blindLanding;
     resetProgress(displayLanding ? 0 : null, distanceSinceAnchor, displayLanding);
     setSessionFloor(floor);
@@ -2180,9 +2215,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       if (pauseRef.current || document.hidden || escalatorClock.current !== clock) return;
       escalatorClock.current = null;
       completeFloorTransfer(currentStep + 1, escalator.toFloor, escalator.exit, false);
-      if (nextGuideStep?.type === 'stepArriveDestination' && nextGuideStep.segmentId === guideStep.segmentId) {
-        finishNavigation();
-      }
+      // A timer confirms transfer timing only. It cannot certify destination arrival.
     }, clock.remainingMs);
     return () => {
       clearTimeout(timer);
@@ -2379,6 +2412,19 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
   return (
     <div className="routing-page" data-navigation-mode={isPaused ? 'paused' : navigationFrame.mode} data-current-step={currentStep}>
+      {confirmStart && !liveRouting && <NavigationDecision kind="start" point={origin} language={language}
+        onDismiss={() => setConfirmStart(false)} onPrimary={() => startRouting(true)}
+        onSecondary={() => {
+          navigate('/mpr', { state: { chooseOriginFor: destination } });
+        }} />}
+      {confirmArrival && liveRouting && !isPaused && !hasArrived &&
+        <NavigationDecision kind="arrival" point={nearbyDestination ? { ...destination, name: nearbyName || rngText.toEnd } : destination} language={language} onDismiss={dismissArrival}
+          onPrimary={() => {
+            if (!progressTracker.current.estimatedNear || pauseRef.current || getSessionFloor() !== getPointFloor(destination)) return;
+            setCurrentStep(routeData.steps.length - 1);
+            finishNavigation();
+          }}
+          onExtra={() => { dismissArrival(); qrButton.current?.click(); }} />}
       {showStepDiagnostics && (
         <NavigationStepDiagnostics
           service={advancedDeadReckoningService}
@@ -2636,9 +2682,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
       {/* Map Section */}
       <div className="map-section">
-        {gpsWalking && liveRouting && !hasArrived && (
-          <RngTrackingNotice source={walkingTrackingSource} language={language}
-            hidden={isPaused || isInfoModalOpen || showGpsOffline || guideStep?.type === 'stepChangeFloor'} />
+        {(walkingNoticeActive || (blindWalking && liveRouting && !hasArrived)) && (
+          <RngTrackingNotice source={gpsWalking && !['direction', 'reverse'].includes(walkingTrackingSource)
+            && (permissionMissing || (gpsPermission === 'prompt' && walkingTrackingSource === 'dr'))
+            ? 'permission' : walkingTrackingSource} language={language}
+            hidden={isPaused || confirmArrival || showGpsOffline || guideStep?.type === 'stepChangeFloor'} />
         )}
         {showGpsOffline && !isGpsNoticeDismissed && (
           <div
@@ -2652,7 +2700,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
               </svg>
               <div className="gps-offline-text">
                 <div className="gps-offline-message">
-                  <FormattedMessage id="gpsOfflineMessage" />
+                  <FormattedMessage id={permissionMissing ? 'rngLocationPermissionMissing' : 'gpsOfflineMessage'} />
                 </div>
               </div>
             </div>
@@ -2801,7 +2849,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
               className={`info-modal ${isInfoModalOpen ? 'open' : 'closed'} ${isInfoModalDragging ? 'dragging' : ''}`}
             >
               {isRoutingActive && !isDemoMode && destination?.coordinates && (
-                <RngQrCorrection text={qrText} onScan={correctRouteFromQr}
+                <RngQrCorrection triggerRef={qrButton} text={qrText} onScan={correctRouteFromQr}
                   distanceWarning={distanceWarning} distanceMessageOpen={showDistanceMessage}
                   onDistanceWarningClick={openDistanceMessage} />
               )}
@@ -2920,7 +2968,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
                   onClick={() => {
                     if (isRoutingActive || hasArrived) return endTrip();
                     startRouting();
-                    toggleInfoModal();
                   }}
                 >
                   {isRoutingActive || hasArrived ? (

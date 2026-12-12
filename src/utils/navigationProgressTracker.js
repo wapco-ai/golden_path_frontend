@@ -1,10 +1,10 @@
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
 import { normalizeFloor } from './floors.js';
 import { isFresh } from './locationQuality.js';
-import { getNavigationProgress, getStepStartRouteM, isNavigationGeo, projectPointOnRoute } from './rngNavigation.js';
+import { bearingAtRouteM, getNavigationProgress, getStepStartRouteM, isNavigationGeo, projectPointOnRoute } from './rngNavigation.js';
 import { getLineDistanceMeters, haversineMeters, sliceLineByDistance } from './routeSegments.js';
 
-const WALK_FIX_INTERVAL_MS = 6000;
+import { WALK_FIX_MS as WALK_FIX_INTERVAL_MS } from './navigationDecisions.js';
 const WALK_RECOVERY_SAMPLES = 3;
 const WALK_SPEED_MPS = 3;
 const headingDifference = (a, b) => Math.abs((a - b + 540) % 360 - 180);
@@ -32,6 +32,9 @@ export class NavigationProgressTracker {
     this.walkDrAt = null;
     this.walkDeparture = null;
     this.walkTrustedPosition = null;
+    this.walkIssue = null;
+    this.estimatedNear = false;
+    this.nearDismissed = false;
   }
 
   constructor() { this.reset(); }
@@ -39,6 +42,7 @@ export class NavigationProgressTracker {
   walkingPositionSource(now, hasUsableDr) {
     if (isFresh(this.walkDeparture?.confirmedAt, now, WALK_FIX_INTERVAL_MS)
       || (!this.walkEstimated && isFresh(this.walkFix?.timestamp, now, WALK_FIX_INTERVAL_MS))) return 'gps';
+    if (this.walkIssue) return this.walkIssue;
     return hasUsableDr && isFresh(this.walkDrAt, now) ? 'dr' : 'waiting';
   }
 
@@ -52,7 +56,46 @@ export class NavigationProgressTracker {
       && progress.nextStep === steps.length - 1
       && terminal.segmentId === steps[currentStep]?.segmentId
       && (terminalFloor === null || terminalFloor === normalizeFloor(floor));
-    return { ...progress, arrived };
+    const end = steps?.at(-1);
+    const estimated = progress.estimate;
+    if (estimated) {
+      const remaining = total - this.along;
+      const direct = haversineMeters([estimated.lng, estimated.lat], coordinates.at(-1));
+      const radius = getNavigationPolicy().arrival_radius_m;
+      this.estimatedNear = end?.type === 'stepArriveDestination'
+        && end.segmentId === steps[currentStep]?.segmentId && !steps.slice(currentStep).some(s => s.type === 'stepChangeFloor')
+        && normalizeFloor(floor) !== null && (normalizeFloor(end.floor) ?? normalizeFloor(floor)) === normalizeFloor(floor)
+        && remaining <= radius && direct <= radius;
+      if (direct > radius + 1 || remaining > radius + 1) this.nearDismissed = false;
+    } else if (this.walkIssue || progress.walkingFix || progress.rerouteFix || arrived) {
+      this.estimatedNear = false;
+    }
+    return this.estimatedNear && !this.nearDismissed ? { ...progress, arrived, askArrival: true } : { ...progress, arrived };
+  }
+
+  dismissArrival() {
+    this.nearDismissed = true;
+  }
+
+  acceptsDirection(heading, timestamp, coordinates, now, policy, walked) {
+    const bearing = bearingAtRouteM(coordinates, this.routeM);
+    const known = Number.isFinite(heading) && Number.isFinite(bearing);
+    if (!known || headingDifference(heading, bearing) > policy.heading_tolerance_deg) {
+      this.walkIssue = known ? 'reverse' : 'direction';
+      this.walkHeading = null;
+      this.walkDrAt = null;
+      return 0;
+    }
+    const last = this.walkHeading;
+    const stable = last && timestamp > last.timestamp && isFresh(last.timestamp, now, policy.heading_max_age_ms)
+      && headingDifference(last.heading, heading) <= 30;
+    const samples = stable ? last.samples + 1 : 1;
+    const pending = walked + (stable ? last.pending : 0);
+    this.walkHeading = { heading, timestamp, samples, pending: samples < WALK_RECOVERY_SAMPLES ? pending : 0 };
+    if (samples < WALK_RECOVERY_SAMPLES) return 0;
+    this.walkIssue = null;
+    this.walkDrAt = timestamp;
+    return pending;
   }
 
   updateObservation({ measurement, gpsWalk, steps, currentStep, coordinates, total, context, mode, now = Date.now() }) {
@@ -111,12 +154,12 @@ export class NavigationProgressTracker {
     const walked = this.walkDistance === null ? 0 : Math.max(0, distance - this.walkDistance);
     this.walkDistance = distance;
     if (!this.walkTrustedPosition && trustedAnchor) {
-      this.walkTrustedPosition = { ...trustedAnchor, accuracy: policy.qr_accuracy_m };
+      this.walkTrustedPosition = { ...trustedAnchor, accuracy: trustedAnchor.accuracy ?? policy.qr_accuracy_m };
     }
     if (!this.snappedGeo && anchor) {
       this.snappedGeo = { lat: anchor.lat, lng: anchor.lng };
       this.walkAnchor = { along: this.along, timestamp: anchor.timestamp };
-      this.walkTrustedPosition = { lat: anchor.lat, lng: anchor.lng, timestamp: anchor.timestamp, accuracy: policy.qr_accuracy_m };
+      this.walkTrustedPosition = { lat: anchor.lat, lng: anchor.lng, timestamp: anchor.timestamp, accuracy: anchor.accuracy ?? policy.qr_accuracy_m };
       this.confirmedRouteM = this.routeM;
     }
     const precise = isFresh(fix?.timestamp, now, WALK_FIX_INTERVAL_MS)
@@ -126,12 +169,12 @@ export class NavigationProgressTracker {
       this.walkArrival = null;
     }
 
-    if (fix && fix.timestamp !== this.walkGpsTimestamp) {
+    if (fix && fix.timestamp > (this.walkGpsTimestamp ?? -Infinity)) {
       this.walkGpsTimestamp = fix.timestamp;
       const trusted = this.walkTrustedPosition;
       const elapsed = trusted ? (fix.timestamp - trusted.timestamp) / 1000 : 0;
-      const plausible = !trusted || (elapsed >= 0 && haversineMeters([fix.lng, fix.lat], [trusted.lng, trusted.lat])
-        <= Math.min(elapsed, 60) * WALK_SPEED_MPS + trusted.accuracy + fix.accuracy);
+      const plausible = isNavigationGeo(fix) && Number.isFinite(fix.accuracy) && fix.accuracy >= 0 && (!trusted || (elapsed >= 0 && haversineMeters([fix.lng, fix.lat], [trusted.lng, trusted.lat])
+        <= Math.min(elapsed, 60) * WALK_SPEED_MPS + trusted.accuracy + fix.accuracy));
       if (!plausible) {
         this.walkDeparture = null;
         this.walkRecovery = null;
@@ -154,9 +197,10 @@ export class NavigationProgressTracker {
         this.walkDeparture = null;
         const projection = precise ? this.projectWalkingFix(fix, coordinates, total, policy) : null;
         if (!projection) {
+          this.walkEstimated = true;
           this.walkRecovery = null;
           this.walkArrival = null;
-        } else if ((!this.walkEstimated && (this.walkFix || projection.alongDistanceM <= 6))
+        } else if ((!this.walkEstimated && (this.walkFix || projection.alongDistanceM <= policy.route_window_m))
           || this.confirmWalkingFix(fix, projection)) {
           return this.applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy });
         }
@@ -167,34 +211,28 @@ export class NavigationProgressTracker {
       || !this.snappedGeo || walked <= 0 || !isFresh(stepTimestamp, now, policy.measurement_max_age_ms)) return unchanged;
     this.walkEstimated = true;
     this.walkArrival = null;
-    if (!dr || dr.timestamp !== stepTimestamp || !Number.isFinite(dr.heading)) {
-      this.walkHeading = null;
-      this.walkDrAt = null;
-      return unchanged;
-    }
+    const direction = dr && dr.timestamp === stepTimestamp ? dr.heading : null;
+    const accepted = this.acceptsDirection(direction, stepTimestamp, coordinates, now, policy, walked);
+    if (!accepted) return unchanged;
 
-    const previous = this.walkHeading;
-    const stable = previous && isFresh(previous.timestamp, now, policy.heading_max_age_ms)
-      && headingDifference(previous.heading, dr.heading) <= 30;
-    this.walkHeading = { heading: dr.heading, timestamp: stepTimestamp, samples: stable ? previous.samples + 1 : 1 };
-    if (this.walkHeading.samples < WALK_RECOVERY_SAMPLES) return unchanged;
-
-    // Display the estimated location while keeping instructions tied to route progress.
-    this.walkDrAt = stepTimestamp;
-    this.snappedGeo = { lat: dr.lat, lng: dr.lng };
     const projection = projectPointOnRoute([dr.lng, dr.lat], coordinates, {
       minAlong: Math.max(0, this.along - policy.route_window_m),
-      maxAlong: this.along + policy.route_window_m + walked,
+      maxAlong: this.along + policy.route_window_m + accepted,
       clipToWindow: true
     });
     if (!projection || projection.lateralDistanceM > policy.route_window_m
       || headingDifference(dr.heading, projection.heading) > policy.heading_tolerance_deg
-      || projection.alongDistanceM <= this.along) return unchanged;
+      || projection.alongDistanceM < this.along) {
+      this.walkDrAt = null;
+      this.walkIssue = 'waiting';
+      return unchanged;
+    }
+    this.snappedGeo = { lat: dr.lat, lng: dr.lng };
     this.along = projection.alongDistanceM;
     this.routeM = this.along / total;
     this.confirmedRouteM = this.routeM;
     const { nextStep } = getNavigationProgress(this.snappedGeo, steps, currentStep, coordinates, { projection });
-    return { nextStep, arrived: false };
+    return { nextStep, arrived: false, estimate: dr };
   }
 
   confirmWalkingDeparture(fix, now, policy) {
@@ -214,6 +252,7 @@ export class NavigationProgressTracker {
   }
 
   applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy }) {
+    this.walkIssue = null;
     this.walkTrustedPosition = fix;
     const recovering = this.walkEstimated;
     this.walkRecovery = null;
@@ -262,16 +301,18 @@ export class NavigationProgressTracker {
     const point = [fix.lng, fix.lat];
     const previous = this.walkFix ?? this.walkAnchor;
     const elapsed = previous ? Math.max(0, (fix.timestamp - previous.timestamp) / 1000) : 0;
-    const reference = previous?.along ?? this.along;
-    const window = 6 + (this.walkEstimated ? elapsed : Math.min(5, elapsed)) * WALK_SPEED_MPS;
+    const reference = this.walkEstimated ? this.along : previous?.along ?? this.along;
+    // Initial acquisition outside the base window requires three unambiguous fixes.
+    const window = policy.route_window_m + (!this.walkFix ? 5 : Math.min(5, elapsed)) * WALK_SPEED_MPS;
     const bounds = { minAlong: Math.max(0, reference - window), maxAlong: reference + window };
     const projection = total > 0 ? projectPointOnRoute(point, coordinates, bounds) : {
       alongDistanceM: 0, routeM: 0, lateralDistanceM: haversineMeters(point, coordinates[0])
     };
     if (!projection || projection.lateralDistanceM > policy.gps_progress_accuracy_m) return null;
-    if (this.walkEstimated && total > 0) {
-      const before = projectPointOnRoute(point, coordinates, { ...bounds, maxAlong: projection.alongDistanceM - 15 });
-      const after = projectPointOnRoute(point, coordinates, { ...bounds, minAlong: projection.alongDistanceM + 15 });
+    if ((this.walkEstimated || !this.walkFix) && total > 0) {
+      // An equally plausible leg may be outside the acquisition window.
+      const before = projectPointOnRoute(point, coordinates, { maxAlong: projection.alongDistanceM - 15 });
+      const after = projectPointOnRoute(point, coordinates, { minAlong: projection.alongDistanceM + 15 });
       if ([before, after].some(p => p && p.lateralDistanceM <= projection.lateralDistanceM + fix.accuracy)) return null;
     }
     return projection;
@@ -292,10 +333,18 @@ export class NavigationProgressTracker {
       || !isFresh(measurement.timestamp, now, policy.measurement_max_age_ms)
       || !Number.isFinite(measurement.distanceSinceAnchor)) return unchanged;
     if (this.timestamp !== null && measurement.timestamp <= this.timestamp) return unchanged;
-    const walked = measurement.distanceSinceAnchor - this.distance;
+    const delta = measurement.distanceSinceAnchor - this.distance;
     this.timestamp = measurement.timestamp;
     this.distance = measurement.distanceSinceAnchor;
-    if (walked <= 0 || steps?.[currentStep]?.type === 'stepChangeFloor') return unchanged;
+    if (delta <= 0 || !['walk', 'walking'].includes(mode) || steps?.[currentStep]?.type === 'stepChangeFloor') return unchanged;
+    const direction = measurement.positionTimestamp === measurement.timestamp && isNavigationGeo(measurement)
+      && measurement.trusted !== false ? measurement.heading : null;
+    const walked = this.acceptsDirection(direction, measurement.timestamp, coordinates, now, policy, delta);
+    if (!walked) {
+      // A rejected heading cannot move the marker, but the raw discrepancy still matters.
+      if (Number.isFinite(direction)) this.updateDiscrepancy(measurement, coordinates, this.along, policy);
+      return unchanged;
+    }
 
     // Only detected walking distance advances the display along the server line.
     const previousAlong = this.along;
@@ -310,21 +359,17 @@ export class NavigationProgressTracker {
     const atEnd = Boolean(point) && this.along >= total;
     const approachingEscalator = ['walk', 'walking'].includes(mode) && steps?.[currentStep + 1]?.timedEscalator;
     const nextStep = approachingEscalator ? currentStep + Number(atEnd) : displayProgress.nextStep;
-    const next = { nextStep, arrived: atEnd };
+    this.updateDiscrepancy(measurement, coordinates, previousAlong, policy);
+    return { nextStep, arrived: false, estimate: measurement };
+  }
 
-    // Raw observations are used for the route discrepancy advisory.
-    if (measurement.positionTimestamp !== measurement.timestamp
-      || !isNavigationGeo(measurement) || !Number.isFinite(measurement.heading)) {
-      return next;
-    }
+  updateDiscrepancy(measurement, coordinates, previousAlong, policy) {
     const rawPoint = [measurement.lng, measurement.lat];
     const projection = projectPointOnRoute(rawPoint, coordinates, {
       minAlong: Math.max(0, previousAlong - policy.route_window_m),
       maxAlong: this.along + policy.route_window_m,
       clipToWindow: true,
     });
-    const nearest = projection ? [projection.geo.lng, projection.geo.lat] : point;
-    this.routeDistance = nearest ? haversineMeters(rawPoint, nearest) : null;
-    return next;
+    this.routeDistance = projection ? haversineMeters(rawPoint, [projection.geo.lng, projection.geo.lat]) : null;
   }
 }
