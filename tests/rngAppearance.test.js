@@ -18,10 +18,12 @@ test('navigation audio errors are logged without a user notification', () => {
   assert.doesNotMatch(executable, /toast\.error\([^\n]*ttsPlaybackError/);
 });
 
-test('RNG uses the approved compact guidance layout', () => {
+test('RNG uses the approved fixed guidance layout', () => {
   const css = Buffer.from(readFileSync(new URL('../src/styles/Routing.css', import.meta.url), 'utf8')
     .replace(/\r\n/g, '\n'), 'utf8');
-  assert.equal(blobHash(css), '49b2e6266e8ef675cc09d0fdf83bdef03af88b59');
+  assert.equal(blobHash(css), '00c790cb16f58cb8d502df9477bbc13f3484fa4b');
+  assert.doesNotMatch(css.toString(), /data-no-photo/);
+  assert.match(css.toString(), /prefers-reduced-motion: no-preference/);
 });
 
 test('the original guide has no additional demo toolbar, exit button or counter', () => {
