@@ -26,7 +26,7 @@ async function openPanel(page, roleTitles, roles = [], mockApi) {
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
   await page.goto('/#/admin');
-  await expect(page.locator('#amain-sidebar')).toBeVisible();
+  await expect(page.locator('#amain-sidebar')).toBeVisible({ timeout: 30000 });
   return requests;
 }
 

@@ -129,8 +129,12 @@ for (const screen of ['mpb', 'mpr']) {
     await page.mouse.move(box.x + 100, box.y + 160, { steps: 8 });
     await page.mouse.up();
     await expect.poll(async () => (await readCamera(page))[0]).not.toBe(initialCamera[0]);
+    // Wait for drag inertia to finish before sending a separate zoom gesture.
+    await expect.poll(() => page.evaluate(() => window.__engineeringMap.isMoving()), { timeout: 15000 }).toBe(false);
+    const canvas = page.locator('.maplibregl-canvas');
+    await canvas.hover({ position: { x: Math.round(box.width * 0.4), y: Math.round(box.height * 0.4) } });
     await page.mouse.wheel(0, -300);
-    await expect.poll(async () => (await readCamera(page))[2]).not.toBe(initialCamera[2]);
+    await expect.poll(async () => (await readCamera(page))[2], { timeout: 15000 }).toBeGreaterThan(initialCamera[2]);
     await expect.poll(() => page.evaluate(() => window.__engineeringMap.isMoving())).toBe(false);
     const before = await readCamera(page);
     await page.locator(screen === 'mpb' ? '.map-style-button-mpb' : '.map-style-button-mpr').click();
