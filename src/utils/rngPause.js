@@ -1,5 +1,5 @@
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
-import { validGps, PROGRESS_MAX_ACCURACY } from './locationQuality.js';
+import { validGps, GPS_OPTIONS } from './locationQuality.js';
 import { getNavigationProgress, projectPointOnRoute } from './rngNavigation.js';
 
 const KEY = 'rngPausedNavigation';
@@ -34,7 +34,7 @@ export function getResumePosition(signal, geolocation = navigator.geolocation) {
     if (signal.aborted) return abort();
     signal.addEventListener('abort', abort, { once: true });
     const startedAt = Date.now();
-    timer = setTimeout(() => finish(new Error('location')), 11000);
+    timer = setTimeout(() => finish(new Error('location')), GPS_OPTIONS.timeout + 1000);
     if (!geolocation) return finish(new Error('location'));
     geolocation.getCurrentPosition(position => {
       const geo = { lat: position.coords.latitude, lng: position.coords.longitude };
@@ -42,15 +42,18 @@ export function getResumePosition(signal, geolocation = navigator.geolocation) {
         return finish(new Error('location'));
       }
       finish(null, { ...geo, accuracy: position.coords.accuracy, timestamp: position.timestamp });
-    }, () => finish(new Error('location')), { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+    }, () => finish(new Error('location')), GPS_OPTIONS);
   });
 }
 
 export function resumeStepAt(geo, steps, currentStep, coordinates) {
   const projection = projectPointOnRoute([geo.lng, geo.lat], coordinates);
   if (!projection || projection.lateralDistanceM > 10) return null;
-  const accuracy = geo.fromQr ? 2 : geo.accuracy ?? 3;
-  if (accuracy > getNavigationPolicy().gps_progress_accuracy_m) throw new Error('location');
+  const policy = getNavigationPolicy();
+  const accuracy = geo.fromQr ? policy.qr_accuracy_m : geo.accuracy ?? policy.gps_progress_accuracy_m;
+  if (!Number.isFinite(accuracy) || accuracy < 0 || (!geo.fromQr && accuracy > policy.gps_progress_accuracy_m)) {
+    throw new Error('location');
+  }
   // Nearby parallel or crossing legs cannot be disambiguated by one GPS fix.
   const alternatives = [
     projectPointOnRoute([geo.lng, geo.lat], coordinates, { maxAlong: projection.alongDistanceM - 15 }),

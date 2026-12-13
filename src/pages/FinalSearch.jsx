@@ -10,7 +10,7 @@ import { getSessionFloor, setSessionFloor } from '../utils/sessionFloor';
 import { routeCoordinates as getRouteCoordinates, routeOnMapFloor, routeCoordinatesOnFloor } from '../utils/multifloorRoute';
 // src/pages/FinalSearch.jsx
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { validPoint } from '../utils/navigationDecisions';
+import { validPoint, validDestination } from '../utils/navigationDecisions';
 import { Navigate, useNavigate, useLocation } from 'react-router-dom';
 import { FormattedMessage, useIntl } from 'react-intl';
 import Map, { Marker, Source, Layer, Popup } from 'react-map-gl';
@@ -26,6 +26,7 @@ import { useRouteStore } from '../store/routeStore';
 import { useLangStore } from '../store/langStore';
 import useLocaleDigits from '../utils/useLocaleDigits';
 import { formatRouteDuration } from '../utils/routeDuration';
+import { routeTotals } from '../utils/routeSegments';
 import { toast } from 'react-toastify';
 import { initHaramVectorLayers } from '../utils/initVectorLayers';
 import { createHaramVectorTileConfig } from '../config/vectorTiles';
@@ -48,7 +49,11 @@ const HIDDEN_VECTOR_LAYER_IDS = new Set([
 const FinalSearch = () => {
   const origin = useRouteStore(s => s.origin);
   const destination = useRouteStore(s => s.destination);
-  if (!validPoint(origin) && !validPoint(readQrPoint())) {
+  const start = validPoint(origin) ? origin : readQrPoint();
+  if (!validDestination(destination)) {
+    return <Navigate to="/mpr" replace state={validPoint(start) ? { chooseDestinationFor: start } : null} />;
+  }
+  if (!validPoint(start)) {
     return <Navigate to="/mpr" replace state={{ chooseOriginFor: destination }} />;
   }
   return <FinalSearchContent />;
@@ -112,13 +117,7 @@ const FinalSearchContent = () => {
   const [origin, setOrigin] = useState(() => validPoint(storedOrigin) ? storedOrigin : {
     ...readQrPoint(), name: intl.formatMessage({ id: 'mapCurrentLocationName' })
   });
-  const [destination, setDestination] = useState(
-    storedDestination || {
-      name: intl.formatMessage({ id: 'destSahnEnqelabName' }),
-      floor: 0,
-      coordinates: [36.2975, 59.6072]
-    }
-  );
+  const [destination, setDestination] = useState(storedDestination);
   const routeGeo = storedRouteGeo;
   useEffect(() => {
     if (origin?.floor !== undefined && origin?.floor !== null) setSessionFloor(origin.floor);
@@ -133,18 +132,14 @@ const FinalSearchContent = () => {
   const [selectedGender, setSelectedGender] = useState(
     storedGender === 'family' ? 'both' : storedGender || 'both'
   );
-  const durationSeconds = routeGeo?.properties?.durationSeconds;
+  const { distanceMeters, durationSeconds } = React.useMemo(
+    () => routeTotals({ geo: routeGeo, steps: storedRouteSteps }, transportMode),
+    [routeGeo, storedRouteSteps, transportMode]
+  );
+  const routeDistance = Math.round(distanceMeters);
+  const alternativeTimes = React.useMemo(() => (storedAlternativeRoutes || [])
+    .map(alt => routeTotals(alt, transportMode).durationSeconds), [storedAlternativeRoutes, transportMode]);
   const routeTime = formatRouteDuration(durationSeconds, intl, formatDigits);
-  const routeDistance = React.useMemo(() => {
-    if (Number.isFinite(routeGeo?.properties?.distanceMeters)) {
-      return Math.round(routeGeo.properties.distanceMeters);
-    }
-    const coords = getRouteCoordinates(routeGeo) || [];
-    return Math.round(coords.slice(1).reduce((acc, c, i) => {
-      const prev = coords[i];
-      return acc + Math.hypot(c[0] - prev[0], c[1] - prev[1]) * 100000;
-    }, 0));
-  }, [routeGeo]);
   const [popupCoord, setPopupCoord] = useState(null);
   const [altPopupCoords, setAltPopupCoords] = useState([]);
   const vectorTileConfig = React.useMemo(() => {
@@ -238,17 +233,7 @@ const FinalSearchContent = () => {
 
 
 
-  useEffect(() => {
-    if (!destination.coordinates) {
-      // fallback to a default location if none provided
-      setDestination((d) => ({
-        ...d,
-        coordinates: [36.2975, 59.6072]
-      }));
-    }
-  }, [destination.coordinates]);
-
-  const persistRouteData = (geo, steps, alternatives = [], sahns = []) => {
+  const persistRouteData = useCallback((geo, steps, alternatives = [], sahns = []) => {
     storeSetRouteGeo(geo);
     storeSetRouteSteps(steps);
     storeSetAlternativeRoutes(alternatives);
@@ -260,7 +245,7 @@ const FinalSearchContent = () => {
     sessionStorage.setItem('destination', JSON.stringify(destination));
     sessionStorage.setItem('transportMode', transportMode);
     sessionStorage.setItem('gender', selectedGender);
-  };
+  }, [origin, destination, selectedGender, transportMode, storeSetRouteGeo, storeSetRouteSteps, storeSetAlternativeRoutes]);
 
   const clearPersistedRouteData = React.useCallback(() => {
     const current = useRouteStore.getState();
@@ -323,9 +308,12 @@ const FinalSearchContent = () => {
       }
     })();
 
-    const hasStoredRoute = storedRouteGeo && storedRouteSteps && storedRouteSteps.length > 0;
+    // Only read the current snapshot when the endpoints or travel options change.
+    // Clearing or saving the result of this request must not start another one.
+    const snapshot = useRouteStore.getState();
+    const hasStoredRoute = snapshot.routeGeo && snapshot.routeSteps?.length > 0;
     const hasStoredSelection =
-      hasStoredRoute && (origin.source !== 'gps' || !storedAlternativeRoutes?.length) &&
+      hasStoredRoute &&
       JSON.stringify(doorEndpoint(origin)) === JSON.stringify(doorEndpoint(storedOrigin)) &&
       JSON.stringify(doorEndpoint(destination)) === JSON.stringify(doorEndpoint(storedDestination)) &&
       (destination.privateArea ? destination.areaId : null) ===
@@ -346,12 +334,7 @@ const FinalSearchContent = () => {
     }
 
     const runRouting = async () => {
-      if (
-        hasUserSelectedRoute &&
-        storedRouteGeo &&
-        storedRouteSteps &&
-        storedRouteSteps.length > 0
-      ) {
+      if (hasUserSelectedRoute && hasStoredRoute) {
         // User explicitly picked a route; avoid overriding it with a new request.
         return;
       }
@@ -365,7 +348,6 @@ const FinalSearchContent = () => {
           mode: transportMode,
           gender: selectedGender,
           lang: language,
-          maxAlternatives: 2,
           allowNearbyDestination: true,
           signal: controller.signal
         });
@@ -421,9 +403,7 @@ const FinalSearchContent = () => {
     destination,
     transportMode,
     selectedGender,
-    storeSetRouteGeo,
-    storeSetRouteSteps,
-    storeSetAlternativeRoutes,
+    persistRouteData,
     clearPersistedRouteData,
     intl,
     language, askFloor, clearFloorRequest,
@@ -574,7 +554,7 @@ const FinalSearchContent = () => {
       steps: storedRouteSteps,
       from: storedOrigin?.name || origin.name,
       to: storedDestination?.name || destination.name,
-      via: route.via || [],
+      via: storedRouteSahns,
       sahns: storedRouteSahns
     };
     const newAlternatives = storedAlternativeRoutes.filter(alt => alt !== route);
@@ -878,7 +858,7 @@ const FinalSearchContent = () => {
                     anchor="bottom"
                   >
                     <div className="time-popup alt-popup">
-                      {formatRouteDuration(alt.durationSeconds ?? alt.geo?.properties?.durationSeconds, intl, formatDigits)}
+                      {formatRouteDuration(alternativeTimes[idx], intl, formatDigits)}
                     </div>
                   </Popup>
                 )}

@@ -2,6 +2,8 @@ import { VectorTile } from '@mapbox/vector-tile';
 import Protobuf from 'pbf';
 import { TILE_BASE_URL, DEFAULT_TILE_FLOOR } from '../config/vectorTiles.js';
 import { getSessionFloor } from './sessionFloor.js';
+import { getNavigationOptions } from '../services/navigationPolicy.js';
+import { haversineMeters } from './routeSegments.js';
 
 const DEFAULT_FLOOR = 0;
 const FALLBACK_FLOOR =
@@ -139,14 +141,16 @@ async function loadFloorTiles({ floor, zoom }) {
   }
 }
 
+// Naming a selected point must never move it or make a drawn door a route endpoint.
 export function closestSelectableMapPoint(features, { lat, lng }) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   let closest = null;
-  let distance = 0.0005;
+  let distance = getNavigationOptions().map_label_radius_m;
   for (const feature of features) {
     if (feature.geometry?.type !== 'Point' || ['door', 'connection'].includes(feature.properties?.nodeFunction)) continue;
     const [featureLng, featureLat] = feature.geometry.coordinates ?? [];
     if (!Number.isFinite(featureLng) || !Number.isFinite(featureLat)) continue;
-    const candidateDistance = Math.hypot(featureLng - lng, featureLat - lat);
+    const candidateDistance = haversineMeters([lng, lat], [featureLng, featureLat]);
     if (candidateDistance > distance || (closest && candidateDistance === distance)) continue;
     closest = feature;
     distance = candidateDistance;

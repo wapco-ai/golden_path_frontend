@@ -1,4 +1,6 @@
 import { userRequest } from '../api/userRequest.js';
+import { getNavigationOptions } from './navigationPolicy.js';
+import { validGeo } from '../utils/locationQuality.js';
 import { getPointFloor, normalizeFloor } from '../utils/floors.js';
 import { doorEndpoint, routeMode } from '../utils/doorRouteEndpoint.js';
 import appConfig from '../config/appConfig.js';
@@ -7,17 +9,18 @@ import {
   endRoutingRequest
 } from '../utils/routingRequestActivity.js';
 
+const asCoordinate = value => typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
 const buildCoordinatePayload = (point, fallbackFloor = null) => {
-  if (!point?.coordinates || point.coordinates.length < 2) return null;
-  const [lat, lon] = point.coordinates;
-  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lon))) return null;
+  if (!Array.isArray(point?.coordinates) || point.coordinates.length < 2) return null;
+  const [lat, lon] = point.coordinates.map(asCoordinate);
+  if (!validGeo({lat, lng: lon})) return null;
   const floor = getPointFloor(point, fallbackFloor);
 
   const door = doorEndpoint(point);
   return {
     ...(door ? { type: 'door', ...door } : { type: 'coordinate' }),
-    lat: Number(lat),
-    lon: Number(lon),
+    lat,
+    lon,
     ...(floor !== null ? { floor } : {}),
     ...(point?.name ? { name: String(point.name) } : {})
   };
@@ -43,7 +46,7 @@ const buildRequestBody = ({ origin, destination, mode, gender, lang, maxAlternat
     mode: normalizedMode,
     gender: gender || 'both',
     lang: lang || 'fa',
-    maxAlternatives: origin?.source === 'gps' ? 0 : typeof maxAlternatives === 'number' ? maxAlternatives : 2,
+    maxAlternatives: maxAlternatives ?? getNavigationOptions().max_alternatives,
     ...(allowNearbyDestination ? { allowNearbyDestination: true } : {}),
     ...(normalizedFloor !== null ? { floor: normalizedFloor } : {}),
     origin: originPayload,
@@ -228,16 +231,11 @@ const mapRoute = (route = {}, originName = '', destinationName = '') => {
   const sahns = route.sahns || route.viaPoints || [];
   const steps = mapSteps(route.steps || []);
   const feature = normalizeGeoFeature(route) || (route.multifloor ? null : toGeoLine(steps));
-  const distanceMeters =
-    typeof route.distanceMeters === 'number'
-      ? route.distanceMeters
-      : typeof route.distance_m === 'number'
-        ? route.distance_m
-        : feature?.properties?.distanceMeters ?? null;
-  const durationSeconds =
-    typeof route.duration_s === 'number'
-      ? route.duration_s
-      : feature?.properties?.durationSeconds ?? (typeof route.estimatedMinutes === 'number' ? route.estimatedMinutes * 60 : null);
+  const distanceMeters = [route.distanceMeters, route.distance_m, feature?.properties?.distanceMeters]
+    .find(distance => Number.isFinite(distance) && distance >= 0) ?? null;
+  const durationSeconds = [route.duration_s, route.durationSeconds, feature?.properties?.durationSeconds, feature?.properties?.duration_s,
+    Number.isFinite(route.estimatedMinutes) ? route.estimatedMinutes * 60 : null]
+    .find(seconds => Number.isFinite(seconds) && seconds >= 0) ?? null;
   const hasNewDuration = Number.isFinite(durationSeconds) && feature?.properties?.durationSeconds !== durationSeconds;
   const hasNewDistance = Number.isFinite(distanceMeters) && feature?.properties?.distanceMeters !== distanceMeters;
   const geo = feature && (hasNewDuration || hasNewDistance)
@@ -261,7 +259,7 @@ const mapRoute = (route = {}, originName = '', destinationName = '') => {
 
 export const normalizeRouteSnapshot = (data = {}, origin = null, destination = null, fallbackMode = 'walk', fallbackGender = 'both') => {
   const mainRoute = mapRoute(data, origin?.name || '', destination?.name || '');
-  const alternatives = origin?.source !== 'gps' && Array.isArray(data.alternatives)
+  const alternatives = Array.isArray(data.alternatives)
     ? data.alternatives.map(alt => mapRoute(alt, origin?.name || '', destination?.name || ''))
     : [];
 

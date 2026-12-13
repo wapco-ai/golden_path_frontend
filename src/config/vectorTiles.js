@@ -1,5 +1,5 @@
 import { adminAreaFillPaint, adminAreaOutlinePaint } from '../utils/adminAreaAppearance.js';
-import appConfig from './appConfig';
+import appConfig from './appConfig.js';
 
 export const TILE_BASE_URL = appConfig.tileBaseUrl;
 export const DEFAULT_TILE_LANG = import.meta?.env?.VITE_TILE_LANG?.trim() || 'fa';

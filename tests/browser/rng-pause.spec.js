@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 // These pre-existing cases cover the optional GPS policy. Haram defaults are tested separately.
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(policy => localStorage.setItem('navigation-policy-v1', JSON.stringify(policy)),
+  await page.addInitScript(policy => localStorage.setItem('navigation-policy-v2', JSON.stringify({
+    policy, version: 1, walk_speed_mps: 1.2, savedAt: Date.now()
+  })),
     { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true });
 });
 
@@ -155,7 +157,12 @@ test('RNG keeps the location pin for distant photos and gives confirmed services
 
   await popup.click();
   await expect(page).toHaveURL(/#\/location\?id=431/);
-  await page.getByRole('button', { name: 'بازگشت', exact: true }).click();
+  // Wait for the loaded place, whose header replaces the temporary loading header.
+  const location = page.locator('.location-page');
+  await expect(location.locator('h1')).toHaveText('باب‌الجواد');
+  await location.getByRole('button', { name: 'بازگشت', exact: true }).click();
+  await expect(page).toHaveURL(/#\/rng$/);
+  await expect(state(page)).toBeVisible();
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');
 });
 
@@ -362,11 +369,12 @@ test('resuming away from the route recalculates to the same door and retains tra
   } }));
   const request = page.waitForRequest('**/api/v1/routing/route');
   await resume(page).click();
-  expect((await request).postDataJSON()).toMatchObject({ mode: 'wheelchair', gender: 'female',
+  expect((await request).postDataJSON()).toMatchObject({ mode: 'wheelchair', gender: 'female', maxAlternatives: 2,
     origin: { lat: 36.2875, lon: 59.617, floor: 0 },
     destination: { type: 'door', accessId: 42, areaId: 24, floor: 0 } });
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('.instruction-text')).toContainText('ادامه از موقعیت تازه');
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('origin')))).toMatchObject({source: 'gps', floor: 0});
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('destination')))).toEqual(destination);
 });
 

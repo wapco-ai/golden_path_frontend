@@ -14,6 +14,22 @@ test('resume follows the measured position forward or backward, and rejects off-
   assert.equal(resumeStepAt({ lat: 36.2884, lng: 59.617 }, steps, 0, coordinates), null);
 });
 
+test('QR resume applies QR uncertainty independently of the GPS progression gate', () => {
+  try {
+    for (const qr_accuracy_m of [1, 5]) {
+      setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY, qr_accuracy_m, gps_enabled: true,
+        gps_progress_accuracy_m: 1, gps_arrival_accuracy_m: 1});
+      const fix = {lat: 36.2872, lng: 59.615};
+      assert.equal(resumeStepAt({...fix, fromQr: true}, steps, 0, coordinates), 0);
+      assert.throws(() => resumeStepAt({...fix, accuracy: 2}, steps, 0, coordinates), /location/);
+      const hairpin = [[59.615, 36.287], [59.615, 36.288], [59.61508, 36.288], [59.61508, 36.287]];
+      const resume = () => resumeStepAt({...fix, fromQr: true}, steps, 0, hairpin);
+      if (qr_accuracy_m === 1) assert.equal(resume(), 0);
+      else assert.throws(resume, /location/);
+    }
+  } finally { setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY, gps_enabled: true}); }
+});
+
 test('resume never skips a floor-change confirmation', () => {
   const floorSteps = [...steps, { type: 'stepChangeFloor', fromM: 1, segmentId: 1,
     coordinates: [coordinates.at(-1)], toFloor: 1 }];

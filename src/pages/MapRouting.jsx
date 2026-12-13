@@ -53,7 +53,8 @@ const MapRoutingPage = () => {
   const { accessToken, user } = useUserAuthStore();
   const language = useLangStore(state => state.language);
   const getCategoryLabel = (label) => intl.messages?.[label] ?? label;
-  const [showDestinationModal, setShowDestinationModal] = useState(false);
+  const requestedOrigin = location.state?.chooseDestinationFor;
+  const [showDestinationModal, setShowDestinationModal] = useState(Boolean(requestedOrigin));
   const requestedDestination = location.state?.chooseOriginFor;
   const [gpsDialog, setGpsDialog] = useState(null);
   const [showOriginModal, setShowOriginModal] = useState(Boolean(requestedDestination));
@@ -71,9 +72,9 @@ const MapRoutingPage = () => {
   const storedLng = sessionStorage.getItem('qrLng');
   const storedId = sessionStorage.getItem('qrId');
   const storedQrName = sessionStorage.getItem('qrName');
-  const [userLocation, setUserLocation] = useState(null);
+  const [userLocation, setUserLocation] = useState(requestedOrigin ?? null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeInput, setActiveInput] = useState(requestedDestination ? 'origin' : null);
+  const [activeInput, setActiveInput] = useState(requestedDestination ? 'origin' : requestedOrigin ? 'destination' : null);
   const [isGpsPending, setIsGpsPending] = useState(false);
   const [gpsSample, setGpsSample] = useState(null);
   const [isSelectingFromMap, setIsSelectingFromMap] = useState(false);
@@ -116,7 +117,7 @@ const MapRoutingPage = () => {
   const [searchResults, setSearchResults] = useState([]);
   const [landmarkSearchResults, setLandmarkSearchResults] = useState(null);
 
-  useQrOrigin(setUserLocation, language, intl.formatMessage({ id: 'mapCurrentLocationName' }), !requestedDestination && !location.state?.fromFinalSearch && !location.state?.showOriginModal && !location.state?.showDestinationModal && !sessionStorage.getItem('locationFromPage'));
+  useQrOrigin(setUserLocation, language, intl.formatMessage({ id: 'mapCurrentLocationName' }), !requestedOrigin && !requestedDestination && !location.state?.fromFinalSearch && !location.state?.showOriginModal && !location.state?.showDestinationModal && !sessionStorage.getItem('locationFromPage'));
 
 
   useEffect(() => {
@@ -432,15 +433,6 @@ const MapRoutingPage = () => {
     }
   };
 
-  const resolveLocationId = (location) => {
-    const rawId = location?.id || location?.value;
-    if (!rawId) return null;
-
-    const normalizedId = rawId.toLowerCase();
-
-    return idMappings[normalizedId] || rawId;
-  };
-
   const handleClearCategorySearch = () => {
     cancelEndpointSelection();
     setModalSelectedCategory(null);
@@ -450,7 +442,7 @@ const MapRoutingPage = () => {
   };
 
   useEffect(() => {
-    if (requestedDestination) return;
+    if (requestedOrigin || requestedDestination) return;
     const returnToFinalSearch = sessionStorage.getItem('returnToFinalSearch');
     const activeInput = sessionStorage.getItem('activeInput');
 
@@ -493,7 +485,7 @@ const MapRoutingPage = () => {
       sessionStorage.removeItem('returnToFinalSearch');
       sessionStorage.removeItem('activeInput');
     }
-  }, []);
+  }, [requestedOrigin, requestedDestination]);
 
   const handleClearCategorySelection = () => {
     setMapSelectedCategory(null);
@@ -636,7 +628,7 @@ const MapRoutingPage = () => {
       sessionStorage.setItem('currentOrigin', JSON.stringify(origin));
       sessionStorage.setItem('currentDestination', JSON.stringify(destination));
       if (origin.source !== 'qr') clearQrLocation();
-      navigate('/fs', { replace: Boolean(requestedDestination || location.state?.fromFinalSearch) });
+      navigate('/fs', { replace: Boolean(requestedOrigin || requestedDestination || location.state?.fromFinalSearch) });
     }
   }, [
     userLocation,
@@ -649,7 +641,7 @@ const MapRoutingPage = () => {
     showOriginModal,
     isSelectingFromMap,
     showEntryModal,
-    requestedDestination, location.state?.fromFinalSearch, askFloor, clearFloorRequest
+    requestedOrigin, requestedDestination, location.state?.fromFinalSearch, askFloor, clearFloorRequest
   ]);
 
   const handleSubgroupSelect = async (subgroup) => {

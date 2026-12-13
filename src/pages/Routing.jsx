@@ -1,7 +1,8 @@
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
-import { getNavigationPolicy } from '../services/navigationPolicy.js';
+import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
-import { gpsMeasurement, isFresh, validGeo, validGps } from '../utils/locationQuality.js';
+import { emergencyLocation } from '../utils/emergencyLocation.js';
+import { gpsMeasurement, isFresh, validGeo, GPS_OPTIONS } from '../utils/locationQuality.js';
 import FloorControl from '../components/map/FloorControl';
 import { routeCoordinates as getRouteCoordinates, isMultifloor, multifloorSteps, activeRouteCoordinates } from '../utils/multifloorRoute';
 import { withDoorStepInstructions } from '../utils/routeStepInstructions';
@@ -16,7 +17,7 @@ import RngGuidanceImage from '../components/map/RngGuidanceImage';
 import RngQrCorrection from '../components/map/RngQrCorrection';
 import RngPauseControl from '../components/map/RngPauseControl';
 import NavigationDecision from '../components/map/NavigationDecision';
-import { matchesDestinationQr, originAnchor } from '../utils/navigationDecisions';
+import { matchesDestinationQr, originAnchor, validDestination, validPoint } from '../utils/navigationDecisions';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
@@ -36,15 +37,15 @@ import { prepareQrReader } from '../services/qrReader';
 import { doorEndpoint, doorRouteErrorMessage } from '../utils/doorRouteEndpoint';
 import useGuidanceImage from '../hooks/useGuidanceImage.js';
 import { NAVIGATION_IMAGE_OPTIONS } from '../services/landmarkViewImageService.js';
-import { getLiveNavigationGeo, nextDemoStep, projectPointOnRoute, resolveNavigationFrame } from '../utils/rngNavigation.js';
+import { nextDemoStep, projectPointOnRoute, resolveNavigationFrame } from '../utils/rngNavigation.js';
 import { finalStepDistanceMeters, liveStepInstruction, rngMessages, rngQrMessages, rngPauseMessages, withPreviewArrivalInstruction } from '../utils/rngMessages.js';
 import { pauseRouteKey, readPausedNavigation, savePausedNavigation, getResumePosition, resumeStepAt } from '../utils/rngPause.js';
 import { getSessionFloor, setSessionFloor, subscribeToSessionFloor } from '../utils/sessionFloor';
 import { finishTripHistory } from '../utils/navigationHistory';
-import { serverStepDuration } from '../utils/routeDuration.js';
+import { estimateTravelSeconds, serverStepDuration } from '../utils/routeDuration.js';
 import {
   buildRouteMSegments,
-  getLineDistanceMeters,
+  getLineDistanceMeters, routeTotals,
   haversineMeters,
   normalizeRouteMSteps
 } from '../utils/routeSegments';
@@ -147,7 +148,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const mountedRef = useRef(true);
   const [gpsTimestamp, setGpsTimestamp] = useState(null);
   const [drTimestamp, setDrTimestamp] = useState(null);
-  const [drStepTimestamp, setDrStepTimestamp] = useState(null);
+  const [drStep, setDrStep] = useState({ timestamp: null, distance: 0 });
   const [positionClock, setPositionClock] = useState(Date.now());
   const gpsFixRef = useRef(null);
   const walkingGpsRef = useRef(null);
@@ -491,7 +492,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       }
       setIsDrActive(data.isActive);
       setDrTimestamp(data.positionTimestamp);
-      setDrStepTimestamp(data.stepTimestamp);
+      // A clock tick can render before React commits the following motion event.
+      // Keep the distance paired with its own timestamp instead of reading the live counter.
+      setDrStep(previous => previous.timestamp === data.stepTimestamp && previous.distance === data.walkedDistance
+        ? previous : { timestamp: data.stepTimestamp, distance: data.walkedDistance });
       setDrAccuracy(data.positionAccuracy);
       if (data.geoPosition) setDrPosition(data.geoPosition);
       if (data.geoPath) setDrGeoPath(data.geoPath);
@@ -713,7 +717,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
           mode: transportMode,
           gender,
           lang: language,
-          maxAlternatives: 2,
           signal: controller?.signal
         });
         if (result?.geo && result?.steps) {
@@ -793,15 +796,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       let isMounted = true;
 
       const rebuildRouteFromQr = async () => {
-        const newOrigin = {
-          name: intl.formatMessage({ id: 'mapCurrentLocationName' }),
-          coordinates: [lat, lng]
-        };
-        const newDestination =
-          destination || {
-            name: intl.formatMessage({ id: 'destSahnEnqelabName' }),
-            coordinates: [36.2975, 59.6072]
-          };
+        const qrPoint = readQrPoint();
+        if (!validDestination(destination) || !validPoint(qrPoint) || getPointFloor(qrPoint) === null) {
+          const state = !validDestination(destination) && validPoint(qrPoint)
+            ? { chooseDestinationFor: qrPoint }
+            : validDestination(destination) ? { chooseOriginFor: destination } : null;
+          navigate('/mpr', { replace: true, state });
+          return;
+        }
+        const newOrigin = { ...qrPoint, name: qrPoint.name || intl.formatMessage({ id: 'mapCurrentLocationName' }) };
+        const newDestination = destination;
 
         try {
           const built = await buildRouteWithFallback(newOrigin, newDestination, controller);
@@ -821,7 +825,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         controller.abort();
       };
     }
-  }, [storedLat, storedLng, origin, destination, routeSteps.length, language, intl, gender, setOrigin, setDestination, setRouteGeo, setRouteSteps, setAlternativeRoutes]);
+  }, [navigate, storedLat, storedLng, origin, destination, routeSteps.length, language, intl, gender, setOrigin, setDestination, setRouteGeo, setRouteSteps, setAlternativeRoutes]);
 
   useEffect(() => {
     const sessGeo = sessionStorage.getItem('routeGeo');
@@ -831,7 +835,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       return;
     }
 
-    if (!origin || !destination) return;
+    if (!validPoint(origin) || !validDestination(destination)) return;
     if (routeGeo && routeSteps.length) return;
 
     const controller = new AbortController();
@@ -915,49 +919,33 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     return totalSeconds / 60;
   }, [intl]);
 
-  // If no steps available but route geometry exists (e.g. when navigating
-  // directly from the search page), compute summary info from stored summary
-  // or from the geometry so the displayed values match the final search page.
+  const totals = useMemo(() => routeTotals({ geo: routeGeo, steps: routeSteps }, transportMode),
+    [routeGeo, routeSteps, transportMode]);
+  const alternativesData = useMemo(() => (alternativeRoutes || []).map((alt, index) => {
+    const { distanceMeters, durationSeconds } = routeTotals(alt, transportMode);
+    return {
+      ...alt, id: index + 1,
+      totalTime: formatDurationFromSeconds(durationSeconds),
+      totalDistance: `${Math.round(distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`,
+      via: alt.via?.length ? alt.via : alt.sahns || []
+    };
+  }), [alternativeRoutes, transportMode, formatDurationFromSeconds, intl]);
+
+  // Geometry-only responses use the current route, never an old trip's stored summary.
   useEffect(() => {
     if (!routeGeo || routeSteps.length) return;
-
-    let minutes;
-    let dist;
-    let storedMode;
-
-    try {
-      const stored = sessionStorage.getItem('routeSummaryData');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        minutes = parseFloat(parsed.time);
-        dist = parseInt(parsed.distance, 10);
-        storedMode = parsed.mode;
-
-      }
-    } catch (err) {
-      console.warn('failed to read stored route summary', err);
-    }
-
-    if (!Number.isFinite(minutes) || !Number.isFinite(dist)) {
-      const coords = getRouteCoordinates(routeGeo) || [];
-      if (coords.length === 0) return;
-      dist = coords.slice(1).reduce((acc, c, i) => {
-        const prev = coords[i];
-        return acc + Math.hypot(c[0] - prev[0], c[1] - prev[1]) * 100000;
-      }, 0);
-      minutes = Math.max(1, Math.round(dist / 60));
-    }
-
-    setRouteData(prev => ({
+    const dist = totals.distanceMeters;
+    const minutes = (totals.durationSeconds ?? 0) / 60;
+    setRouteData({
+      sourceGeo: routeGeo,
       steps: [],
       totalTime: formatTotalTime(minutes),
       arrivalTime: calculateArrivalTime(minutes),
       totalDistance: `${Math.round(dist)} ${intl.formatMessage({ id: 'meters' })}`,
-      alternativeRoutes: [],
-      mode: storedMode || transportMode,
-      ...prev,
-    }));
-  }, [routeGeo, routeSteps.length, transportMode, intl]);
+      alternativeRoutes: alternativesData,
+      mode: transportMode
+    });
+  }, [routeGeo, routeSteps.length, transportMode, intl, totals, alternativesData]);
 
   const handleEmergencySubmit = async () => {
     if (emergencyInFlight.current) return;
@@ -973,27 +961,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const draftKey = JSON.stringify([userSessionGeneration, selectedEmergency, emergencyDescription.trim()]);
     if (emergencyRequest.current?.draftKey !== draftKey) {
       const now = Date.now();
-      const walkingFix = walkingGpsRef.current;
-      const confirmedFix = gpsFixRef.current;
-      // Emergency reporting can use a valid fix before walking navigation confirms it.
-      const gps = walkingFix && validGps(walkingFix, walkingFix.accuracy, walkingFix.timestamp, now)
-        && (!confirmedFix || walkingFix.timestamp > confirmedFix.timestamp) ? walkingFix : confirmedFix;
-      const measuredGpsTimestamp = gps?.timestamp ?? gpsTimestamp;
-      const geo = getLiveNavigationGeo({
-        isDrActive, drPosition, userLocation: gps ? [gps.lat, gps.lng] : userLocation,
-        drTimestamp, gpsTimestamp: measuredGpsTimestamp, now
+      const location = emergencyLocation({
+        walking: walkingGpsRef.current, confirmed: gpsFixRef.current,
+        estimated: isDrActive && drPosition ? { ...drPosition, accuracy: drAccuracy, timestamp: drTimestamp } : null,
+        floor: getSessionFloor(), now
       });
-      const fromDr = isDrActive && validGeo(drPosition) && isFresh(drTimestamp, now)
-        && (!isFresh(measuredGpsTimestamp, now) || drTimestamp > measuredGpsTimestamp);
       emergencyRequest.current = {
         draftKey, payload: {
           requestId: crypto.randomUUID(), type: selectedEmergency,
           description: emergencyDescription.trim(),
-          location: geo ? {
-            ...geo, source: fromDr ? 'dead_reckoning' : 'gps',
-            accuracy: fromDr ? drAccuracy : gps?.accuracy,
-            timestamp: fromDr ? drTimestamp : measuredGpsTimestamp, floor: getSessionFloor()
-          } : null
+          location
         }
       };
     }
@@ -1202,7 +1179,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       direction = computeTurn(b1, b1);
     }
 
-    const durationSeconds = segment.durationSeconds ?? Math.max(1, Math.round(distance));
+    const durationSeconds = segment.durationSeconds ?? estimateTravelSeconds(distance, transportMode);
 
     return {
       id: idx + 1,
@@ -1224,7 +1201,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       services: step?.services || {},
       direction: step?.maneuver || direction
     };
-  }, [bearing, buildStepInstruction, computeTurn, formatDurationFromSeconds, intl, resolveLandmarkName, resolveRouteMStepInstructionBase]);
+  }, [bearing, buildStepInstruction, computeTurn, formatDurationFromSeconds, intl, resolveLandmarkName, resolveRouteMStepInstructionBase, transportMode]);
 
   // One navigation frame feeds the image and map in both open/closed panel states.
   // In blind navigation, the raw DR estimate feeds the discrepancy calculation.
@@ -1362,17 +1339,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const multi = multifloorSteps(routeGeo, instructedSteps, (step, idx) => intl.formatMessage({ id: step.type }, { name: step.name, title: step.title, num: idx + 1 }));
     if (multi) {
       const decorate = steps => steps.map(s => ({ ...s, distance: `${Math.round(s.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`, time: formatDurationFromSeconds(s.durationSeconds) }));
-      const minutes = routeGeo.properties.durationSeconds / 60;
+      const minutes = (totals.durationSeconds ?? 0) / 60;
       setRouteData({
         sourceGeo: routeGeo, steps: decorate(multi), instructionSteps: multi, mode: transportMode,
         totalTime: formatTotalTime(minutes), arrivalTime: calculateArrivalTime(minutes),
-        totalDistance: `${Math.round(routeGeo.properties.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`,
-        alternativeRoutes: alternativeRoutes.map((alt, i) => ({
-          ...alt,
-          id: i + 1,
-          totalTime: formatTotalTime((alt.durationSeconds ?? alt.geo?.properties?.durationSeconds) / 60),
-          totalDistance: `${Math.round(alt.distanceMeters ?? alt.geo?.properties?.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`
-        }))
+        totalDistance: `${Math.round(totals.distanceMeters)} ${intl.formatMessage({ id: 'meters' })}`,
+        alternativeRoutes: alternativesData
       });
       return;
     }
@@ -1408,17 +1380,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     };
 
     const steps = instructedSteps.map((s, idx) => {
-      let distance = 0;
       const stepCoords = getStepCoords(idx);
-      if (Array.isArray(stepCoords?.[0]) && stepCoords.length >= 2) {
-        const [lng1, lat1] = stepCoords[0];
-        const [lng2, lat2] = stepCoords[stepCoords.length - 1];
-        distance = Math.hypot(lng2 - lng1, lat2 - lat1) * 100000;
-      } else if (idx > 0 && coords[idx]) {
-        const [lng1, lat1] = coords[idx - 1];
-        const [lng2, lat2] = coords[idx];
-        distance = Math.hypot(lng2 - lng1, lat2 - lat1) * 100000;
-      }
+      const distance = getLineDistanceMeters(stepCoords);
       const stepName = s.name || s.title;
       const hasPrebuiltInstruction = typeof s.instruction === 'string' && s.instruction.trim();
       const base = hasPrebuiltInstruction
@@ -1438,7 +1401,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         const b2 = bearing(coords[idx + 1], coords[idx + 2]);
         direction = computeTurn(b1, b2);
       }
-      const durationSeconds = serverStepDuration(s) ?? Math.max(1, Math.round(distance));
+      const durationSeconds = serverStepDuration(s) ?? estimateTravelSeconds(distance, transportMode);
       return {
         id: idx + 1,
         type: s.type,
@@ -1458,106 +1421,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         direction
       };
     });
-    // Use summary from session storage if available to ensure consistency with
-    // the FinalSearch page calculations
-    let summaryMinutes;
-    let summaryDistance;
-    let summaryMode;
-
-    try {
-      const stored = sessionStorage.getItem('routeSummaryData');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        summaryMinutes = parseFloat(parsed.time);
-        summaryDistance = parseInt(parsed.distance, 10);
-        summaryMode = parsed.mode;
-
-      }
-    } catch (err) {
-      console.warn('failed to read stored route summary', err);
-    }
-
     const routeMSegments = buildRouteMSegments(instructedSteps, coords);
     const displaySteps = routeMSegments.length
       ? routeMSegments.map((segment, idx) => buildDisplayStepFromRouteMSegment(segment, idx, routeMSegments, coords))
       : normalizeInstructionSteps(steps);
     const routeInstructionSteps = routeMSegments.length ? normalizeRouteMSteps(instructedSteps) : displaySteps;
-    const totalMinutes = Number.isFinite(routeGeo?.properties?.durationSeconds)
-      ? routeGeo.properties.durationSeconds / 60
-      : Number.isFinite(summaryMinutes) ? summaryMinutes : calculateTotalTime(displaySteps);
-    const totalDistance = Math.round(routeGeo.properties?.distanceMeters ?? (summaryDistance ||
-      displaySteps.reduce((acc, st) => acc + parseInt(st.distance), 0)));
+    const totalMinutes = totals.durationSeconds != null ? totals.durationSeconds / 60 : calculateTotalTime(displaySteps);
+    const totalDistance = Math.round(totals.distanceMeters);
     const formattedTotalTime = formatTotalTime(totalMinutes);
     const arrivalTime = calculateArrivalTime(totalMinutes);
 
-    const alternativesData = (alternativeRoutes || []).map((alt, ridx) => {
-      const altCoords = getRouteCoordinates(alt.geo);
-      const instructedAltSteps = withPreviewArrivalInstruction(withDoorStepInstructions(alt.steps, intl, alt.geo), intl, destinationName);
-      const altSteps = instructedAltSteps.map((st, i) => {
-        let dist = 0;
-        const stepCoords = Array.isArray(st.coordinates?.[0]) ? st.coordinates : altCoords.slice(i, i + 2);
-        if (Array.isArray(stepCoords?.[0]) && stepCoords.length >= 2) {
-          const [lng1, lat1] = stepCoords[0];
-          const [lng2, lat2] = stepCoords[stepCoords.length - 1];
-          dist = Math.hypot(lng2 - lng1, lat2 - lat1) * 100000;
-        } else if (i > 0 && altCoords[i]) {
-          const [lng1, lat1] = altCoords[i - 1];
-          const [lng2, lat2] = altCoords[i];
-          dist = Math.hypot(lng2 - lng1, lat2 - lat1) * 100000;
-        }
-        const stepName = st.name || st.title;
-        const hasPrebuiltInstruction = typeof st.instruction === 'string' && st.instruction.trim();
-        const base = hasPrebuiltInstruction
-          ? st.instruction
-          : st.type
-            ? intl.formatMessage(
-              { id: st.type },
-              { name: stepName, title: st.title, num: i + 1 }
-            )
-            : '';
-        const landmarkName = resolveLandmarkName(st);
-        const roundedDist = Math.round(dist);
-        const instruction = buildStepInstruction(base, landmarkName, roundedDist, Boolean(hasPrebuiltInstruction));
-        let direction = 'arrived';
-        if (i < altCoords.length - 2) {
-          const b1 = bearing(altCoords[i], altCoords[i + 1]);
-          const b2 = bearing(altCoords[i + 1], altCoords[i + 2]);
-          direction = computeTurn(b1, b2);
-        }
-        const durationSeconds = serverStepDuration(st) ?? Math.max(1, Math.round(dist));
-        return {
-          id: i + 1,
-          type: st.type,
-          title: st.title,
-          name: stepName,
-          instruction,
-          distance: `${Math.round(dist)} ${intl.formatMessage({ id: 'meters' })}`,
-          time: formatDurationFromSeconds(durationSeconds),
-          durationSeconds,
-          coordinates: stepCoords,
-          landmark: landmarkName,
-          direction
-        };
-      });
-      const altRouteMSegments = buildRouteMSegments(instructedAltSteps, altCoords);
-      const displayAltSteps = altRouteMSegments.length
-        ? altRouteMSegments.map((segment, idx) => buildDisplayStepFromRouteMSegment(segment, idx, altRouteMSegments, altCoords))
-        : normalizeInstructionSteps(altSteps);
-      const durationSeconds = alt.durationSeconds ?? alt.geo?.properties?.durationSeconds;
-      const minutes = Number.isFinite(durationSeconds) ? durationSeconds / 60 : calculateTotalTime(displayAltSteps);
-      const distTot = Math.round(alt.distanceMeters ?? alt.geo?.properties?.distanceMeters
-        ?? displayAltSteps.reduce((acc, st) => acc + parseInt(st.distance), 0));
-      return {
-        id: ridx + 1,
-        geo: alt.geo,
-        totalTime: formatTotalTime(minutes),
-        totalDistance: `${distTot} ${intl.formatMessage({ id: 'meters' })}`,
-        from: alt.from,
-        to: alt.to,
-        via: (Array.isArray(alt.via) && alt.via.length > 0 ? alt.via : alt.sahns) || []
-
-      };
-    });
 
     setRouteData({
       sourceGeo: routeGeo,
@@ -1567,7 +1440,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       arrivalTime,
       totalDistance: `${totalDistance} ${intl.formatMessage({ id: 'meters' })}`,
       alternativeRoutes: alternativesData,
-      mode: summaryMode || transportMode
+      mode: transportMode
     });
 
     try {
@@ -1582,7 +1455,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     } catch (err) {
       console.warn('failed to persist route summary', err);
     }
-  }, [routeSteps, routeGeo, alternativeRoutes, transportMode, destinationName, resolveLandmarkName, formatDurationFromSeconds, calculateTotalTime, buildStepInstruction, normalizeInstructionSteps, buildDisplayStepFromRouteMSegment, intl, bearing, computeTurn]);
+  }, [routeSteps, routeGeo, totals, alternativesData, transportMode, destinationName, resolveLandmarkName, formatDurationFromSeconds, calculateTotalTime, buildStepInstruction, normalizeInstructionSteps, buildDisplayStepFromRouteMSegment, intl, bearing, computeTurn]);
 
 
   // Update arrival time every minute
@@ -1590,7 +1463,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (!routeData || isPaused || hasArrived) return;
 
     const timer = setInterval(() => {
-      const totalMinutes = calculateTotalTime(routeData.steps.slice(isRoutingActive ? currentStep : 0));
+      const index = isRoutingActive ? currentStep : 0;
+      const totalMinutes = index === 0 && totals.durationSeconds != null
+        ? totals.durationSeconds / 60 : calculateTotalTime(routeData.steps.slice(index));
       const arrivalTime = calculateArrivalTime(totalMinutes);
 
       setRouteData(prev => ({
@@ -1600,9 +1475,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }, 60000);
 
     return () => clearInterval(timer);
-  }, [routeData, isPaused, hasArrived, isRoutingActive, currentStep]);
+  }, [routeData, isPaused, hasArrived, isRoutingActive, currentStep, totals, calculateTotalTime]);
 
-  // Haram policy never acquires or consumes GPS, including before sensor startup.
+  // Continuous GPS tracking is independent of manual map selection.
   useEffect(() => {
     if (!policy.gps_enabled || !navigator.geolocation) return;
     let active = true;
@@ -1645,7 +1520,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       if (error?.code === 1) setGpsPermission('denied');
       // Keep the last valid marker; its timestamp controls whether it can advance a route.
       setHasPreciseGps(false);
-    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 });
+    }, GPS_OPTIONS);
     return () => { active = false; navigator.geolocation.clearWatch(watchId); };
   }, []);
 
@@ -1658,7 +1533,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       && drAccuracy <= DR_MAX_UNCERTAINTY && (!isFresh(gpsTimestamp, positionClock) || drTimestamp > gpsTimestamp));
     const measurement = useDr ? {
       ...drPosition, accuracy: drAccuracy,
-      timestamp: isDrActive ? (policy.gps_enabled ? drTimestamp : drStepTimestamp) : null,
+      timestamp: isDrActive ? (policy.gps_enabled ? drTimestamp : drStep.timestamp) : null,
       positionTimestamp: drTimestamp, source: 'dead_reckoning',
       heading: dr.getHeading(),
       trusted: isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE),
@@ -1682,8 +1557,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         anchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE)
           ? { ...anchor.geo, timestamp: anchor.timestamp, accuracy: anchor.accuracy } : null,
         dr: walkingDr,
-        distance: dr.walkedDistance,
-        stepTimestamp: isDrActive ? drStepTimestamp : null
+        distance: drStep.distance,
+        stepTimestamp: isDrActive ? drStep.timestamp : null
       } : null,
       coordinates: activeRouteCoordinates(routeGeo, step),
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
@@ -1718,7 +1593,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
     const departure = progress.rerouteFix;
     if (!departure || walkingRerouteRequest.current || document.hidden
-      || (walkingRerouteAt.current !== null && departure.timestamp - walkingRerouteAt.current < 8000)) return;
+      || (walkingRerouteAt.current !== null && departure.timestamp - walkingRerouteAt.current < getNavigationOptions().reroute_cooldown_ms)) return;
     const controller = new AbortController();
     const departureSince = tracker.walkDeparture.since;
     walkingRerouteRequest.current = controller;
@@ -1728,7 +1603,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
     requestRouting({
       origin: newOrigin, destination: { ...destination, floor: destinationFloor },
-      mode: transportMode, gender, lang: language, maxAlternatives: 0, signal: controller.signal
+      mode: transportMode, gender, lang: language, signal: controller.signal
     }).then(result => {
       const active = useRouteStore.getState();
       if (controller.signal.aborted || document.hidden || pauseRef.current || tracker.walkDeparture?.since !== departureSince
@@ -1749,7 +1624,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       if (walkingRerouteRequest.current === controller) walkingRerouteRequest.current = null;
     });
   }, [routeData?.steps, routeData?.sourceGeo, routeGeo, isRoutingActive, isDemoMode, isPaused, currentStep,
-    isDrActive, drPosition, drAccuracy, userLocation, drTimestamp, drStepTimestamp, gpsTimestamp, walkingGpsTimestamp,
+    isDrActive, drPosition, drAccuracy, userLocation, drTimestamp, drStep, gpsTimestamp, walkingGpsTimestamp,
     positionClock, pauseKey, sessionFloor, transportMode, gpsWalking, blindWalking, finishNavigation,
     destination, routeSteps, gender, language, resetProgress, persistRouteData]);
 
@@ -1896,7 +1771,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setPositionClock(Date.now());
     setRouteData(previous => ({
       ...previous,
-      arrivalTime: calculateArrivalTime(calculateTotalTime(previous.steps.slice(index)))
+      arrivalTime: calculateArrivalTime(index === 0 && totals.durationSeconds != null
+        ? totals.durationSeconds / 60 : calculateTotalTime(previous.steps.slice(index)))
     }));
     updatePause(null);
     setIsResuming(false);
@@ -1960,7 +1836,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         setUserLocation([geo.lat, geo.lng]);
         setDrPosition(geo);
         setDrTimestamp(null);
-        setDrStepTimestamp(null);
+        setDrStep({ timestamp: null, distance: 0 });
         setPositionClock(Date.now());
         updatePause(null);
       } catch {
@@ -2011,7 +1887,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         completeResume(fix, index);
         return;
       }
-      const newOrigin = { coordinates: [fix.lat, fix.lng], floor: paused.frame.floor };
+      const newOrigin = {
+        coordinates: [fix.lat, fix.lng], floor: paused.frame.floor,
+        source: fix.fromQr ? 'qr' : 'gps', timestamp: fix.timestamp,
+        accuracy: fix.fromQr ? policy.qr_accuracy_m : fix.accuracy
+      };
       const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
       const result = await requestRouting({
         origin: newOrigin, destination: { ...destination, floor: destinationFloor },

@@ -79,10 +79,11 @@ function Userlogs() {
         total: data?.pagination?.total || 0,
         pages: Math.max(1, data?.pagination?.pages || 1)
       });
-
+      return true;
     } catch (error) {
       console.error('خطا در دریافت لاگ‌های کاربران', error);
       toast.error(error?.response?.data?.message || 'خطا در دریافت لاگ‌های کاربران');
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -97,8 +98,8 @@ function Userlogs() {
 
     setIsRefreshing(true);
     try {
-      await loadUserLogs({ page: currentPage, pageSize: itemsPerPage, search: searchTerm });
-      toast.success('جدول به روز رسانی شد');
+      const loaded = await loadUserLogs({ page: currentPage, pageSize: itemsPerPage, search: searchTerm });
+      if (loaded) toast.success('جدول به روز رسانی شد');
     } catch (error) {
       console.error('به‌روزرسانی جدول ناموفق بود', error);
       toast.error('به‌روزرسانی جدول ناموفق بود');

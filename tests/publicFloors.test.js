@@ -6,7 +6,25 @@ import { normalizeSubGroupMetadata } from '../src/utils/groupMetadata.js';
 import { useRouteStore } from '../src/store/routeStore.js';
 import { setSessionFloor, getSessionFloor } from '../src/utils/sessionFloor.js';
 import { requestRouting } from '../src/services/routingService.js';
+import { closestSelectableMapPoint } from '../src/utils/loadGeoJsonData.js';
 import { routeOnMapFloor, routeCoordinatesOnFloor } from '../src/utils/multifloorRoute.js';
+
+test('nearest label uses the same 50 metre radius in all directions without moving the selected point', () => {
+  const fix = Object.freeze({lat:36.29, lng:59.615});
+  const feature = (north, east, nodeFunction) => ({
+    geometry: {type:'Point', coordinates:[fix.lng + east / 89626.6, fix.lat + north / 111195]},
+    properties: {nodeFunction}
+  });
+  const east = feature(0,49.9);
+  const north = feature(49.9,0);
+  assert.equal(closestSelectableMapPoint([east],fix), east);
+  assert.equal(closestSelectableMapPoint([north],fix), north);
+  assert.equal(closestSelectableMapPoint([feature(50.1,0),feature(0,50.1)],fix), null);
+  assert.equal(closestSelectableMapPoint([feature(0,0,'door'),feature(0,1,'connection'),east],fix), east);
+  const nearer = feature(0,46);
+  assert.equal(closestSelectableMapPoint([feature(48,0),nearer],fix), nearer);
+  assert.equal(closestSelectableMapPoint([north],{lat:NaN,lng:59.615}),null);
+});
 
 test('manual map floor selection exists only on fs, mpr and mpb', () => {
   assert.deepEqual(manualFloorPaths, ['/fs', '/mpr', '/mpb']);

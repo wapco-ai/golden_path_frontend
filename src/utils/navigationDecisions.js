@@ -1,22 +1,26 @@
 import { getPointFloor } from './floors.js';
-import { isFresh, validGeo } from './locationQuality.js';
+import { isFresh, validGeo, ANCHOR_MAX_AGE_MS } from './locationQuality.js';
 import { haversineMeters } from './routeSegments.js';
 
 export const WALK_FIX_MS = 6000;
 export const validPoint = p => Array.isArray(p?.coordinates) && p.coordinates.length === 2
   && validGeo({ lat: p.coordinates[0], lng: p.coordinates[1] });
 
+// A private-area request can be resolved by its ID alone, without a public pin.
+export const validDestination = p => validPoint(p)
+  || Boolean(p?.privateArea && Number.isSafeInteger(Number(p.areaId)) && Number(p.areaId) > 0);
+
 export function originAnchor(origin, qr, fix, policy, now = Date.now(), confirmed = false) {
   const floor = getPointFloor(origin);
   if (!validPoint(origin) || floor === null) return null;
   const [lat, lng] = origin.coordinates;
   if (origin.source === 'qr' && qr?.floor === floor && qr.geo?.lat === lat && qr.geo?.lng === lng
-    && isFresh(qr.timestamp, now, 1000000)) return { ...qr, accuracy: policy.qr_accuracy_m, source: 'qr' };
+    && isFresh(qr.timestamp, now, ANCHOR_MAX_AGE_MS)) return { ...qr, accuracy: policy.qr_accuracy_m, source: 'qr' };
   const selected = origin.source === 'gps' ? { ...origin, lat, lng } : null;
   for (const sample of [fix, selected]) {
     if (!policy.gps_enabled || !sample || sample.floor !== floor || !validGeo(sample)
       || !Number.isFinite(sample.accuracy) || sample.accuracy < 0 || sample.accuracy > policy.gps_progress_accuracy_m
-      || !isFresh(sample.timestamp, now, WALK_FIX_MS)
+      || !isFresh(sample.timestamp, now, Math.min(WALK_FIX_MS, policy.measurement_max_age_ms))
       || haversineMeters([lng, lat], [sample.lng, sample.lat]) > policy.gps_progress_accuracy_m) continue;
     return { floor, geo: { lat: sample.lat, lng: sample.lng }, source: 'gps',
       timestamp: sample.timestamp, accuracy: sample.accuracy };

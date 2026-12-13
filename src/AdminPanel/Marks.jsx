@@ -10,7 +10,8 @@ import apiAdmin from '../api/apiAdmin';
 import { deleteFile } from '../services/fileService';
 import { ADMIN_MAP_MAX_ZOOM } from '../services/legacyMapStyles';
 import { createEngineeringMapStyle } from '../hooks/usePublicFloorMap';
-import { DEFAULT_GUIDANCE_COVERAGE_RADIUS_M, coverageRadiusForForm, parseCoverageRadius } from '../utils/guidanceCoverage.js';
+import { coverageRadiusForForm, parseCoverageRadius } from '../utils/guidanceCoverage.js';
+import { guidanceLimits, guidanceUploadIssue, operationFloor, operationFloors, readGuidanceImages } from '../utils/operationLimits.js';
 import { floorLabel } from '../utils/connectorForm.js';
 import { haversineMeters } from '../utils/routeSegments.js';
 import SortableTableHeader from './SortableTableHeader';
@@ -160,7 +161,10 @@ const Marks = () => {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const listRequest = useRef(0);
   const [view, setView] = useState('list');
-  const [mapFloor, setMapFloor] = useState(0);
+  const imageLimits = guidanceLimits();
+  const floors = operationFloors('guidance');
+  const initialFloor = floors[0] ?? null;
+  const [mapFloor, setMapFloor] = useState(initialFloor);
   const [jumpTo, setJumpTo] = useState(null);
   const [showCoverage, setShowCoverage] = useState(false);
   const [allMarks, setAllMarks] = useState([]);
@@ -180,18 +184,19 @@ const Marks = () => {
   const [deletedImages, setDeletedImages] = useState([]);
 
   // Orientation modal states
-  const [showOrientationModal, setShowOrientationModal] = useState(false);
-  const [pendingImageFile, setPendingImageFile] = useState(null);
+  const [pendingImages, setPendingImages] = useState([]);
+  const [readingImages, setReadingImages] = useState(false);
+  const imageRead = useRef(0);
+  const pendingImageFile = pendingImages[0];
   const [selectedOrientation, setSelectedOrientation] = useState('unknown');
-  const [pendingImageCallback, setPendingImageCallback] = useState(null);
 
   // Form states
   const [formData, setFormData] = useState({
     title: '',
     images: [],
     location: null,
-    floor: 0,
-    coverage_radius_m: DEFAULT_GUIDANCE_COVERAGE_RADIUS_M
+    floor: initialFloor,
+    coverage_radius_m: imageLimits.radius
   });
 
   // Map refs
@@ -234,11 +239,11 @@ const Marks = () => {
 
   const overviewMarks = useMemo(() => {
     const search = searchTerm.trim().toLowerCase();
-    return allMarks.filter(mark => Number(mark.floor ?? 0) === mapFloor
+    return allMarks.filter(mark => operationFloor(mark.floor, 'guidance') === mapFloor && mapFloor !== null
       && (!search || mark.title.toLowerCase().includes(search) || mark.id === jumpTo?.id));
   }, [allMarks, jumpTo, mapFloor, searchTerm]);
 
-  const formMarks = useMemo(() => allMarks.filter(mark => Number(mark.floor ?? 0) === Number(formData.floor)
+  const formMarks = useMemo(() => allMarks.filter(mark => operationFloor(mark.floor, 'guidance') === formData.floor && formData.floor !== null
     && (!isEditModalOpen || mark.id !== selectedMark?.id)), [allMarks, formData.floor, isEditModalOpen, selectedMark]);
   const nearbyMarks = useMemo(() => {
     if (!isAddModalOpen || !hasMarkLocation(formData)) return [];
@@ -395,12 +400,11 @@ const Marks = () => {
     }
   }, [isAddModalOpen, isEditModalOpen, showNearbyReview]);
 
-  // Close orientation modal
   const closeOrientationModal = () => {
-    setShowOrientationModal(false);
-    setPendingImageFile(null);
+    imageRead.current++;
+    setReadingImages(false);
+    setPendingImages([]);
     setSelectedOrientation('unknown');
-    setPendingImageCallback(null);
   };
 
   // Handle orientation select
@@ -424,62 +428,39 @@ const Marks = () => {
       mime: pendingImageFile.type || pendingImageFile.file?.type || ''
     }, formData.images.length);
 
-    // Add to form data using the callback
-    if (pendingImageCallback) {
-      pendingImageCallback(newImage);
-    }
-
-    // Reset orientation modal state
-    closeOrientationModal();
+    setFormData(prev => ({ ...prev, images: [...prev.images, newImage] }));
+    setSelectedOrientation('unknown');
+    setPendingImages(queue => queue.slice(1));
   };
 
-  // Handle image upload with orientation modal
-  const handleImageUploadWithOrientation = (e, callback) => {
-    const files = Array.from(e.target.files);
-    const remainingSlots = 4 - formData.images.length;
-
-    if (files.length > remainingSlots) {
-      toast.error(`حداکثر می‌توانید ${remainingSlots} تصویر دیگر آپلود کنید`);
-      e.target.value = '';
-      return;
+  const handleImageUpload = async event => {
+    const files = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (!files.length || readingImages || pendingImageFile) return;
+    const issue = guidanceUploadIssue(files, formData.images.length, imageLimits);
+    if (issue) { toast.error(issue); return; }
+    const request = ++imageRead.current;
+    setReadingImages(true);
+    try {
+      const queued = await readGuidanceImages(files);
+      if (request === imageRead.current) setPendingImages(queued);
+    } catch {
+      if (request === imageRead.current) toast.error('خواندن تصویر ممکن نشد.');
+    } finally {
+      if (request === imageRead.current) setReadingImages(false);
     }
-
-    // Process each file
-    files.forEach(file => {
-      if (file.size > 2 * 1024 * 1024) {
-        toast.error('حجم تصویر باید کمتر از 2 مگابایت باشد');
-        return;
-      }
-
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        // Store pending image and callback
-        setPendingImageFile({
-          file,
-          url: reader.result,
-          name: file.name,
-          size: file.size,
-          type: file.type
-        });
-        setPendingImageCallback(() => callback);
-        setShowOrientationModal(true);
-      };
-      reader.readAsDataURL(file);
-    });
-
-    // Reset file input
-    e.target.value = '';
   };
 
   // Open add modal
-  const openAddModal = (location = null, floor = 0, draft = null) => {
+  const openAddModal = (location = null, floor = initialFloor, draft = null) => {
+    if (!floors.includes(floor)) { toast.error('طبقهٔ معتبر انتخاب کنید.'); return; }
     setShowNearbyReview(false);
     setFormData(draft ?? {
       title: '',
       images: [],
       location,
       floor,
-      coverage_radius_m: DEFAULT_GUIDANCE_COVERAGE_RADIUS_M
+      coverage_radius_m: imageLimits.radius
     });
     setSelectedLocation(location);
     setDeletedImages([]);
@@ -495,12 +476,14 @@ const Marks = () => {
 
   // Open edit modal
   const openEditModal = (mark) => {
+    const floor = operationFloor(mark.floor, 'guidance');
+    if (floor === null) { toast.error('طبقهٔ نقطه در نقشهٔ راهنما موجود نیست.'); return; }
     setSelectedMark(mark);
     setFormData({
       title: mark.title,
       images: (mark.images || []).map((image, index) => normalizeGuidanceImage(image, index)),
       location: mark.location,
-      floor: mark.floor ?? 0,
+      floor,
       coverage_radius_m: coverageRadiusForForm(mark.coverage_radius_m)
     });
     setSelectedLocation(mark.location);
@@ -535,27 +518,6 @@ const Marks = () => {
     setIsDeleteModalOpen(true);
   };
 
-  // Handle image upload for add modal
-  const handleAddImageUpload = (e) => {
-    const addImageToForm = (newImage) => {
-      setFormData(prev => ({
-        ...prev,
-        images: [...prev.images, newImage]
-      }));
-    };
-    handleImageUploadWithOrientation(e, addImageToForm);
-  };
-
-  // Handle image upload for edit modal
-  const handleEditImageUpload = (e) => {
-    const addImageToForm = (newImage) => {
-      setFormData(prev => ({
-        ...prev,
-        images: [...prev.images, newImage]
-      }));
-    };
-    handleImageUploadWithOrientation(e, addImageToForm);
-  };
 
   // Remove image
   const removeImage = (indexToRemove) => {
@@ -627,6 +589,8 @@ const Marks = () => {
       return;
     }
 
+    if (readingImages || pendingImageFile) return;
+    if (!floors.includes(formData.floor)) { toast.error('طبقهٔ معتبر انتخاب کنید.'); return; }
     const coverageRadius = parseCoverageRadius(formData.coverage_radius_m);
     if (coverageRadius === null) {
       toast.error('شعاع پوشش باید بین ۰٫۰۱ و ۱۰۰ متر و حداکثر دارای دو رقم اعشار باشد.');
@@ -642,7 +606,7 @@ const Marks = () => {
 
     const request = new FormData();
     request.append('coverage_radius_m', String(coverageRadius));
-    request.append('floor', String(formData.floor ?? 0));
+    request.append('floor', String(formData.floor));
     request.append('title', formData.title?.trim() || '');
     request.append('x', String(formData.location.lng));
     request.append('y', String(formData.location.lat));
@@ -663,8 +627,8 @@ const Marks = () => {
         title: '',
         images: [],
         location: null,
-        floor: 0,
-        coverage_radius_m: DEFAULT_GUIDANCE_COVERAGE_RADIUS_M
+        floor: initialFloor,
+        coverage_radius_m: imageLimits.radius
       });
     }).catch((err) => {
       setIsSaving(false);
@@ -680,6 +644,8 @@ const Marks = () => {
       return;
     }
 
+    if (readingImages || pendingImageFile) return;
+    if (!floors.includes(formData.floor)) { toast.error('طبقهٔ معتبر انتخاب کنید.'); return; }
     const coverageRadius = parseCoverageRadius(formData.coverage_radius_m);
     if (coverageRadius === null) {
       toast.error('شعاع پوشش باید بین ۰٫۰۱ و ۱۰۰ متر و حداکثر دارای دو رقم اعشار باشد.');
@@ -690,7 +656,7 @@ const Marks = () => {
 
     const request = new FormData();
     request.append('coverage_radius_m', String(coverageRadius));
-    request.append('floor', String(formData.floor ?? selectedMark?.floor ?? 0));
+    request.append('floor', String(formData.floor));
     request.append('title', formData.title?.trim() || '');
     const currentLng = Number(formData.location?.lng);
     const currentLat = Number(formData.location?.lat);
@@ -854,6 +820,7 @@ const Marks = () => {
   const editingMark = isEditModalOpen && selectedMark;
   const modalTitle = editingMark ? 'ویرایش نقطه راهنما' : 'افزودن نقطه راهنما';
   const closeMarkModal = () => {
+    closeOrientationModal();
     if (editingMark) {
       finishEdit();
       return;
@@ -923,9 +890,9 @@ const Marks = () => {
             </div>
             <div className="guidance-view-toggle" role="group" aria-label="نمایش نقاط راهنما">
               <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>فهرست</button>
-              <button type="button" aria-pressed={view === 'map'} onClick={() => { setJumpTo(null); setView('map'); }}>نقشه</button>
+              <button type="button" disabled={!floors.length} aria-pressed={view === 'map'} onClick={() => { setJumpTo(null); setView('map'); }}>نقشه</button>
             </div>
-            <button className="add-admin-btn" onClick={() => openAddModal(null, view === 'map' ? mapFloor : 0)}>
+            <button className="add-admin-btn" disabled={!floors.length} onClick={() => openAddModal(null, view === 'map' ? mapFloor : initialFloor)}>
               اضافه کردن نقطه راهنمای جدید
               <svg width="20" height="20" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path fillRule="evenodd" clipRule="evenodd" d="M10.0003 18.3334C14.6027 18.3334 18.3337 14.6024 18.3337 10C18.3337 5.39765 14.6027 1.66669 10.0003 1.66669C5.39795 1.66669 1.66699 5.39765 1.66699 10C1.66699 14.6024 5.39795 18.3334 10.0003 18.3334ZM10.6253 7.50002C10.6253 7.15484 10.3455 6.87502 10.0003 6.87502C9.65515 6.87502 9.37533 7.15484 9.37533 7.50002L9.37532 9.37504H7.50033C7.15515 9.37504 6.87533 9.65486 6.87533 10C6.87533 10.3452 7.15515 10.625 7.50033 10.625H9.37532V12.5C9.37532 12.8452 9.65515 13.125 10.0003 13.125C10.3455 13.125 10.6253 12.8451 10.6253 12.5L10.6253 10.625H12.5003C12.8455 10.625 13.1253 10.3452 13.1253 10C13.1253 9.65486 12.8455 9.37504 12.5003 9.37504H10.6253V7.50002Z" fill="white" />
@@ -943,7 +910,7 @@ const Marks = () => {
               setJumpTo(null);
               setMapFloor(Number(event.target.value));
             }}>
-              {[0, -1].map(floor => <option value={floor} key={floor}>{floorLabel(floor)}</option>)}
+              {floors.map(floor => <option value={floor} key={floor}>{floorLabel(floor)}</option>)}
             </select>
             <label className="guidance-overview__coverage">
               <input type="checkbox" checked={showCoverage} onChange={event => setShowCoverage(event.target.checked)} />
@@ -955,7 +922,7 @@ const Marks = () => {
                   ? `${overviewMarks.length.toLocaleString('fa-IR')} نقطه` : 'نقطه‌ای یافت نشد.'}
             </span>
           </div>
-          <GuidanceRouteCheck floor={mapFloor} version={mapVersion} onFloorChange={floor => { setJumpTo(null); setMapFloor(floor); }}
+          <GuidanceRouteCheck floor={mapFloor} version={mapVersion} onFloorChange={floor => { if (floors.includes(floor)) { setJumpTo(null); setMapFloor(floor); } }}
             style={mapFloor === -1 ? BASEMENT_MAP_STYLE : GROUND_MAP_STYLE}
             marks={overviewMarks} jumpTo={jumpTo} coverage={showCoverage} onEdit={openEditModal} onAdd={openAddModal} />
         </section>
@@ -1024,7 +991,9 @@ const Marks = () => {
                       <button type="button" className="edit-btn21" disabled={!hasMarkLocation(mark)}
                         title="نمایش روی نقشه" aria-label={`نمایش روی نقشه: ${mark.title}`}
                         onClick={() => {
-                          setMapFloor(Number(mark.floor ?? 0));
+                          const floor = operationFloor(mark.floor, 'guidance');
+                            if (floor === null) { toast.error('طبقهٔ نقطه در نقشهٔ راهنما موجود نیست.'); return; }
+                            setMapFloor(floor);
                           setJumpTo(mark);
                           setView('map');
                         }}>
@@ -1157,8 +1126,7 @@ const Marks = () => {
                     value={formData.floor}
                     onChange={(e) => setFormData({ ...formData, floor: Number(e.target.value) })}
                   >
-                    <option value={0}>{floorLabel(0)}</option>
-                    <option value={-1}>{floorLabel(-1)}</option>
+                    {floors.map(floor => <option value={floor} key={floor}>{floorLabel(floor)}</option>)}
                   </select>
                 </div>
                 <div className="guidance-modal__field">
@@ -1184,13 +1152,14 @@ const Marks = () => {
                   <input
                     id="guidance-images"
                     type="file"
-                    accept="image/*"
+                    accept={imageLimits.accept}
+                    disabled={readingImages || Boolean(pendingImageFile)}
                     multiple
-                    onChange={editingMark ? handleEditImageUpload : handleAddImageUpload}
+                    onChange={handleImageUpload}
                     aria-describedby="guidance-image-limit"
                   />
                   <span className="guidance-modal__upload-label" aria-hidden="true">انتخاب تصویر</span>
-                  <span id="guidance-image-limit">حداکثر ۴ تصویر</span>
+                  <span id="guidance-image-limit">حداکثر {imageLimits.count.toLocaleString('fa-IR')} تصویر، هرکدام {imageLimits.kilobytes.toLocaleString('fa-IR')} کیبی‌بایت</span>
                 </div>
                 {formData.images.length > 0 && (
                   <ul className="guidance-modal__images">
@@ -1266,7 +1235,7 @@ const Marks = () => {
                 type="button"
                 className="guidance-modal__save"
                 onClick={editingMark ? handleEditMark : () => handleAddMark(showNearbyReview)}
-                disabled={isSaving || !hasMarkLocation(formData) || (!editingMark && mapStatus !== 'ready')}
+                disabled={isSaving || readingImages || Boolean(pendingImageFile) || !hasMarkLocation(formData) || (!editingMark && mapStatus !== 'ready')}
               >
                 {isSaving ? 'در حال ذخیره...' : showNearbyReview ? 'ادامه ثبت نقطه جدید' : modalTitle}
               </button>
@@ -1305,7 +1274,7 @@ const Marks = () => {
       )}
 
       {/* Orientation Selection Modal */}
-      {showOrientationModal && pendingImageFile && (
+      {pendingImageFile && (
         <div className="modal-overlay">
           <div className="orientation-modal">
             <div className="modal-header">

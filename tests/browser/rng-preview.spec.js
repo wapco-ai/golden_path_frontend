@@ -2,7 +2,9 @@ import { test, expect } from '@playwright/test';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 // These pre-existing cases cover the optional GPS policy. Haram defaults are tested separately.
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(policy => localStorage.setItem('navigation-policy-v1', JSON.stringify(policy)),
+  await page.addInitScript(policy => localStorage.setItem('navigation-policy-v2', JSON.stringify({
+    policy, version: 1, walk_speed_mps: 1.2, savedAt: Date.now()
+  })),
     { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true });
 });
 import { readFileSync } from 'node:fs';
