@@ -20,12 +20,15 @@ const explicitDirections = {
 const turnDirections = new Set(['left', 'right', 'bend-left', 'bend-right', 'down']);
 const entranceSteps = new Set(['stepMoveToDoor', 'stepPassDoor', 'stepPassConnection', 'stepEnterNextSahn', 'stepPassSahn']);
 
-export function routeLineTurns(line) {
+export function routeLineTurns(line, detailed = true) {
   const turns = [];
   let curve = [];
   function finishCurve() {
     const angle = curve.reduce((sum, vertex) => sum + vertex.angle, 0);
-    if (Math.abs(angle) >= MIN_BEND_DEGREES) {
+    // Ten-degree deviations need usable legs on both sides. Ignore small
+    // kinks on digitised edges shorter than two metres.
+    const threshold = detailed && curve.some(v => v.support >= 2) ? 10 : MIN_BEND_DEGREES;
+    if (Math.abs(angle) >= threshold - 0.001) {
       // Anchor on an actual route vertex, halfway through the accumulated change of heading.
       let change = 0;
       const middle = curve.find(vertex => {
@@ -46,7 +49,8 @@ export function routeLineTurns(line) {
     if (outgoing === null) continue;
     if (incoming !== null) {
       const angle = ((outgoing - incoming + 540) % 360) - 180;
-      const vertex = { previous, at, index: i, angle, distance };
+      const support = Math.min(haversineMeters(previous, at), haversineMeters(at, next));
+      const vertex = { previous, at, index: i, angle, distance, support };
       const last = curve.at(-1);
       if (last && (distance - last.distance > MAX_CURVE_VERTEX_GAP_M
         || (Math.abs(angle) >= 0.01 && Math.sign(angle) !== Math.sign(last.angle)))) finishCurve();
@@ -94,7 +98,7 @@ function defaultDirection(step) {
 
 const isTransfer = step => ['stepChangeFloor', 'stepUseStairs'].includes(step.type);
 
-export function buildRngTurnGuide(geo, steps) {
+export function buildRngTurnGuide(geo, steps, includeMild = true) {
   const guide = steps.map(step => ({ direction: defaultDirection(step), sequence: [] }));
   if (!geo) return guide;
   const multi = isMultifloor(geo);
@@ -104,8 +108,11 @@ export function buildRngTurnGuide(geo, steps) {
 
   for (const { id, floor, geometry } of lines) {
     if (geometry?.type !== 'LineString') continue;
-    const shape = routeLineTurns(geometry.coordinates);
-    const { turns, distance } = shape;
+    // Keep door, stair and boundary instructions on the original thresholds.
+    const detailed = routeLineTurns(geometry.coordinates, includeMild);
+    const { distance } = detailed;
+    const turns = detailed.turns.filter(t => Math.abs(t.angle) >= MIN_BEND_DEGREES - 0.001);
+    const shape = { distance, turns };
     const anchors = [];
     steps.forEach((step, index) => {
       if (multi && (String(step.segmentId) !== String(id)
@@ -114,9 +121,15 @@ export function buildRngTurnGuide(geo, steps) {
       if (!isTransfer(step)) {
         guide[index].shape = shape;
         if (Number.isFinite(step.fromM) && Number.isFinite(step.toM)) {
-          guide[index].sequence = turns.filter(turn =>
-            turn.distance > step.fromM * distance + TURN_POSITION_EPSILON_M
-            && turn.distance <= step.toM * distance + TURN_POSITION_EPSILON_M);
+          const from = step.fromM * distance;
+          const to = step.toM * distance;
+          guide[index].end = to;
+          guide[index].start = from;
+          guide[index].sequence = detailed.turns.filter(t =>
+            t.distance > from + TURN_POSITION_EPSILON_M &&
+            (Math.abs(t.angle) >= MIN_BEND_DEGREES - 0.001
+              ? t.distance <= to + TURN_POSITION_EPSILON_M
+              : t.distance < to - TURN_POSITION_EPSILON_M));
         }
       }
 
@@ -164,5 +177,38 @@ export function remainingGuideTurns(entry, progress, preview = false) {
   // just after the preceding step's boundary and should not replay that turn.
   const start = position + (preview ? TURN_POSITION_EPSILON_M : -TURN_POSITION_EPSILON_M);
   const end = (entry.stop ?? 1) * shape.distance;
-  return shape.turns.filter(turn => turn.distance > start && turn.distance <= end);
+  const remaining = entry.sequence.filter(turn => turn.distance > start && turn.distance <= end);
+  // Preserve the existing single look-ahead at a boundary when the step is straight.
+  if (!remaining.length) {
+    const next = shape.turns.find(turn => turn.distance > start && turn.distance <= end);
+    return next ? [next] : [];
+  }
+  return remaining;
+}
+
+
+// Only strictly interior turns get additional voice prompts. Endpoints keep
+// their original step announcement. Use chainage, never straight-line distance.
+export function internalTurnCue(entry, turns, progress) {
+  const turn = turns[0];
+  if (!turn || !Number.isFinite(progress) || !entry?.shape
+    || !(turn.distance > entry.start + TURN_POSITION_EPSILON_M
+      && turn.distance < entry.end - TURN_POSITION_EPSILON_M)) return null;
+  const left = turn.distance - progress * entry.shape.distance;
+  if (left <= 0 || left > 15) return null;
+  const group = [turn];
+  for (const next of turns.slice(1, 3)) {
+    if (next.distance - group.at(-1).distance > 6 || next.distance >= entry.end - TURN_POSITION_EPSILON_M) break;
+    group.push(next);
+  }
+  return { group, stage: left <= 4 ? 2 : 1, meters: Math.max(1, Math.round(left)) };
+}
+
+export function reserveTurnCue(history, cue, now) {
+  if (!cue || (history.get(cue.group[0].index) || 0) >= cue.stage) return false;
+  const last = history.get('time');
+  if (last != null && now - last < 2400) return false;
+  for (const item of cue.group) history.set(item.index, cue.stage);
+  history.set('time', now);
+  return true;
 }

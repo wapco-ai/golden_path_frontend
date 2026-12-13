@@ -27,3 +27,13 @@
   padding: 7px 13px; background: #f4f8f7; font-size: .94rem; line-height: 1.65; text-align: start; }
 .nav-destination-summary svg { flex: none; font-size: 18px; color: #ee4e3f; }
 .nav-destination-summary small { color: #546465; }
+
+.nav-decision[data-kind="start"]::backdrop { background: transparent; }
+.nav-decision[data-kind="start"] { max-height: 72dvh; box-shadow: 0 -3px 14px #14383e24; }
+.nav-decision[data-kind="start"] :is(.nav-decision-head strong,#nav-decision-description) { text-align: center; }
+.nav-decision[data-kind="start"] #nav-decision-description b { font-size: 1.05rem; margin-bottom: 4px; }
+.nav-decision[data-kind="start"] .nav-decision-body { padding-bottom: max(12px,env(safe-area-inset-bottom)); }
+@media (max-height: 620px) {
+  .nav-decision[data-kind="start"] .nav-decision-head { margin: 4px 0; }
+  .nav-decision[data-kind="start"] #nav-decision-description { line-height: 1.5; margin: 4px 0 8px; }
+}

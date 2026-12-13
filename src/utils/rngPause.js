@@ -23,6 +23,12 @@ export function savePausedNavigation(value) {
 // A resume must obtain a new measurement, never the cached marker from before a break.
 export function getResumePosition(signal, geolocation = navigator.geolocation) {
   if (!getNavigationPolicy().gps_enabled) return Promise.reject(new Error('location'));
+  return getCorrectionPosition(signal, geolocation);
+}
+
+// Triggered only by an explicit "use GPS" action. Like manual GPS selection at
+// the origin this acquires one fix; it never enables a background watcher.
+export function getCorrectionPosition(signal, geolocation = navigator.geolocation) {
   return new Promise((resolve, reject) => {
     let timer;
     const finish = (error, value) => {

@@ -11,7 +11,7 @@ const labels = {
     pending: ['در حال دریافت موقعیت…', 'تا دریافت موقعیت دقیق، مبدأ فعلی حفظ می‌شود.', 'انصراف'],
     failure: ['موقعیت دقیق پیدا نشد', 'مبدأ مسیر تغییر نکرد.', 'تلاش دوباره', 'حفظ مبدأ فعلی'],
     denied: ['دسترسی به موقعیت بسته است', 'برای استفاده از محل فعلی، دسترسی به موقعیت را در تنظیمات مرورگر فعال کنید. مبدأ مسیر تغییر نکرد.', 'حفظ مبدأ فعلی', 'انتخاب مبدأ دیگر'],
-    start: ['اکنون در این مبدأ هستید؟', 'با تأیید شما، اگر GPS ضعیف شود، حرکت را از همین نقطه با قدم‌هایتان تخمین می‌زنیم.', 'بله، اینجا هستم', 'تغییر مبدأ', 'فقط مشاهدهٔ مسیر'],
+    start: ['تأیید موقعیت شروع', 'آیا اکنون در نقطهٔ مشخص\u200cشده روی نقشه هستید؟', 'تأیید و شروع مسیریابی', 'تغییر مبدأ', 'فقط مشاهدهٔ مسیر'],
     arrival: ['به محدودهٔ مقصد نزدیک شده‌اید', 'موقعیت شما تخمینی است. آیا به مقصد رسیده‌اید؟', 'رسیده‌ام', 'هنوز نرسیده‌ام', 'اصلاح موقعیت با QR'], close: 'بستن'
   },
   en: {
@@ -20,7 +20,7 @@ const labels = {
     pending: ['Locating you…', 'Your starting point is kept until a reliable fix is available.', 'Cancel'],
     failure: ['No accurate location found', 'Your starting point has not changed.', 'Retry', 'Keep current start'],
     denied: ['Location access blocked', 'Allow location in your browser settings. Your starting point has not changed.', 'Keep current start', 'Choose another start'],
-    start: ['Are you at this starting point?', 'If GPS is weak, we can estimate your movement from here using steps.', 'Yes, I’m here', 'Change start', 'Preview only'],
+    start: ['Confirm starting point', 'Are you at the point marked on the map?', 'Confirm and start navigation', 'Change start', 'Preview only'],
     arrival: ['You are near the destination', 'Your position is estimated. Have you arrived?', 'I have arrived', 'Not yet', 'Correct with QR'], close: 'Close'
   },
   ar: {
@@ -29,7 +29,7 @@ const labels = {
     pending: ['جارٍ تحديد موقعك…', 'لن تتغير نقطة البداية حتى نحصل على موقع دقيق.', 'إلغاء'],
     failure: ['تعذر تحديد موقع دقيق', 'لم تتغير نقطة البداية.', 'إعادة المحاولة', 'إبقاء نقطة البداية'],
     denied: ['الوصول إلى الموقع محظور', 'فعّل الموقع في إعدادات المتصفح. لم تتغير نقطة البداية.', 'إبقاء نقطة البداية', 'تغيير نقطة البداية'],
-    start: ['هل أنت عند نقطة البداية؟', 'إذا ضعفت إشارة GPS سنقدّر حركتك من هنا باستخدام خطواتك.', 'نعم، أنا هنا', 'تغيير نقطة البداية', 'معاينة فقط'],
+    start: ['تأكيد نقطة البداية', 'هل أنت الآن عند النقطة المحددة على الخريطة؟', 'تأكيد وبدء الملاحة', 'تغيير نقطة البداية', 'معاينة فقط'],
     arrival: ['اقتربت من الوجهة', 'موقعك تقديري. هل وصلت؟', 'وصلت', 'لم أصل بعد', 'تصحيح الموقع باستخدام QR'], close: 'إغلاق'
   },
   ur: {
@@ -38,7 +38,7 @@ const labels = {
     pending: ['مقام تلاش ہو رہا ہے…', 'درست مقام ملنے تک ابتدائی مقام تبدیل نہیں ہوگا۔', 'منسوخ کریں'],
     failure: ['درست مقام نہیں ملا', 'ابتدائی مقام تبدیل نہیں ہوا۔', 'دوبارہ کوشش کریں', 'پہلا مقام برقرار رکھیں'],
     denied: ['مقام تک رسائی بند ہے', 'براؤزر کی ترتیبات میں مقام کی اجازت دیں۔ ابتدائی مقام تبدیل نہیں ہوا۔', 'پہلا مقام برقرار رکھیں', 'دوسرا مقام منتخب کریں'],
-    start: ['کیا آپ ابتدائی مقام پر ہیں؟', 'کمزور GPS کی صورت میں ہم یہاں سے آپ کے قدموں سے مقام کا اندازہ لگائیں گے۔', 'جی، میں یہاں ہوں', 'ابتدائی مقام بدلیں', 'صرف راستہ دیکھیں'],
+    start: ['ابتدائی مقام کی تصدیق', 'کیا آپ اس وقت نقشے پر دکھائے گئے مقام پر ہیں؟', 'تصدیق کریں اور راستہ شروع کریں', 'ابتدائی مقام بدلیں', 'صرف راستہ دیکھیں'],
     arrival: ['آپ منزل کے قریب ہیں', 'مقام تخمینی ہے۔ کیا آپ پہنچ گئے؟', 'پہنچ گیا ہوں', 'ابھی نہیں', 'QR سے مقام درست کریں'], close: 'بند کریں'
   }
 };
@@ -56,18 +56,20 @@ export function DestinationSummary({ point, language }) {
   </div>;
 }
 
-export default function NavigationDecision({ kind, point, language, onDismiss, onPrimary, onSecondary, onExtra }) {
+export default function NavigationDecision({ kind, point, language, onHeight, onDismiss, onPrimary, onSecondary, onExtra }) {
   const ref = useRef(null);
   const close = useRef(onDismiss);
   close.current = onDismiss;
   useEffect(() => {
     const node = ref.current;
     node.showModal();
+    const observer = onHeight && new ResizeObserver(() => onHeight(node.offsetHeight));
+    observer?.observe(node);
     // Android Back closes the decision, without abandoning the underlying trip.
     const watcher = typeof window.CloseWatcher === 'function' ? new window.CloseWatcher() : null;
     if (watcher) watcher.onclose = () => close.current();
-    return () => { watcher?.destroy(); node.close(); };
-  }, []);
+    return () => { observer?.disconnect(); watcher?.destroy(); node.close(); };
+  }, [onHeight]);
   const t = labels[language] || labels.fa;
   const [title, body, primary, secondary, extra] = t[kind];
   const Icon = ({ start: FiMapPin, arrival: FiFlag, denied: FiAlertCircle, failure: FiAlertCircle })[kind] || FiCrosshair;

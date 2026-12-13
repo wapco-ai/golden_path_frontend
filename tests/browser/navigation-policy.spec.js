@@ -3,7 +3,7 @@ import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.j
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
@@ -132,7 +132,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
-    policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled }, version: 1, walk_speed_mps: 1.2
+    policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled, ...limits }, version: 1, walk_speed_mps: 1.2
   } }));
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
@@ -345,7 +345,7 @@ for (const state of ['prompt', 'denied']) {
   });
 }
 
-test('QR walking tracking notices appear above the map once per transition for four seconds', async ({ page }) => {
+test('QR walking shows one persistent source pill and short missing-position notices', async ({ page }) => {
   test.setTimeout(120000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await setup(page, 40, false, false, null, false, false, null, true, {
@@ -375,22 +375,21 @@ test('QR walking tracking notices appear above the map once per transition for f
   await expect(notice).toHaveCount(0);
 
   await walk(page, 5);
-  await expect(notice).toContainText('موقعیت شما با قدم‌ها و قطب‌نما تخمین زده می‌شود.');
+  const pill = map.locator('.rng-walk-pill');
+  await expect(notice).toHaveCount(0);
+  await expect(pill).toHaveAttribute('data-source', 'dr');
   await page.clock.runFor(4000);
-  await expect(notice).toHaveCount(0);
+  await expect(pill).toHaveText('تخمین با قدم‌ها');
   await walk(page, 2);
-  await expect(notice).toHaveCount(0);
-
   for (let i = 0; i < 2; i++) {
     await gps(3);
     await page.clock.runFor(400);
-    await expect(notice).toHaveCount(0);
+    await expect(pill).toHaveAttribute('data-source', 'dr');
   }
   await gps(3);
-  await expect(notice).toHaveText(/ردیابی با GPS دوباره فعال شد/);
-  await expectDismissal();
-  await gps(3);
-  await page.clock.runFor(50);
+  await expect(pill).toHaveText('موقعیت دقیق');
+  await page.clock.runFor(4000);
+  await expect(pill).toHaveCount(1);
   await expect(notice).toHaveCount(0);
 });
 
@@ -824,70 +823,73 @@ test('live map rotates without steps and manual-origin walking advances after a 
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-test('route discrepancy briefly opens a separate warning and keeps the QR badge tappable', async ({ page }) => {
-  await setup(page, 30, false, true);
-  const warning = page.getByTestId('navigation-warning');
-  const badge = page.getByRole('button', { name: 'نمایش هشدار فاصله از مسیر' });
-  const qr = page.getByRole('button', { name: 'اصلاح مسیر با QR', exact: true });
-  await walk(page, 8, 90);
-  await expect(warning).toHaveCount(0);
-  await expect(badge).toHaveCount(0);
-  await walk(page, 24, 90);
-  const state = page.locator('.routing-page');
-  const progress = page.getByTestId('step-diagnostic-progress');
-  await expect(warning).toHaveText(/QR/);
-  await expect(badge).toHaveAttribute('aria-expanded', 'true');
-  const messageBounds = await warning.boundingBox();
-  const headerBounds = await page.locator('.fixed-header-icons').boundingBox();
-  const mapBounds = await page.locator('.map-container-rng').boundingBox();
-  expect(messageBounds.y).toBeGreaterThanOrEqual(headerBounds.y + headerBounds.height - 1);
-  expect(messageBounds.y + messageBounds.height).toBeLessThanOrEqual(mapBounds.y);
-  await expect(progress).toHaveText('0.0');
-  await page.clock.fastForward(4100);
-  await expect(warning).toHaveCount(0);
-  await expect(badge).toHaveAttribute('aria-expanded', 'false');
+async function recoveryTrip(page, limits = {}) {
+  const calls = [];
+  await setup(page, 120, false, true, null, false, false, null, true, null, null, {
+    warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
+    gps_progress_accuracy_m: 10, manual_accuracy_m: 10, reroute_distance_m: 15,
+    route_window_m: 6, drift_per_meter: 0.3, ...limits
+  });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  await page.route('**/api/v1/routing/route', async route => {
+    const body = route.request().postDataJSON();
+    calls.push(body);
+    const coordinates = [body.origin, body.destination].map(p => [p.lon, p.lat]);
+    await route.fulfill({ json: {
+      geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
+      steps: coordinates.map(([lon, lat], index) => ({ type: index ? 'stepArriveDestination' : 'stepStart',
+        floor: 0, routeM: index, coord: { lat, lon } }))
+    } });
+  });
+  await page.evaluate(() => window.sendWalkingGps(0, 3, 1200));
+  return calls;
+}
 
-  await walk(page, 8, 0);
-  await expect(progress).toHaveText('5.6');
-  await expect(warning).toHaveCount(0);
-  await expect(state).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(state).toHaveAttribute('data-current-step', '1');
-  for (const panel of ['closed', 'open']) {
-    await expect(page.locator(`.info-modal.${panel}`)).toBeVisible();
-    await expect(badge).toBeVisible();
-    await expect(qr).toBeVisible();
-    const gap = await badge.evaluate(element => element.parentElement.querySelector('.rng-qr-button')
-      .getBoundingClientRect().top - element.getBoundingClientRect().bottom);
-    expect(gap).toBeGreaterThanOrEqual(0);
-    await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
-    if (panel === 'closed') {
-      await page.locator('.info-toggle').click();
-      await page.clock.runFor(400);
-    }
-  }
+test('manual origin with distant GPS walks beyond 6m, reroutes once and retains drift', async ({ page }) => {
+  test.setTimeout(120000);
+  const calls = await recoveryTrip(page, { warning_uncertainty_m: 17 });
+  const panel = page.locator('.rng-walk-sheet');
+  await walk(page, 20, 45);
+  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('9.9');
+  await expect(panel).toHaveCount(0);
+  expect(calls).toHaveLength(0);
+  await walk(page, 11, 45);
+  await expect.poll(() => calls.length).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
+  expect(calls[0].origin.lon).toBeGreaterThan(59.61515);
+  expect(calls[0].destination).toMatchObject({ lon: 59.615, floor: 0 });
+  await expect(panel).toHaveCount(0);
+  await walk(page, 4, 0);
+  await expect(panel).toHaveAttribute('data-phase', 'confirm');
+  await panel.locator('.rng-sheet-main').click();
+  await walk(page, 4, 0);
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  expect(calls).toHaveLength(1);
+});
 
-  const instruction = page.locator('.instruction-text');
-  const instructionLayout = () => instruction.evaluate(element =>
-    [element.offsetTop, element.offsetLeft, element.offsetHeight, element.offsetWidth]);
-  const layoutBefore = await instructionLayout();
-  await badge.click();
-  await expect(warning).toBeVisible();
-  expect(await instructionLayout()).toEqual(layoutBefore);
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await qr.click();
-  await expect(page.getByRole('dialog', { name: 'اصلاح مسیر با QR' })).toBeVisible();
+test('accumulated error offers one fix chooser and retains GPS, QR and map actions', async ({ page }) => {
+  const calls = await recoveryTrip(page, { warning_uncertainty_m: 12 });
+  const sheet = page.locator('.rng-walk-sheet');
+  await walk(page, 9);
+  await expect(sheet).toHaveCount(0);
+  await walk(page, 2);
+  await sheet.locator('.rng-sheet-secondary').click();
+  await expect(sheet.locator('[data-method]')).toHaveCount(3);
+  await sheet.locator('[data-method=qr]').click();
+  await expect(page.locator('.rng-qr-dialog')).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.clock.fastForward(4100);
-  await expect(warning).toHaveCount(0);
-  await expect(badge).toBeVisible();
-
-  await walk(page, 18, 0);
-  await expect(badge).toBeVisible();
-  await expect(warning).toHaveCount(0);
-  await expect(state).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.nav-decision')).toHaveCount(0);
-  expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
+  await page.evaluate(() => { navigator.geolocation.getCurrentPosition = cb =>
+    cb({ timestamp: Date.now(), coords: { latitude: 36.287, longitude: 59.615, accuracy: 18 } }); });
+  await sheet.locator('[data-method=gps]').click();
+  await expect(sheet.getByRole('alert')).toHaveCount(1);
+  await sheet.locator('[data-method=map]').click();
+  await expect(page.locator('.rng-map-pin')).toBeVisible();
+  await sheet.locator('.rng-sheet-main').click();
+  await expect(sheet).toHaveCount(0);
+  expect(calls).toHaveLength(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('manual');
+  await expect(page.locator('.rng-qr-button').first()).toBeVisible();
 });
 
 test('pause and confirmed resume preserve the measured route discrepancy without GPS', async ({ page }) => {

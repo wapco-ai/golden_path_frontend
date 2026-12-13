@@ -59,12 +59,17 @@ const RouteMap = forwardRef(({
   showAlternativeRoutes = false,
   navigationControlled = false,
   lowerNavigationMarker = false,
+  selectingPosition = false,
+  startPoint = null,
+  recalculating = false,
+  departurePoint = null,
   navigationArrived = false,
   smoothNavigationPosition = false,
   arrivalLabel,
   isOverviewMode = false,
   onSelectLandmark,
   guideTurn,
+  guideTurns,
   progressRouteM = null,
   showSelectedStepPath = false,
   routeFloor = 0
@@ -508,11 +513,27 @@ const RouteMap = forwardRef(({
     return () => observer.disconnect();
   }, [navigationControlled, mapReady, mapRenderKey]);
 
+  // Only an explicit manual correction releases the live camera. The fixed
+  // pin and getCenter() use the same zero-padding, unpitched view.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!selectingPosition || !map) return;
+    map.stop();
+    map.jumpTo({ padding: { top: 0, bottom: 0, left: 0, right: 0 }, pitch: 0, bearing: 0, zoom: 19 });
+  }, [selectingPosition, mapReady, mapRenderKey]);
+
   // The selected navigation frame is the sole camera authority in RNG.
   // Stop any older transition before applying its position and bearing together.
   useEffect(() => {
     const map = mapRef.current;
-    if (!navigationControlled || isOverviewMode || !map || !isValidUserLocation) return;
+    if (startPoint && map) {
+      map.stop();
+      map.resize();
+      map.jumpTo({ center: [startPoint[1], startPoint[0]], bearing: 0, pitch: 0, zoom: 18.5,
+        padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+      return;
+    }
+    if (!navigationControlled || selectingPosition || isOverviewMode || !map || !isValidUserLocation) return;
     const height = mapHeight || map.getContainer().clientHeight;
     // Keep the user's geographic position as the camera center and move its
     // screen position down through padding, with clearance on short maps.
@@ -528,7 +549,7 @@ const RouteMap = forwardRef(({
       pitch: is3DView ? 60 : 0,
       duration: 300
     });
-  }, [navigationControlled, lowerNavigationMarker, isOverviewMode, isInfoModalOpen, mapReady, mapRenderKey,
+  }, [startPoint, navigationControlled, selectingPosition, lowerNavigationMarker, isOverviewMode, isInfoModalOpen, mapReady, mapRenderKey,
     mapHeight, currentStep, markerLat, markerLng, userHeading, is3DView, isValidUserLocation]);
 
   // Ensure the main route layers stay above alternative routes
@@ -594,6 +615,10 @@ const RouteMap = forwardRef(({
       onLoad={handleMapLoad}
       onMove={(event) => setBearing(event.viewState.bearing)}
       onClick={(e) => {
+        if (selectingPosition) {
+          mapRef.current?.jumpTo({ center: e.lngLat });
+          return;
+        }
         const feature = e.features && e.features[0];
         if (
           feature &&
@@ -619,7 +644,7 @@ const RouteMap = forwardRef(({
       terrain={!isEngineeringMap && is3DView && terrainAvailable ? { source: 'terrain', exaggeration: 1.5 } : undefined}
       onError={onMapError}
     >
-      {photoLandmarks.length > 0 && (
+      {!startPoint && !selectingPosition && photoLandmarks.length > 0 && (
         <LandmarkPhotoMarkers
           places={photoLandmarks}
           floor={routeFloor}
@@ -637,7 +662,14 @@ const RouteMap = forwardRef(({
       <GpsAccuracyCircle id="gps-destination-accuracy" point={destination} floor={routeFloor} />
       <GpsAccuracyCircle id="gps-live-accuracy" point={gpsFix} floor={routeFloor} />
       {/* User location marker */}
-      {!useDrPosition && isValidUserLocation && (
+      {departurePoint && recalculating && isValidUserLocation && (
+        <Source id="rng-departure-gap" type="geojson" data={{ type: 'Feature', properties: {},
+          geometry: { type: 'LineString', coordinates: [[departurePoint.lng, departurePoint.lat], [markerLng, markerLat]] } }}>
+          <Layer type="line" id="rng-departure-dots" layout={{ 'line-cap': 'round' }}
+            paint={{ 'line-color': '#8073e3', 'line-width': 5, 'line-dasharray': [0.1, 2] }} />
+        </Source>
+      )}
+      {!startPoint && !selectingPosition && !useDrPosition && isValidUserLocation && (
         <Marker ref={liveMarker} longitude={userLocation[1]} latitude={userLocation[0]} anchor="center" style={routeMarkerStyle}>
           <ArrowMarker arrived={navigationArrived} label={arrivalLabel} />
         </Marker>
@@ -731,7 +763,8 @@ const RouteMap = forwardRef(({
             id="remaining-route-border"
             type="line"
             paint={{
-              'line-color': navigationControlled ? GUIDANCE_ROUTE_COLOR : '#0F71EF',
+              'line-color': recalculating ? '#bcb1e9' : navigationControlled ? GUIDANCE_ROUTE_COLOR : '#0F71EF',
+              ...(recalculating && { 'line-dasharray': [1.1, 1.4] }),
               'line-width': navigationControlled ? 10 : 8,
               ...(!navigationControlled && { 'line-dasharray': [0, 2] })
             }}
@@ -740,8 +773,8 @@ const RouteMap = forwardRef(({
         </Source>
       )}
 
-      {remainingRouteGeo && navigationControlled && !isOverviewMode && !navigationArrived && (
-        <RngRouteTurnLayer turn={guideTurn} />
+      {remainingRouteGeo && navigationControlled && !isOverviewMode && !navigationArrived && !recalculating && !selectingPosition && (
+        <RngRouteTurnLayer turns={guideTurns} />
       )}
     </Map>
   );

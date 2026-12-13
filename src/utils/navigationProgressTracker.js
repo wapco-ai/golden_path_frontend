@@ -34,6 +34,9 @@ export class NavigationProgressTracker {
     this.walkDrAt = null;
     this.walkDeparture = null;
     this.walkTrustedPosition = null;
+    this.drDeparture = null;
+    this.drCourse = null;
+    this.drOffset = null;
     this.walkIssue = null;
     this.estimatedNear = false;
     this.nearDismissed = false;
@@ -69,7 +72,7 @@ export class NavigationProgressTracker {
         && normalizeFloor(floor) !== null && (normalizeFloor(end.floor) ?? normalizeFloor(floor)) === normalizeFloor(floor)
         && remaining <= radius && direct <= radius;
       if (direct > radius + 1 || remaining > radius + 1) this.nearDismissed = false;
-    } else if (this.walkIssue || progress.walkingFix || progress.rerouteFix || arrived) {
+    } else if (this.walkIssue || progress.walkingFix || progress.rerouteFix || progress.drReroute || arrived) {
       this.estimatedNear = false;
     }
     return this.estimatedNear && !this.nearDismissed ? { ...progress, arrived, askArrival: true } : { ...progress, arrived };
@@ -192,7 +195,10 @@ export class NavigationProgressTracker {
           this.walkRecovery = null;
           this.walkArrival = null;
           this.walkEstimated = true;
+          if (precise) this.drDeparture = null;
           if (this.confirmWalkingDeparture(fix, now, policy)) {
+            this.drDeparture = null;
+            this.drCourse = null;
             this.walkDeparture.confirmedAt = fix.timestamp;
             this.snappedGeo = { lat: fix.lat, lng: fix.lng };
             this.walkTrustedPosition = fix;
@@ -219,6 +225,10 @@ export class NavigationProgressTracker {
     this.walkArrival = null;
     const direction = dr && dr.timestamp === stepTimestamp ? dr.heading : null;
     const accepted = this.acceptsDirection(direction, stepTimestamp, coordinates, now, policy, walked);
+    if (!freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
+      const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now);
+      if (drReroute) return { ...unchanged, drReroute };
+    }
     if (!accepted) return unchanged;
 
     const projection = projectPointOnRoute([dr.lng, dr.lat], coordinates, {
@@ -226,7 +236,7 @@ export class NavigationProgressTracker {
       maxAlong: this.along + policy.route_window_m + accepted,
       clipToWindow: true
     });
-    if (!projection || projection.lateralDistanceM > policy.route_window_m
+    if (!projection || projection.lateralDistanceM > policy.reroute_distance_m
       || headingDifference(dr.heading, projection.heading) > policy.heading_tolerance_deg
       || projection.alongDistanceM < this.along) {
       this.walkDrAt = null;
@@ -239,6 +249,50 @@ export class NavigationProgressTracker {
     this.confirmedRouteM = this.routeM;
     const { nextStep } = getNavigationProgress(this.snappedGeo, steps, currentStep, coordinates, { projection });
     return { nextStep, arrived: false, estimate: dr };
+  }
+
+  // Match progress within a short window, but measure departure from the whole
+  // active floor leg. A window edge is not evidence that the user left the path.
+  observeDrDeparture(point, heading, coordinates, policy, now) {
+    this.drOffset = null;
+    if (!Number.isFinite(heading) || !isNavigationGeo(point) || point.trusted === false) {
+      this.drCourse = null;
+      this.drDeparture = null;
+      return null;
+    }
+    const { heading_stability_deg, heading_recovery_samples } = getNavigationOptions();
+    const previous = this.drCourse;
+    const stable = previous && point.timestamp > previous.timestamp
+      && isFresh(previous.timestamp, now, policy.heading_max_age_ms)
+      && headingDifference(previous.heading, heading) <= heading_stability_deg;
+    this.drCourse = { heading, timestamp: point.timestamp, samples: stable ? previous.samples + 1 : 1 };
+    const nearest = projectPointOnRoute([point.lng, point.lat], coordinates);
+    // A lateral course can move the marker even when it cannot advance the
+    // current instruction. Preserve reverse-walking protection on the line.
+    if (nearest && nearest.lateralDistanceM > policy.route_window_m
+      && this.drCourse.samples >= heading_recovery_samples
+      && headingDifference(heading, nearest.heading) <= 90) {
+      this.drOffset = { lat: point.lat, lng: point.lng };
+      this.snappedGeo = this.drOffset;
+      this.walkIssue = null;
+      this.walkDrAt = point.timestamp;
+    }
+    if (!nearest || nearest.lateralDistanceM <= policy.reroute_distance_m) {
+      this.drDeparture = null;
+      return null;
+    }
+    // Motion perpendicular to the line can trigger a reroute, but cannot advance
+    // an instruction along the old route. Never turn this estimate into a GPS fix.
+    if (this.drCourse.samples < heading_recovery_samples) return null;
+    this.snappedGeo = { lat: point.lat, lng: point.lng };
+    this.walkDrAt = point.timestamp;
+    this.walkIssue = null;
+    this.walkEstimated = true;
+    this.estimatedNear = false;
+    this.drDeparture ??= { since: point.timestamp };
+    this.drDeparture.latest = { ...this.snappedGeo, timestamp: point.timestamp, accuracy: point.accuracy };
+    this.drDeparture.nearest = nearest.geo;
+    return this.drDeparture.latest;
   }
 
   confirmWalkingDeparture(fix, now, policy) {
@@ -261,6 +315,8 @@ export class NavigationProgressTracker {
   applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy }) {
     this.walkIssue = null;
     this.walkTrustedPosition = fix;
+    this.drDeparture = null;
+    this.drCourse = null;
     const recovering = this.walkEstimated;
     this.walkRecovery = null;
     this.walkHeading = null;
@@ -347,6 +403,13 @@ export class NavigationProgressTracker {
     const direction = measurement.positionTimestamp === measurement.timestamp && isNavigationGeo(measurement)
       && measurement.trusted !== false ? measurement.heading : null;
     const walked = this.acceptsDirection(direction, measurement.timestamp, coordinates, now, policy, delta);
+    // Older distance-only events can advance the guide but cannot supply a new origin.
+    const drReroute = this.observeDrDeparture(measurement,
+      measurement.trusted === true ? direction : null, coordinates, policy, now);
+    if (drReroute) {
+      this.updateDiscrepancy(measurement, coordinates, this.along, policy);
+      return { ...unchanged, drReroute };
+    }
     if (!walked) {
       // A rejected heading cannot move the marker, but the raw discrepancy still matters.
       if (Number.isFinite(direction)) this.updateDiscrepancy(measurement, coordinates, this.along, policy);
@@ -357,7 +420,7 @@ export class NavigationProgressTracker {
     const previousAlong = this.along;
     this.along = Math.min(total, previousAlong + walked);
     const [point] = sliceLineByDistance(coordinates, this.along, this.along);
-    if (point) this.snappedGeo = { lng: point[0], lat: point[1] };
+    if (point) this.snappedGeo = this.drOffset ?? { lng: point[0], lat: point[1] };
     if (total > 0) this.routeM = this.along / total;
     const displayProjection = total > 0
       ? { alongDistanceM: this.along, totalDistanceM: total, lateralDistanceM: 0 } : null;

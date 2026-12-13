@@ -16,14 +16,19 @@ const paths = {
 };
 const actionMessages = { right: 'stepTurnRight', left: 'stepTurnLeft', down: 'stepTurnBack', up: 'stepContinueOnRoute' };
 
-function turnName(intl, direction) {
+export function turnName(intl, direction, angle) {
+  if (Math.abs(angle) >= 120 && Math.abs(angle) <= 150 && ['left', 'right'].includes(direction)) {
+    const sharp = { fa: ['پیچ تند به چپ', 'پیچ تند به راست'], en: ['sharp left', 'sharp right'],
+      ar: ['انعطف بشدة إلى اليسار', 'انعطف بشدة إلى اليمين'], ur: ['تیز بائیں موڑ', 'تیز دائیں موڑ'] };
+    return (sharp[intl.locale.split('-')[0]] || sharp.en)[direction === 'right' ? 1 : 0];
+  }
   const key = { 'bend-right': 'bendRight', 'bend-left': 'bendLeft' }[direction] ?? direction;
   return intl.formatMessage({ id: 'rngTurnName' }, { direction: key });
 }
 
 export function stepActionLabel(intl, direction, instruction, nextTurn, meters) {
   if (nextTurn) return intl.formatMessage({ id: 'rngTurnAhead' }, {
-    distance: intl.formatNumber(meters), name: turnName(intl, nextTurn.direction),
+    distance: intl.formatNumber(meters), name: turnName(intl, nextTurn.direction, nextTurn.angle),
   });
   const action = actionMessages[direction];
   const label = action && intl.formatMessage({ id: action });
@@ -55,7 +60,7 @@ export function StepList({ steps, guide, index, dialog, showTrigger, onOpen, onP
           <li key={step.id ?? i} aria-current={i === index ? 'step' : undefined}>
             <StepArrow direction={guide[i]?.direction} />
             <div>{step.instruction}
-              {guide[i]?.sequence.length > 1 && <small>{guide[i].sequence.map(turn => turnName(intl, turn.direction))
+              {guide[i]?.sequence.length > 1 && <small>{guide[i].sequence.map(turn => turnName(intl, turn.direction, turn.angle))
                 .reduce((first, next) => intl.formatMessage({ id: 'rngTurnThen' }, { first, next }))}</small>}
               <small>{[step.distance, step.time].filter(Boolean).join(' · ')}</small></div>
           </li>

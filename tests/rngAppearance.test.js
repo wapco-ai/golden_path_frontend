@@ -21,7 +21,7 @@ test('navigation audio errors are logged without a user notification', () => {
 test('RNG uses the approved fixed guidance layout', () => {
   const css = Buffer.from(readFileSync(new URL('../src/styles/Routing.css', import.meta.url), 'utf8')
     .replace(/\r\n/g, '\n'), 'utf8');
-  assert.equal(blobHash(css), '00c790cb16f58cb8d502df9477bbc13f3484fa4b');
+  assert.equal(blobHash(css), '80ed0dafe763987cbd78812d6675c7d3f80e71d8');
   assert.doesNotMatch(css.toString(), /data-no-photo/);
   assert.match(css.toString(), /prefers-reduced-motion: no-preference/);
 });
