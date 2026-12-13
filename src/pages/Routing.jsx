@@ -736,7 +736,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (pauseRef.current) {
       updatePause({
         ...pauseRef.current, key: pauseRouteKey(result.geo, destination, transportMode, gender),
-        step: 0, escalatorRemainingMs: null, dr: { geo, accuracy: policy.qr_accuracy_m, trusted: true, distance: 0, routeM: 0 },
+        step: 0, escalatorRemainingMs: null, dr: { geo, accuracy, anchorTimestamp: timestamp, trusted: true,
+          reference: { ...geo, accuracy, timestamp }, distance: 0, routeM: 0 },
         frame: { ...pauseRef.current.frame, geo, scopeGeo: geo, floor: newOrigin.floor, routeM: 0, heading: null }
       });
     }
@@ -1629,7 +1630,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       ...drPosition, accuracy: drAccuracy,
       timestamp: isDrActive ? (policy.gps_enabled ? drTimestamp : drStep.timestamp) : null,
       positionTimestamp: drTimestamp, source: 'dead_reckoning',
-      heading: dr.getHeading(),
+      heading: dr.getHeading(), bridged: dr.stepUsedGyro,
       trusted: isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE),
       distanceSinceAnchor: dr.distanceSinceAnchor
     }
@@ -1642,7 +1643,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const walkingDr = gpsWalking && isDrActive && isFresh(drTimestamp, now)
       && drAccuracy <= DR_MAX_UNCERTAINTY && validGeo(drPosition)
       ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading(now), accuracy: drAccuracy,
-        trusted: isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE) } : null;
+        trusted: isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE), bridged: dr.stepUsedGyro } : null;
     const progress = progressTracker.current.update({
       measurement, steps: routeData?.steps, currentStep,
       gpsWalk: gpsWalking ? {
@@ -1673,7 +1674,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setRouteDistance(tracker.routeDistance);
     if (progress.nextStep !== currentStep) setCurrentStep(progress.nextStep);
     if (progress.arrived && (!gpsWalking || getPointFloor(destination, step?.floor) === sessionFloor)) finishNavigation();
-    const confirmedFix = progress.walkingFix ?? progress.rerouteFix;
+    const confirmedFix = progress.walkingFix ?? progress.lateralFix ?? progress.rerouteFix;
     if (confirmedFix) {
       clearReview();
       const { lat, lng, accuracy, timestamp } = confirmedFix;
@@ -1682,7 +1683,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       setGpsTimestamp(timestamp);
       setHasPreciseGps(true);
       setUserLocation([lat, lng]);
-      if (!dr.processGpsData({ lat, lng }, accuracy, timestamp)) {
+      if (!progress.preserveDr && !dr.processGpsData({ lat, lng }, accuracy, timestamp)) {
         dr.reset({ lat, lng }, { accuracy, timestamp, mode: transportMode });
       }
     }
@@ -1726,6 +1727,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const trusted = tracker.walkTrustedPosition;
       const lastGps = tracker.walkGpsTimestamp;
       resetProgress(0, estimated ? dr.distanceSinceAnchor : 0, { lat: latest.lat, lng: latest.lng });
+      if (!estimated) tracker.walkTrustedPosition = departure;
       if (estimated) {
         tracker.walkTrustedPosition = trusted;
         tracker.walkGpsTimestamp = lastGps;
@@ -1880,6 +1882,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (document.hidden) return;
     resetProgress(routeM ?? projectPointOnRoute([fix.lng, fix.lat], activeRouteCoordinates(routeGeo, routeData.steps[index]))?.routeM ?? 0,
       0, gpsWalking ? { lat: fix.lat, lng: fix.lng } : null);
+    if (gpsWalking) {
+      const { lat, lng, timestamp } = fix;
+      const accuracy = fix.fromQr ? policy.qr_accuracy_m : fix.accuracy;
+      walkingStart.current = { geo: { lat, lng }, floor: getSessionFloor(), accuracy, timestamp };
+      walkingGpsRef.current = fix.fromQr ? null : { ...fix, floor: getSessionFloor() };
+    }
     setCurrentStep(index);
     setHasArrived(false);
     setUserLocation([fix.lat, fix.lng]);
@@ -1922,7 +1930,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (paused.reason === 'background') {
       const dr = paused.dr ?? {};
       const frame = paused.frame;
-      const geo = policy.gps_enabled || !validGeo(dr.geo) ? frame.geo : dr.geo;
+      const restoreWalking = gpsWalking && paused.gpsWalking && frame.floor === getSessionFloor();
+      const geo = (policy.gps_enabled && !(restoreWalking && dr.useEstimate)) || !validGeo(dr.geo) ? frame.geo : dr.geo;
       if (!validGeo(geo)) {
         setResumeError('failed');
         return;
@@ -1936,12 +1945,13 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const stopPendingSensors = () => sensors.stop();
       controller.signal.addEventListener('abort', stopPendingSensors, { once: true });
       try {
+        const trustedWalk = restoreWalking && dr.trusted === true
+          && isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE);
         const starting = sensors.start(geo, {
           accuracy: Number.isFinite(dr.accuracy) ? dr.accuracy : policy.manual_accuracy_m,
-          // A resumed DR estimate retains the age and uncertainty of its last reference.
-          ...(dr.useEstimate && Number.isFinite(dr.anchorTimestamp) ? { timestamp: dr.anchorTimestamp } : {}),
-          trusted: dr.trusted === true && (!policy.gps_enabled || (dr.useEstimate
-            && isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE))),
+          // A saved GPS reference can seed steps, never a new GPS observation.
+          timestamp: dr.anchorTimestamp,
+          trusted: policy.gps_enabled ? trustedWalk : dr.trusted === true,
           distanceSinceAnchor: dr.distance ?? 0, mode: transportMode
         });
         if (policy.gps_enabled) {
@@ -1949,6 +1959,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
           // Motion permission is optional while the GPS watcher is guiding the trip.
           void starting.catch(error => console.warn('Motion tracking unavailable after interruption', error));
           gpsResumeAnchor.current = { geo, floor: frame.floor, resumedAt: Date.now() };
+          walkingGpsRef.current = null;
           gpsFixRef.current = null;
           setGpsTimestamp(null);
           setHasPreciseGps(false);
@@ -1958,8 +1969,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         }
         if (controller.signal.aborted || document.hidden || pauseRef.current !== paused) return;
         resetProgress(dr.routeM ?? frame.routeM, dr.distance ?? 0, dr.snappedGeo ?? frame.geo, dr.discrepancy);
-        if (dr.useEstimate && dr.trusted && isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE)) {
-          progressTracker.current.walkTrustedPosition = dr.reference ?? null;
+        if (trustedWalk) {
+          progressTracker.current.walkTrustedPosition = dr.reference ?? { ...geo, timestamp: dr.anchorTimestamp,
+            accuracy: dr.accuracy ?? policy.manual_accuracy_m };
           progressTracker.current.walkEstimated = true;
         }
         lastDrFix.current = null;
@@ -2276,13 +2288,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const blindLanding = policy.gps_enabled && !(gpsWalking && manual) ? null : landing;
     const displayLanding = gpsWalking ? landing : blindLanding;
     resetProgress(displayLanding ? 0 : null, distanceSinceAnchor, displayLanding);
+    if (gpsWalking && manual && landing) {
+      walkingStart.current = { geo: landing, floor, timestamp: Date.now(), accuracy: policy.manual_accuracy_m };
+    }
     setSessionFloor(floor);
     if (manual && landing) confirmedLanding.current = { ...landing, floor, timestamp: Date.now() };
     if (blindLanding && Number.isFinite(positionAccuracy)) {
       dr.reset(blindLanding, { accuracy: positionAccuracy, distanceSinceAnchor, mode: transportMode });
     } else dr.reset(null);
     setCurrentStep(previous => Math.max(previous, nextIndex));
-  }, [policy.gps_enabled, gpsWalking, resetProgress, transportMode]);
+  }, [policy.gps_enabled, policy.manual_accuracy_m, gpsWalking, resetProgress, transportMode]);
 
   useEffect(() => {
     if (!escalator || isPaused || document.hidden) return;

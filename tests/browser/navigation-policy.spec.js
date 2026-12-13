@@ -511,27 +511,33 @@ test('a timed escalator changes the basemap after the transfer step without GPS 
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-test('changing a same-floor step keeps the blind marker on the route with a drifting DR estimate', async ({ page }) => {
-  await setup(page, 100, true);
-  await walk(page, 16, 90);
-  await page.clock.runFor(380);
-  const mapCenter = () => page.evaluate(() => window.rngMap?.getCenter().toArray());
-  const before = await mapCenter();
-  const state = page.locator('.routing-page');
-  await expect(state).toHaveAttribute('data-current-step', '0');
-  await page.locator('.direction-icon-rng').click();
-  await expect(state).toHaveAttribute('data-current-step', '1');
-  await page.clock.runFor(380);
-  const after = await mapCenter();
-  expect(after[0]).toBeCloseTo(before[0], 8);
-  expect(after[1]).toBeCloseTo(before[1], 8);
-  await walk(page, 1, 90);
-  await page.clock.runFor(380);
-  const advanced = await mapCenter();
-  expect(advanced[0]).toBeCloseTo(before[0], 8);
-  expect(advanced[1]).toBeCloseTo(after[1], 7); // 90 degrees from this path is rejected.
-  expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
-});
+for (const count of [3, 16]) {
+  test(`changing a same-floor step preserves the blind marker after ${count} lateral steps`, async ({ page }) => {
+    await setup(page, 100, true);
+    await walk(page, count, 90);
+    await page.clock.runFor(380);
+    const mapCenter = () => page.evaluate(() => window.rngMap?.getCenter().toArray());
+    const before = await mapCenter();
+    const state = page.locator('.routing-page');
+    await expect(state).toHaveAttribute('data-current-step', '0');
+    await page.locator('.direction-icon-rng').click();
+    await expect(state).toHaveAttribute('data-current-step', '1');
+    await page.clock.runFor(380);
+    const after = await mapCenter();
+    expect(after[0]).toBeCloseTo(before[0], 8);
+    expect(after[1]).toBeCloseTo(before[1], 8);
+    await walk(page, 1, 90);
+    await page.clock.runFor(380);
+    const advanced = await mapCenter();
+    // Inside the corridor, do not move. Outside it, the raw DR marker
+    // follows exactly one new lateral step without advancing along the line.
+    const east = (advanced[0] - before[0]) * 111195 * Math.cos(before[1] * Math.PI / 180);
+    expect(east).toBeCloseTo(count === 3 ? 0 : DEFAULT_NAVIGATION_POLICY.step_length_m, 2);
+    expect(advanced[1]).toBeCloseTo(after[1], 7);
+    await expect(state).toHaveAttribute('data-current-step', '1');
+    expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
+  });
+}
 
 test('Haram default ignores GPS and requires confirmation after actual motion events', async ({ page }) => {
   await setup(page);
@@ -1470,4 +1476,63 @@ test('settings help covers every field and preserves edits across tabs and sizes
     expect(await form.locator('.ns-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }
   expect(writes).toEqual([]);
+});
+
+
+test('walk through a right-angle bend while the estimate is short of the vertex', async ({ page }) => {
+  await setup(page, 60, false, true, null, false, false, null, true, null, 'final-bends',
+    { gps_max_accuracy_m: 30, gps_progress_accuracy_m: 10, route_window_m: 6, reroute_distance_m: 15 });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  await page.evaluate(() => window.sendWalkingGps(0, 3, 1200));
+  const progress = page.getByTestId('step-diagnostic-progress');
+  await walk(page, 28);
+  await expect(progress).toHaveText('19.6');
+  await walk(page, 14, 90);
+  expect(Number(await progress.textContent())).toBeCloseTo(29.8, 0);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+});
+
+test('repeating accurate coordinates give way to walking and GPS regains priority on motion', async ({ page }) => {
+  await setup(page, 100, false, true, null, false, false, null, true);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  for (let i = 0; i < 20; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3));
+    await page.clock.runFor(50);
+    await walk(page, 1);
+  }
+  const progress = page.getByTestId('step-diagnostic-progress');
+  expect(Number(await progress.textContent())).toBeGreaterThan(7);
+  await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', 'dr');
+  for (let i = 0; i < 3; i++) {
+    await page.clock.runFor(1100);
+    await page.evaluate(() => window.sendWalkingGps(14, 3));
+  }
+  await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', 'gps');
+  await expect(progress).toHaveText('14.0');
+});
+
+test('after a call a GPS walk retains the original reference for steps without a new fix', async ({ page }) => {
+  await setup(page, 80, false, true, null, false, false, null, true);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  await page.evaluate(() => window.sendWalkingGps(2, 3));
+  await page.clock.runFor(1000);
+  const progress = page.getByTestId('step-diagnostic-progress');
+  await expect(progress).toHaveText('2.0');
+  const hide = hidden => page.evaluate(value => {
+    Object.defineProperty(document, 'hidden', { value, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  await hide(true);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+  const saved = await page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation));
+  await page.clock.fastForward(30000);
+  await hide(false);
+  await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  await walk(page, 10);
+  expect(Number(await progress.textContent())).toBeCloseTo(9, 0);
+  await hide(true);
+  const second = await page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation));
+  expect(second.dr.anchorTimestamp).toBe(saved.dr.anchorTimestamp);
+  expect(second.dr.accuracy).toBeGreaterThan(saved.dr.accuracy);
 });

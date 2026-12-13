@@ -1,0 +1,310 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
+import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
+import { resumeStepAt } from '../src/utils/rngPause.js';
+
+const v19 = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10, qr_accuracy_m: 3,
+  gps_progress_accuracy_m: 10, gps_max_accuracy_m: 30, reroute_gps_accuracy_m: 10,
+  gps_arrival_accuracy_m: 4, arrival_radius_m: 5, reroute_distance_m: 15, route_window_m: 6,
+  snap_distance_m: 50, warning_uncertainty_m: 100 };
+const lat = 36.287, lng = 59.615;
+const point = (n, e = 0) => ({ lat: lat + n / 111195, lng: lng + e / (111195 * Math.cos(lat * Math.PI / 180)) });
+const line = points => points.map(([n, e]) => [point(n, e).lng, point(n, e).lat]);
+const north = geo => (geo.lat - lat) * 111195;
+const east = geo => (geo.lng - lng) * 111195 * Math.cos(lat * Math.PI / 180);
+const close = (actual, expected, tolerance = .05) => assert.ok(Math.abs(actual - expected) < tolerance,
+  `expected ${expected}, got ${actual}`);
+const end = { type: 'stepArriveDestination', fromM: 1, segmentId: 1, floor: 0 };
+const route = [{ type: 'stepStart', fromM: 0, segmentId: 1, floor: 0 }, end];
+
+function walk(policy = v19, shape = [[0], [500]], steps = route) {
+  assert.ok(setNavigationPolicy(policy));
+  const tracker = new NavigationProgressTracker();
+  const coordinates = line(shape);
+  let now = 100000, distance = 0, stepTimestamp = null, dr = null, fix = null, index = 0;
+  const anchor = { lat, lng, accuracy: policy.manual_accuracy_m, timestamp: now };
+  if (!policy.gps_enabled) tracker.snappedGeo = { lat, lng };
+  function update() {
+    const result = tracker.update({ coordinates, steps, currentStep: index, context: 'walk|0', mode: 'walk', now,
+      floor: 0, measurement: policy.gps_enabled ? null : dr,
+      gpsWalk: policy.gps_enabled ? { anchor, trustedAnchor: anchor, fix, dr, distance, stepTimestamp } : null });
+    index = result.nextStep;
+    return result;
+  }
+  update();
+  return { tracker, source: () => tracker.walkingPositionSource(now, true), index: () => index,
+    gps(n, e = 0, accuracy = 3, dt = 1600) {
+      now += dt;
+      fix = { ...point(n, e), timestamp: now, accuracy };
+      return update();
+    },
+    step(n, e = 0, heading = 0, gps = null, dt = 600) {
+      now += dt;
+      distance += .7;
+      stepTimestamp = now;
+      dr = { ...point(n, e), heading, trusted: true, accuracy: anchor.accuracy + distance * .3, source: 'dead_reckoning',
+        positionTimestamp: now, timestamp: now, distanceSinceAnchor: distance };
+      if (gps) fix = { ...gps, timestamp: now };
+      return update();
+    },
+    wait(ms) { now += ms; return update(); }
+  };
+}
+
+for (const policy of [DEFAULT_NAVIGATION_POLICY, v19]) {
+  const name = policy.gps_enabled ? 'GPS fallback' : 'step only';
+  for (const sign of [-1, 1]) {
+    test(`${name} turns inside one instruction even 20 cm before a right-angle bend (${sign})`, () => {
+      const t = walk(policy, [[0], [10], [10, 70 * sign]]);
+      for (let i = 1; i <= 14; i++) t.step(.7 * i);
+      close(t.tracker.along, 9.8);
+      for (let i = 1; i <= 50; i++) {
+        const p = t.step(9.8, sign * i * .7, sign === 1 ? 90 : 270);
+        assert.equal(p.drReroute, undefined);
+        assert.equal(p.arrived, false);
+        if (i < 3) close(t.tracker.along, 9.8);
+      }
+      close(t.tracker.along, 45, .35);
+      close(east(t.tracker.snappedGeo), sign * 35, .35);
+      assert.equal(t.source(), 'dr');
+    });
+  }
+
+  test(`${name} never cuts across a hairpin or a remote turn`, () => {
+    for (const shape of [[[0], [10], [10, 2], [0, 2]], [[0], [22], [22, 100]]]) {
+      const t = walk(policy, shape);
+      for (let i = 1; i <= 14; i++) t.step(.7 * i);
+      for (let i = 1; i <= 4; i++) t.step(9.8, .7 * i, 90);
+      assert.ok(t.tracker.along <= (shape.length === 4 ? 12.05 : 9.85));
+      assert.equal(t.index(), 0);
+    }
+  });
+
+  test(`${name} tolerates small compass oscillation but rejects erratic samples`, () => {
+    for (const spread of [30, 31, 100]) {
+      const t = walk(policy);
+      let n = 0, e = 0;
+      for (let i = 0; i < 20; i++) {
+        const h = (i % 2 ? 1 : -1) * spread / 2;
+        n += .7 * Math.cos(h * Math.PI / 180);
+        e += .7 * Math.sin(h * Math.PI / 180);
+        t.step(n, e, (360 + h) % 360);
+      }
+      if (spread === 100) close(t.tracker.along, 0);
+      else assert.ok(t.tracker.along > 13);
+    }
+  });
+
+  test(`${name} backtracks on the same leg after sustained movement only`, () => {
+    const t = walk(policy);
+    for (let i = 1; i <= 50; i++) t.step(.7 * i);
+    for (let i = 1; i <= 30; i++) {
+      const p = t.step(35 - i * .7, 0, 180);
+      if (i <= 2) close(t.tracker.along, 35);
+      assert.equal(p.drReroute, undefined);
+      assert.equal(p.arrived, false);
+    }
+    close(t.tracker.along, 14);
+    close(north(t.tracker.snappedGeo), 14);
+  });
+}
+
+test('weak off-route GPS processed together with a step never eats the step', () => {
+  for (const error of [11, 20, 30]) {
+    const t = walk();
+    for (let i = 1; i <= 20; i++) {
+      const p = t.step(.7 * i, 0, 0, { ...point(.7 * i, 16), accuracy: error });
+      assert.equal(p.rerouteFix, undefined);
+    }
+    close(t.tracker.along, 14);
+  }
+});
+
+test('a repeating GPS coordinate yields to confirmed steps and recovers on real movement', () => {
+  const t = walk();
+  t.gps(0);
+  for (let i = 1; i <= 20; i++) {
+    t.gps(0, 0, 3, 10);
+    t.step(.7 * i);
+    if (i <= 5) close(t.tracker.along, 0);
+  }
+  assert.equal(t.source(), 'dr');
+  assert.ok(t.tracker.along > 7);
+  for (let i = 0; i < 2; i++) assert.equal(t.gps(14).walkingFix, undefined);
+  assert.ok(t.gps(14).walkingFix);
+  close(t.tracker.along, 14);
+});
+
+test('good moving GPS keeps priority; repeated time ticks and bad heading do not simulate movement', () => {
+  const t = walk();
+  for (let i = 1; i <= 20; i++) {
+    assert.ok(t.gps(i * .6, 0, 3, 100).walkingFix);
+    t.step(i * .7);
+    t.wait(10);
+  }
+  close(t.tracker.along, 12);
+  assert.equal(t.source(), 'gps');
+  for (let i = 0; i < 20; i++) {
+    t.gps(12, 0, 3, 100);
+    t.step(14 + .7 * i, 0, null);
+  }
+  close(t.tracker.along, 12);
+  assert.equal(t.source(), 'gps');
+});
+
+test('display consistent lateral GPS without changing progress or issuing a premature reroute', () => {
+  const t = walk();
+  for (let i = 0; i < 4; i++) {
+    const p = t.gps(0, 13);
+    assert.equal(p.rerouteFix, undefined);
+    assert.equal(p.walkingFix, undefined);
+    assert.equal(p.arrived, false);
+  }
+  close(east(t.tracker.snappedGeo), 13);
+  close(t.tracker.along, 0);
+  assert.equal(t.gps(0, 16).rerouteFix, undefined);
+  assert.equal(t.gps(0, 16).rerouteFix, undefined);
+  assert.ok(t.gps(0, 16).rerouteFix);
+});
+
+test('GPS recovery after 210 m of verified step progress still rejects a distant point', () => {
+  const t = walk();
+  for (let i = 1; i <= 300; i++) t.step(.7 * i);
+  for (let i = 0; i < 5; i++) {
+    const p = t.gps(210, 1200);
+    assert.equal(p.walkingFix ?? p.rerouteFix, undefined);
+  }
+  for (let i = 0; i < 2; i++) assert.equal(t.gps(210).walkingFix, undefined);
+  assert.ok(t.gps(210).walkingFix);
+  assert.equal(t.source(), 'gps');
+});
+
+test('resuming a straight route is invariant to collinear vertices, unlike two parallel legs', () => {
+  setNavigationPolicy(v19);
+  for (const accuracy of [8, 9, 10]) {
+    for (const points of [[[0], [40]], [[0], [10], [20], [30], [40]]]) {
+      assert.equal(resumeStepAt({ ...point(3), accuracy }, route, 0, line(points)), 0);
+    }
+    assert.throws(() => resumeStepAt({ ...point(3), accuracy }, route, 0,
+      line([[0], [40], [40, 4], [0, 4]])), /location/);
+  }
+});
+
+for (const policy of [DEFAULT_NAVIGATION_POLICY, v19]) {
+  const name = policy.gps_enabled ? 'GPS fallback' : 'step only';
+  test(`${name} reverse progress cannot cross a transfer boundary`, () => {
+    const steps = [route[0], { type: 'stepGoStraight', fromM: .25, segmentId: 1, floor: 0 }, end];
+    const t = walk(policy, [[0], [60]], steps);
+    for (let i = 1; i <= 30; i++) t.step(.7 * i);
+    assert.equal(t.index(), 1);
+    for (let i = 1; i <= 15; i++) t.step(21 - .7 * i, 0, 180);
+    assert.equal(t.index(), 0);
+    close(t.tracker.along, 10.5);
+    const tracker = new NavigationProgressTracker();
+    const previousFloor = [{ type: 'stepChangeFloor', segmentId: 0, floor: -1 }, ...steps];
+    assert.equal(tracker.backtrack({ geo: point(10), alongDistanceM: 10, routeM: 1/6 }, previousFloor, 2, line([[0], [60]])).nextStep, 1);
+    assert.equal(tracker.backtrack({ geo: point(0), alongDistanceM: 0, routeM: 0 },
+      previousFloor, 1, line([[0], [60]])).nextStep, 1);
+  });
+
+  test(`${name} does not match an empty leg on a different floor`, () => {
+    const transfer = { type: 'stepChangeFloor', fromM: 1, floor: 0, segmentId: 2, toFloor: 1 };
+    const arrival = { ...end, floor: 1, segmentId: 3 };
+    const t = walk(policy, [[0], [0]], [route[0], transfer, arrival]);
+    const p = t.step(.7);
+    assert.equal(p.nextStep, 1);
+    assert.equal(p.arrived, false);
+    assert.equal(t.step(1.4).nextStep, 1);
+    const other = walk(policy, [[0], [0]], [{ ...route[0], floor: -1 }, transfer, arrival]);
+    assert.equal(other.step(.7).nextStep, 0);
+  });
+
+  test(`${name} short gyro bridge cannot extend beyond five metres or survive a gyro gap`, async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: 100000 });
+    setNavigationPolicy(policy);
+    const { default: singleton } = await import('../src/services/AdvancedDeadReckoningService.js');
+    const dr = new singleton.constructor();
+    dr._startSensors = async () => {};
+    await dr.start(point(0));
+    dr._handleOrientation({ type: 'deviceorientationabsolute', alpha: 0 });
+    for (let i = 1; i <= 100; i++) {
+      t.mock.timers.tick(100);
+      dr._handleMotion({ rotationRate: { alpha: 0, beta: 0, gamma: 0 },
+        accelerationIncludingGravity: { x: 0, y: 0, z: 9.8 } });
+      if (i > 50 && i % 5 === 0) dr._processStep();
+    }
+    close(north(dr.geoPosition), 4.9);
+    assert.equal(dr.positionTimestamp, null);
+    dr._handleOrientation({ type: 'deviceorientationabsolute', alpha: 0 });
+    dr._processStep();
+    close(north(dr.geoPosition), 5.6);
+    t.mock.timers.tick(5100);
+    dr._processStep();
+    assert.equal(dr.positionTimestamp, null);
+    dr.stop();
+  });
+}
+
+test('repeating stale samples alone cannot start GPS recovery or override an established marker', () => {
+  const t = walk();
+  for (let i = 0; i < 10; i++) {
+    t.gps(0);
+    for (let j = 0; j < 5; j++) t.wait(40);
+    assert.equal(t.source(), 'gps');
+  }
+  close(t.tracker.along, 0);
+  for (let i = 1; i <= 5; i++) t.gps(2, 12, 14);
+  close(east(t.tracker.snappedGeo), 0);
+});
+
+test('confirmation of a lateral GPS position cannot authorize arrival or replace an unrelated route', () => {
+  const t = walk(v19, [[0], [50]]);
+  for (let i = 0; i < 6; i++) {
+    const p = t.gps(48, 13);
+    assert.equal(p.arrived, false);
+    assert.equal(p.lateralFix, undefined);
+  }
+  close(east(t.tracker.snappedGeo), 0);
+  assert.equal(t.index(), 0);
+});
+
+test('corroborating steps and consistent fixes recover a missed bend outside the initial window', () => {
+  const shape = [[0], [15], [15, 80]];
+  const t = walk(v19, shape);
+  for (let i = 1; i <= 14; i++) t.step(.7 * i);
+  for (let i = 1; i <= 50; i++) t.step(9.8, .7 * i, 90);
+  close(t.tracker.along, 9.8);
+  assert.equal(t.gps(9.8, 35).walkingFix, undefined);
+  assert.equal(t.gps(9.8, 35).walkingFix, undefined);
+  assert.ok(t.gps(9.8, 35).walkingFix);
+  close(t.tracker.along, 50);
+  const still = walk(v19, shape);
+  for (let i = 0; i < 10; i++) assert.equal(still.gps(9.8, 35).walkingFix, undefined);
+  close(still.tracker.along, 0);
+});
+
+test('GPS departure accuracy remains independent when its threshold exceeds the step-progress threshold', () => {
+  const t = walk({ ...v19, gps_progress_accuracy_m: 6 });
+  for (let i = 0; i < 2; i++) assert.equal(t.gps(0, 17, 8).rerouteFix, undefined);
+  assert.ok(t.gps(0, 17, 8).rerouteFix);
+});
+
+test('alternating lateral points cannot move the marker on an inconsistent track', () => {
+  const t = walk();
+  for (let i = 0; i < 6; i++) assert.equal(t.gps(0, i % 2 ? 13 : -13).lateralFix, undefined);
+  close(east(t.tracker.snappedGeo), 0);
+});
+
+test('a stale heading cannot take a bend or start a reroute on gyro alone', () => {
+  const t = walk(v19, [[0], [10], [10, 70]]);
+  for (let i = 1; i <= 14; i++) t.step(.7 * i);
+  for (let i = 0; i < 10; i++) {
+    const accepted = t.tracker.acceptStep({ ...point(9.8, 25), trusted: true, bridged: true }, 0,
+      110000 + i * 500, line([[0], [10], [10, 70]]), 110000 + i * 500, v19, .7);
+    assert.equal(accepted, null);
+    assert.equal(t.tracker.observeDrDeparture({ ...point(9.8, 25), trusted: true, bridged: true },
+      90, line([[0], [10], [10, 70]]), v19, 110000 + i * 500), null);
+  }
+  close(t.tracker.along, 9.8);
+});

@@ -9,6 +9,7 @@ export const DR_MAX_UNCERTAINTY = 1000;
 // requires uninterrupted gyro samples and a small net rotation from the last fix.
 const MAX_GYRO_GAP_MS = 250;
 const MAX_HEADING_ROTATION_DEG = 12;
+const MAX_GYRO_DISTANCE_M = 5;
 const distance = (a, b) => haversineMeters([a.lng, a.lat], [b.lng, b.lat]);
 
 class AdvancedDeadReckoningService {
@@ -97,7 +98,8 @@ class AdvancedDeadReckoningService {
     if (!this.isActive || !Number.isFinite(this.heading)) return null;
     const maxAge = this.policy.heading_max_age_ms;
     if (isFresh(this._headingAt, now, maxAge)) return this.heading;
-    if (!this.policy.gps_enabled && this._headingMotion
+    if (this.walking && this._headingMotion?.tracked
+      && this._headingMotion.extraMeters <= MAX_GYRO_DISTANCE_M
       && isFresh(this._headingAt, now, maxAge * 3)
       && isFresh(this._headingMotion.at, now, MAX_GYRO_GAP_MS)) return this.heading;
     return null;
@@ -119,7 +121,7 @@ class AdvancedDeadReckoningService {
       this._headingMotion = null;
       return;
     }
-    this._headingMotion = { ...motion, at: now, rotation };
+    this._headingMotion = { ...motion, at: now, rotation, tracked: true };
   }
 
   getStepDiagnostics() {
@@ -250,6 +252,7 @@ class AdvancedDeadReckoningService {
   }
 
   _setAnchor({ timestamp = Date.now(), accuracy = this.policy.manual_accuracy_m, trusted = true, mode = 'walk', distanceSinceAnchor = 0 } = {}) {
+    this.stepUsedGyro = false;
     this.walking = !['wheelchair', 'van', 'electric-car'].includes(mode);
     this.maxSpeed = ['van', 'electric-car'].includes(mode) ? 10 : 3;
     this.anchorTimestamp = trusted && isFresh(timestamp, Date.now(), DR_MAX_ANCHOR_AGE) ? timestamp : null;
@@ -336,7 +339,7 @@ class AdvancedDeadReckoningService {
   _handleMotion(e) {
     if (!this.isActive && !this._awaitingMotion) return;
     const receivedAt = Date.now();
-    if (!this.policy.gps_enabled) this._trackHeadingRotation(e.rotationRate, receivedAt);
+    if (this.walking) this._trackHeadingRotation(e.rotationRate, receivedAt);
     if (this._paused) return;
 
     const magnitudeOf = (acc) => acc
@@ -404,7 +407,8 @@ class AdvancedDeadReckoningService {
       }
       this.heading = nextHeading;
       this._headingAt = Date.now();
-      this._headingMotion = { at: this._headingAt, rotation: [0, 0, 0], screenAngle: this._getScreenOrientationAngle() };
+      this._headingMotion = { at: this._headingAt, rotation: [0, 0, 0], extraMeters: 0,
+        screenAngle: this._getScreenOrientationAngle() };
       this._emit('orientationChanged');
     } else if (e.type === 'deviceorientationabsolute' || e.absolute === true
       || Number.isFinite(e.webkitCompassHeading)) {
@@ -419,6 +423,7 @@ class AdvancedDeadReckoningService {
   _processStep() {
     if (!this.walking) return;
     const now = Date.now();
+    this.stepUsedGyro = false;
     this.stepTimestamp = now;
     this.walkedDistance += this.stepLengthMeters;
     if (!this.policy.gps_enabled) this.distanceSinceAnchor += this.stepLengthMeters;
@@ -430,7 +435,12 @@ class AdvancedDeadReckoningService {
       this._emit('anchorNeeded');
       return;
     }
-    const heading = this.getHeading(now);
+    let heading = this.getHeading(now);
+    if (heading !== null && this._headingMotion?.tracked && !isFresh(this._headingAt, now, this.policy.heading_max_age_ms)) {
+      this._headingMotion.extraMeters += this.stepLengthMeters;
+      if (this._headingMotion.extraMeters > MAX_GYRO_DISTANCE_M) heading = null;
+      else this.stepUsedGyro = true;
+    }
     if (!validGeo(this.geoPosition) || heading === null) {
       if (this.policy.gps_enabled) this.positionAccuracy += this.stepLengthMeters;
       this.positionTimestamp = null;

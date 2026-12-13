@@ -1,6 +1,7 @@
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
 import { validGps, GPS_OPTIONS } from './locationQuality.js';
 import { getNavigationProgress, projectPointOnRoute } from './rngNavigation.js';
+import { ambiguousProjection } from './walkingMotion.js';
 
 const KEY = 'rngPausedNavigation';
 export const pauseRouteKey = (route, destination, mode, gender) => JSON.stringify([route, destination, mode, gender]);
@@ -61,11 +62,7 @@ export function resumeStepAt(geo, steps, currentStep, coordinates) {
     throw new Error('location');
   }
   // Nearby parallel or crossing legs cannot be disambiguated by one GPS fix.
-  const alternatives = [
-    projectPointOnRoute([geo.lng, geo.lat], coordinates, { maxAlong: projection.alongDistanceM - 15 }),
-    projectPointOnRoute([geo.lng, geo.lat], coordinates, { minAlong: projection.alongDistanceM + 15 })
-  ];
-  if (alternatives.some(p => p && p.lateralDistanceM <= projection.lateralDistanceM + accuracy * 2)) {
+  if (ambiguousProjection(projection, projection, accuracy * 2)) {
     throw new Error('location');
   }
   // Re-evaluate progress within this floor/segment without skipping a floor confirmation.
