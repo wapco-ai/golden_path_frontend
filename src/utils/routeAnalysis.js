@@ -1,10 +1,11 @@
 import { getSessionFloor } from './sessionFloor.js';
+import { estimateTravelSeconds } from './routeDuration.js';
+import { EARTH_RADIUS_METERS, haversineMeters } from './routeSegments.js';
 
 
 import appConfig from '../config/appConfig.js';
 import { useLangStore } from '../store/langStore.js';
 
-const EARTH_RADIUS_METERS = 6371000;
 const GEOJSON_ROUTE_MATCH_TOLERANCE_METERS = 30;
 const GEOJSON_ROUTE_NODE_SNAP_METERS = 20;
 const DOOR_BOUNDARY_TOLERANCE_METERS = Number(appConfig.doorBoundaryToleranceMeters) || 4;
@@ -102,17 +103,10 @@ export function genderAllowed(nodeGender, selected) {
   return genders.includes(normalizedSelected);
 }
 
+// Graph nodes are stored in [lat, lng] order, GeoJSON in [lng, lat].
 function haversineDistanceMeters(coordA, coordB) {
   if (!coordA || !coordB) return Infinity;
-  const toRad = deg => (deg * Math.PI) / 180;
-  const [lat1, lng1] = coordA;
-  const [lat2, lng2] = coordB;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return EARTH_RADIUS_METERS * c;
+  return haversineMeters([coordA[1], coordA[0]], [coordB[1], coordB[0]]);
 }
 
 function extractRouteCoordinates(geometry) {
@@ -137,7 +131,7 @@ function parseMinutesValue(value) {
       const hours = parseInt(iso[1] || '0', 10);
       const minutes = parseInt(iso[2] || '0', 10);
       const seconds = parseInt(iso[3] || '0', 10);
-      const totalMinutes = hours * 60 + minutes + Math.round(seconds / 60);
+      const totalMinutes = hours * 60 + minutes + seconds / 60;
       return Number.isNaN(totalMinutes) ? null : totalMinutes;
     }
 
@@ -149,7 +143,7 @@ function parseMinutesValue(value) {
           parts.length === 3 ? parts[1] : parts[0],
           parts.length === 3 ? parts[2] : parts.length === 2 ? parts[1] : 0
         ];
-        return hours * 60 + minutes + Math.round(seconds / 60);
+        return hours * 60 + minutes + seconds / 60;
       }
     }
 
@@ -157,14 +151,14 @@ function parseMinutesValue(value) {
     if (match) {
       const parsed = parseFloat(match[1]);
       if (!Number.isNaN(parsed)) {
-        return Math.round(parsed);
+        return parsed;
       }
     }
   }
   return null;
 }
 
-function computeRouteMetrics(pathCoords, properties) {
+function computeRouteMetrics(pathCoords, properties, mode) {
   let distanceMeters = 0;
   if (Array.isArray(pathCoords) && pathCoords.length > 1) {
     for (let i = 1; i < pathCoords.length; i += 1) {
@@ -173,6 +167,8 @@ function computeRouteMetrics(pathCoords, properties) {
   }
 
   if (properties) {
+    const seconds = properties.duration_s ?? properties.durationSeconds;
+    if (Number.isFinite(seconds) && seconds >= 0) return { distanceMeters, estimatedMinutes: seconds / 60 };
     const candidates = [
       properties.estimatedTimeMinutes,
       properties.timeMinutes,
@@ -193,7 +189,7 @@ function computeRouteMetrics(pathCoords, properties) {
     return { distanceMeters, estimatedMinutes: null };
   }
 
-  const estimatedMinutes = Math.max(1, Math.round(distanceMeters / 60));
+  const estimatedMinutes = estimateTravelSeconds(distanceMeters, mode) / 60;
   return { distanceMeters, estimatedMinutes };
 }
 
@@ -622,7 +618,7 @@ function attachLandmarks(path, steps, pois) {
     return (toDeg(Math.atan2(y, x)) + 360) % 360;
   };
 
-  const distLimit = 0.0006; // ~30m in degrees
+  const distLimit = 60; // metres, previously expressed as 0.0006 degrees
   for (let i = 1; i < path.length && i - 1 < steps.length; i++) {
     const start = [path[i - 1][1], path[i - 1][0]];
     const end = [path[i][1], path[i][0]];
@@ -633,7 +629,7 @@ function attachLandmarks(path, steps, pois) {
       const poiBearing = bearing(start, poiCoord);
       let diff = Math.abs(segBearing - poiBearing);
       if (diff > 180) diff = 360 - diff;
-      const dist = Math.hypot(poiCoord[0] - end[0], poiCoord[1] - end[1]);
+      const dist = haversineMeters(poiCoord, end);
       if (diff <= 20 && dist <= distLimit) {
         if (!best || diff < best.diff || (diff === best.diff && dist < best.distance)) {
           best = { name: poi.properties?.name || '', distance: dist, diff };
@@ -642,7 +638,7 @@ function attachLandmarks(path, steps, pois) {
     });
     if (best) {
       steps[i - 1].landmark = best.name;
-      steps[i - 1].landmarkDistance = Math.round(best.distance * 100000);
+      steps[i - 1].landmarkDistance = Math.round(best.distance);
     }
   }
 }
@@ -1133,7 +1129,8 @@ export function analyzeRoute(origin, destination, geoData, transportMode = 'walk
         }
       };
 
-      const { distanceMeters, estimatedMinutes } = computeRouteMetrics(pathCoords, feature.properties || {});
+      const { distanceMeters, estimatedMinutes } = computeRouteMetrics(pathCoords, feature.properties || {}, transportMode);
+      geo.properties = { distanceMeters, durationSeconds: estimatedMinutes == null ? undefined : estimatedMinutes * 60 };
       const sahns = extractSahnSequence(pathCoords, navigablePolygons);
 
       candidates.push({
@@ -1384,7 +1381,9 @@ export function analyzeRoute(origin, destination, geoData, transportMode = 'walk
 
     attachLandmarks(rPath, rSteps, pois);
 
-    const metrics = computeRouteMetrics(rPath, null);
+    const metrics = computeRouteMetrics(rPath, null, transportMode);
+    rGeo.properties = { distanceMeters: metrics.distanceMeters,
+      durationSeconds: metrics.estimatedMinutes == null ? undefined : metrics.estimatedMinutes * 60 };
 
     return {
       path: rPath,
@@ -1413,7 +1412,7 @@ export function analyzeRoute(origin, destination, geoData, transportMode = 'walk
   const mainSahns = extractSahnSequence(mainRoute.path, navigablePolygons);
 
   if (mainRoute.estimatedMinutes == null || mainRoute.distanceMeters == null) {
-    const mainMetrics = computeRouteMetrics(mainRoute.path, null);
+    const mainMetrics = computeRouteMetrics(mainRoute.path, null, transportMode);
     if (mainRoute.distanceMeters == null) {
       mainRoute.distanceMeters = mainMetrics.distanceMeters;
     }

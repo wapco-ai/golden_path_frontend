@@ -7,9 +7,17 @@ import { useIntl } from 'react-intl';
 import { toast } from 'react-toastify';
 import QRCode from 'qrcode';
 import '../AdminPanel/Amain.css';
+import './AdminResponsive.css';
 import logo from '../assets/images/logo2.png';
 import 'react-datepicker/dist/react-datepicker.css';
 import { toJalaali, toGregorian } from 'jalaali-js';
+import { currentTehranJalali, jalaliMonthLength, jalaliMonthStart, jalaliToGregorianDay } from '../utils/signedUserDates.js';
+import { buildIsoFromJalaliDateTime, convertIsoToJalaliDateTime, presetScope, tempAreaTimes } from './restrictionDates.js';
+import { geometryUpdate, existingPrayerRules, existingTimeRules } from './tempAreaRules.js';
+import { dashboardBars } from './dashboardBars.js';
+import { getRuntimeCapabilities } from '../services/navigationPolicy.js';
+import { collectUserRows, todayCommentStats } from './adminReports.js';
+import { listAdminComments } from '../services/adminCommentsService.js';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import PagesManage from './Pagesmanage';
@@ -74,8 +82,7 @@ import {
   updateTempBlockArea,
   deleteTempBlockArea,
   getTempBlockArea,
-  stopTempBlockArea,
-  extendTempBlockArea
+  stopTempBlockArea
 } from '../services/tempBlockAreasService';
 import {
   fetchDashboardSummary,
@@ -377,6 +384,7 @@ const getApiErrorMessage = (error, fallbackMessage = '') => error?.response?.dat
   || fallbackMessage;
 
 const DASHBOARD_RANGE_MAP = {
+  'امروز': 'today',
   'هفته اخیر': 'week',
   'ماه اخیر': 'month',
   'سه ماه اخیر': 'quarter',
@@ -405,14 +413,6 @@ const getDoorAreaIdValue = (properties, keys) => {
   }
 
   return null;
-};
-
-const mapCommentFilterToRange = (label) => {
-  if (label === 'امروز') {
-    return 'week';
-  }
-
-  return mapTimeFilterToRange(label);
 };
 
 const buildYAxisLabelsFromMax = (maxValue) => {
@@ -1296,8 +1296,8 @@ const Amain = () => {
   });
   const [searchTerm, setSearchTerm] = useState('');
   const currentJalaliDate = useMemo(() => {
-    const now = new Date();
-    return toJalaali(now.getFullYear(), now.getMonth() + 1, now.getDate());
+    const { year: jy, month: jm, day: jd } = currentTehranJalali();
+    return { jy, jm, jd };
   }, []);
   const [selectedDate, setSelectedDate] = useState(new Date());
 
@@ -1343,6 +1343,19 @@ const Amain = () => {
   const [isLoadingRecentUsers, setIsLoadingRecentUsers] = useState(false);
   const contentRef = useRef(null);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const close = () => setDrawerOpen(false);
+    const escape = event => { if (event.key === 'Escape') close(); };
+    const mobile = window.matchMedia('(max-width: 1023px)');
+    mobile.addEventListener('change', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      mobile.removeEventListener('change', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [drawerOpen]);
   const [isLocationMarkerMode, setIsLocationMarkerMode] = useState(false);
   const [isCreatingDoor, setIsCreatingDoor] = useState(false);
   const [isPlaceCovered, setIsPlaceCovered] = useState(null);
@@ -1366,8 +1379,7 @@ const Amain = () => {
   const [isTempAreaEditModalOpen, setIsTempAreaEditModalOpen] = useState(false);
   const [tempAreaName, setTempAreaName] = useState('');
   const [tempAreaDescription, setTempAreaDescription] = useState('');
-  const [tempAreaValidFrom, setTempAreaValidFrom] = useState('');
-  const [tempAreaValidTo, setTempAreaValidTo] = useState('');
+  const [originalTempArea, setOriginalTempArea] = useState(null);
   const [tempAreaStartTime, setTempAreaStartTime] = useState('');
   const [tempAreaEndTime, setTempAreaEndTime] = useState('');
   const [tempAreaSelectedStartDate, setTempAreaSelectedStartDate] = useState(null);
@@ -1859,6 +1871,7 @@ const Amain = () => {
   const [isSendingSupport, setIsSendingSupport] = useState(false);
 
   const [prayerSelectedJalaliDate, setPrayerSelectedJalaliDate] = useState(null);
+  const [prayerPreset, setPrayerPreset] = useState('همه روزها');
   const [prayerSelectedJalaliEndDate, setPrayerSelectedJalaliEndDate] = useState(null);
   const [prayerRestrictionFormOpen, setPrayerRestrictionFormOpen] = useState(false);
   const [selectedPrayerEvents, setSelectedPrayerEvents] = useState([]);
@@ -1994,8 +2007,9 @@ const Amain = () => {
   // Prayer restriction states for the modal
   const [editPrayerRestrictionFormOpen, setEditPrayerRestrictionFormOpen] = useState(false);
   const [editIsPrayerDateFilterOpen, setEditIsPrayerDateFilterOpen] = useState(false);
-  const [editPrayerCalendarDate, setEditPrayerCalendarDate] = useState({ year: 1403, month: 1 });
+  const [editPrayerCalendarDate, setEditPrayerCalendarDate] = useState(() => currentTehranJalali());
   const [editPrayerSelectedJalaliDate, setEditPrayerSelectedJalaliDate] = useState(null);
+  const [editPrayerPreset, setEditPrayerPreset] = useState('همه روزها');
   const [editSelectedPrayerEvents, setEditSelectedPrayerEvents] = useState([]);
   const [editPrayerBeforeMinutes, setEditPrayerBeforeMinutes] = useState('');
   const [editPrayerAfterMinutes, setEditPrayerAfterMinutes] = useState('');
@@ -2059,8 +2073,9 @@ const Amain = () => {
   ]);
   const [culturalLimitAllHours, setCulturalLimitAllHours] = useState(false);
   const [isCulturalPrayerDateFilterOpen, setIsCulturalPrayerDateFilterOpen] = useState(false);
-  const [culturalPrayerCalendarDate, setCulturalPrayerCalendarDate] = useState({ year: 1403, month: 1 });
+  const [culturalPrayerCalendarDate, setCulturalPrayerCalendarDate] = useState(() => currentTehranJalali());
   const [culturalPrayerSelectedJalaliDate, setCulturalPrayerSelectedJalaliDate] = useState(null);
+  const [culturalPrayerPreset, setCulturalPrayerPreset] = useState('همه روزها');
   const [culturalPrayerRestrictionFormOpen, setCulturalPrayerRestrictionFormOpen] = useState(false);
   const [culturalSelectedPrayerEvents, setCulturalSelectedPrayerEvents] = useState([]);
   const [culturalPrayerBeforeMinutes, setCulturalPrayerBeforeMinutes] = useState('');
@@ -2577,13 +2592,22 @@ const Amain = () => {
     placeType: selectedPlaceType || null
   });
 
-  const normalizeTimeRestrictions = (restrictions = []) => restrictions.map((restriction) => ({
-    date: restriction?.date || restriction?.title || restriction?.date_scope || '',
-    isoDateScope: restriction?.isoDateScope || restriction?.date_scope || '',
-    gender: restriction?.gender || restriction?.allowed_genders || [],
-    timePairs: restriction?.timePairs || restriction?.time_pairs || restriction?.time_ranges || [],
-    limitAllHours: restriction?.limitAllHours ?? restriction?.all_hours ?? false
-  }));
+  const normalizeTimeRestrictions = (restrictions = []) => {
+    // The API can return the same complete rule once per individual time range.
+    const seen = new Set();
+    return restrictions.map((restriction) => ({
+      date: restriction?.date || restriction?.title || restriction?.date_scope || '',
+      isoDateScope: restriction?.isoDateScope || restriction?.date_scope || '',
+      gender: restriction?.gender || restriction?.allowed_genders || [],
+      timePairs: restriction?.timePairs || restriction?.time_pairs || restriction?.time_ranges || [],
+      limitAllHours: restriction?.limitAllHours ?? restriction?.all_hours ?? false
+    })).filter(rule => {
+      const key = JSON.stringify(rule);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
 
   const normalizePrayerRestrictions = (restrictions = []) => {
     const seen = new Set();
@@ -2628,11 +2652,7 @@ const Amain = () => {
   };
 
   const buildCulturalTimeRestrictionsPayload = () => culturalTimeRestrictions.map((restriction) => ({
-    date_scope: restriction?.isoDateScope?.length
-      ? restriction.isoDateScope
-      : restriction?.date_scope?.length
-        ? restriction.date_scope
-        : buildDateScopeIso(restriction?.date),
+    date_scope: normalizeDateScopeArray(restriction.isoDateScope || restriction.date_scope, restriction.date),
     gender: Array.isArray(restriction?.gender)
       ? restriction.gender.map(normalizeGenderValue).filter(Boolean)
       : [],
@@ -2648,11 +2668,11 @@ const Amain = () => {
         }))
         : [],
     all_hours: Boolean(restriction?.limitAllHours ?? restriction?.all_hours)
-  })).filter((restriction) => restriction.date_scope?.length);
+  }));
 
   const normalizeDateScopeArray = (dateScopeValue, fallbackDate) => {
-    if (Array.isArray(dateScopeValue)) return dateScopeValue;
-    if (typeof dateScopeValue === 'string' && dateScopeValue.length) return [dateScopeValue];
+    if (Array.isArray(dateScopeValue) && dateScopeValue.length) return dateScopeValue;
+    if (typeof dateScopeValue === 'string' && dateScopeValue.length) return buildDateScopeIso(dateScopeValue);
 
     const derived = buildDateScopeIso(fallbackDate);
     return Array.isArray(derived) ? derived : [];
@@ -2709,7 +2729,8 @@ const Amain = () => {
       } = getPrayerRestrictionParts(restriction);
       const eventLabels = normalizedEvents.map(prayerEventValueToLabel);
 
-      if (seen.has(dedupKey) || !dateScope?.length) return acc;
+      if (!dateScope?.length) throw new Error('تاریخ محدودیت اوقات شرعی معتبر نیست.');
+      if (seen.has(dedupKey)) return acc;
       seen.add(dedupKey);
 
       acc.push({
@@ -3094,73 +3115,9 @@ const Amain = () => {
   };
   const [barData, setBarData] = useState([]);
 
-  const generateBarData = (filter) => {
-    const now = new Date();
-    const currentJalali = toJalaali(now.getFullYear(), now.getMonth() + 1, now.getDate());
-    const jalaliMonths = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
-
-    switch (filter) {
-      case 'هفته اخیر':
-        return [
-          { day: 'شنبه', value: 70, count: 175, label: 'شنبه' },
-          { day: 'یکشنبه', value: 45, count: 112, label: 'یکشنبه' },
-          { day: 'دوشنبه', value: 85, count: 213, label: 'دوشنبه' },
-          { day: 'سه شنبه', value: 60, count: 150, label: 'سه شنبه' },
-          { day: 'چهارشنبه', value: 30, count: 75, label: 'چهارشنبه' },
-          { day: 'پنجشنبه', value: 90, count: 225, label: 'پنجشنبه' },
-          { day: 'جمعه', value: 50, count: 125, label: 'جمعه' }
-        ];
-
-      case 'ماه اخیر':
-        const currentMonth = jalaliMonths[currentJalali.jm - 1];
-        return [
-          { day: `هفته اول ${currentMonth}`, value: 65, count: 650, label: 'هفته اول' },
-          { day: `هفته دوم ${currentMonth}`, value: 80, count: 800, label: 'هفته دوم' },
-          { day: `هفته سوم ${currentMonth}`, value: 55, count: 550, label: 'هفته سوم' },
-          { day: `هفته چهارم ${currentMonth}`, value: 75, count: 750, label: 'هفته چهارم' }
-        ];
-
-      case 'سه ماه اخیر':
-        const last3Months = [];
-        for (let i = 2; i >= 0; i--) {
-          const monthIndex = (currentJalali.jm - 1 - i + 12) % 12;
-          last3Months.push(jalaliMonths[monthIndex]);
-        }
-
-        return last3Months.map((month, index) => ({
-          day: month,
-          value: [70, 60, 80][index],
-          count: [2800, 2400, 3200][index],
-          label: month
-        }));
-
-      case 'سال اخیر':
-        const yearData = [
-          { value: 60, count: 500 },  // فروردین
-          { value: 65, count: 1950 },  // اردیبهشت
-          { value: 70, count: 2100 },  // خرداد
-          { value: 75, count: 2250 },  // تیر
-          { value: 80, count: 2400 },  // مرداد
-          { value: 85, count: 2550 },  // شهریور
-          { value: 90, count: 2700 },  // مهر
-          { value: 85, count: 2550 },  // آبان
-          { value: 80, count: 2400 },  // آذر
-          { value: 75, count: 2250 },  // دی
-          { value: 70, count: 2100 },  // بهمن
-          { value: 65, count: 1950 }   // اسفند
-        ];
-
-        return jalaliMonths.map((month, index) => ({
-          day: month,
-          value: yearData[index].value,
-          count: yearData[index].count,
-          label: month
-        }));
-
-      default:
-        return generateBarData('هفته اخیر');
-    }
-  };
+  const visitsRequest = useRef(0);
+  const commentsRequest = useRef(0);
+  const recentUsersRequest = useRef(0);
 
   const getYAxisLabels = (filter) => {
     const overrideLabels = barChartYAxisOverrides[filter];
@@ -3201,46 +3158,17 @@ const Amain = () => {
   }, []);
 
   const loadUserVisits = useCallback(async (filter = barChartTimeFilter) => {
+    const requestId = ++visitsRequest.current;
+    setBarData([]);
     setIsLoadingBarChart(true);
     setSelectedBar(null);
     try {
       const data = await fetchDashboardUserVisits({ range: mapTimeFilterToRange(filter) });
+      if (requestId !== visitsRequest.current) return;
+      if (data?.labels == null && !data?.data?.length) return;
+      const normalizedBars = dashboardBars(data, mapTimeFilterToRange(filter));
 
-      let normalizedBars = [];
-
-      if (filter === 'ماه اخیر' && data?.labels && data?.labels.length > 0) {
-        // Group daily data into weeks for month view
-        const weeklyData = [];
-        const daysPerWeek = 7;
-        const totalDays = data.labels.length;
-        const totalWeeks = Math.ceil(totalDays / daysPerWeek);
-        const weekNames = ['هفته اول', 'هفته دوم', 'هفته سوم', 'هفته چهارم', 'هفته پنجم'];
-
-        for (let week = 0; week < totalWeeks; week++) {
-          const weekStart = week * daysPerWeek;
-          const weekEnd = Math.min(weekStart + daysPerWeek, totalDays);
-          let weekTotal = 0;
-
-          for (let day = weekStart; day < weekEnd; day++) {
-            weekTotal += Number(data?.data?.[day]) || 0;
-          }
-
-          weeklyData.push({
-            day: weekNames[week],
-            label: weekNames[week],
-            count: weekTotal
-          });
-        }
-        normalizedBars = weeklyData;
-      } else {
-        normalizedBars = (data?.labels || []).map((label, index) => ({
-          day: label,
-          label,
-          count: Number(data?.data?.[index]) || 0
-        }));
-      }
-
-      setBarData(normalizedBars.length ? normalizedBars : generateBarData(filter));
+      setBarData(normalizedBars);
 
       const actualMax = Math.max(
         0,
@@ -3260,28 +3188,34 @@ const Amain = () => {
         }));
       }
     } catch (error) {
-      console.error('خطا در دریافت آمار بازدید کاربران', error);
-      toast.error('خطا در دریافت آمار بازدید کاربران');
-      setBarData(generateBarData(filter));
+      if (requestId !== visitsRequest.current) return;
+      console.error('خطا در دریافت آمار مسیریابی', error);
+      toast.error('خطا در دریافت آمار مسیریابی');
     } finally {
-      setIsLoadingBarChart(false);
+      if (requestId === visitsRequest.current) setIsLoadingBarChart(false);
     }
   }, [barChartTimeFilter]);
 
   const loadCommentStats = useCallback(async (filter = pieChartTimeFilter) => {
+    const requestId = ++commentsRequest.current;
     setIsLoadingCommentStats(true);
     try {
-      const data = await fetchDashboardCommentStats({ range: mapCommentFilterToRange(filter) });
+      const data = filter === 'امروز' && !getRuntimeCapabilities().dashboard_today
+        ? await todayCommentStats(listAdminComments)
+        : await fetchDashboardCommentStats({ range: mapTimeFilterToRange(filter) });
+      if (requestId !== commentsRequest.current) return;
       setCommentStats({
         total: data?.total ?? 0,
         approved: data?.approved ?? 0,
         rejected: data?.rejected ?? 0
       });
     } catch (error) {
+      if (requestId !== commentsRequest.current) return;
+      setCommentStats({ total: '—', approved: '—', rejected: '—' });
       console.error('خطا در دریافت آمار دیدگاه‌ها', error);
       toast.error('خطا در دریافت آمار دیدگاه‌ها');
     } finally {
-      setIsLoadingCommentStats(false);
+      if (requestId === commentsRequest.current) setIsLoadingCommentStats(false);
     }
   }, [pieChartTimeFilter]);
 
@@ -3318,9 +3252,11 @@ const Amain = () => {
     pageSize = itemsPerPage,
     search = ''
   } = {}) => {
+    const requestId = ++recentUsersRequest.current;
     setIsLoadingRecentUsers(true);
     try {
       const data = await fetchDashboardRecentUsers({ page, pageSize, search });
+      if (requestId !== recentUsersRequest.current) return false;
       const normalizedUsers = Array.isArray(data?.data) ? data.data : [];
 
       setUsers(normalizedUsers.map(normalizeRecentUser));
@@ -3343,11 +3279,12 @@ const Amain = () => {
       }
       return true;
     } catch (error) {
+      if (requestId !== recentUsersRequest.current) return false;
       console.error('خطا در دریافت کاربران اخیر', error);
       toast.error('خطا در دریافت کاربران اخیر');
       return false;
     } finally {
-      setIsLoadingRecentUsers(false);
+      if (requestId === recentUsersRequest.current) setIsLoadingRecentUsers(false);
     }
   }, [itemsPerPage]);
 
@@ -4084,6 +4021,9 @@ const Amain = () => {
     }
 
     await saveCulturalForm(async (draft, reportStatus) => {
+      const timeRestrictionsPayload = buildCulturalTimeRestrictionsPayload();
+      if (timeRestrictionsPayload.some(rule => !rule.date_scope.length)) throw new Error('تاریخ محدودیت معتبر نیست.');
+      const prayerRestrictionsPayload = buildCulturalPrayerRestrictionsPayload();
       const uploadedFiles = await uploadCulturalFiles(culturalFiles, editingCulturalId, draft, reportStatus);
 
       const attachments = buildAttachmentPayload(uploadedFiles);
@@ -4093,8 +4033,6 @@ const Amain = () => {
         (subGroup) => String(subGroup.value) === String(culturalPlaceSubcategory)
       );
 
-      const timeRestrictionsPayload = buildCulturalTimeRestrictionsPayload();
-      const prayerRestrictionsPayload = buildCulturalPrayerRestrictionsPayload();
       const translationsPayload = buildCulturalTranslationsPayload(attachments);
       const settingsPayload = buildSettingsPayload();
 
@@ -4466,7 +4404,7 @@ const Amain = () => {
     setCulturalLimitAllHours(false);
 
     // Prayer calendar states (already handled above with initial state)
-    setCulturalPrayerCalendarDate({ year: 1403, month: 1 });
+    setCulturalPrayerCalendarDate(currentTehranJalali());
     setCulturalPrayerSelectedJalaliDate(null);
     setCulturalPrayerTimeRestrictionsList([]);
   };
@@ -4736,6 +4674,7 @@ const Amain = () => {
     const newRestriction = {
       id: Date.now(),
       date: getCulturalRestrictionTitle(),
+      isoDateScope: buildDateScopeIso(getCulturalRestrictionTitle()),
       gender: [...culturalSelectedGenderRestrictions],
       timePairs: culturalLimitAllHours
         ? [{ start: '00:00', end: '23:59' }]
@@ -5318,6 +5257,7 @@ const Amain = () => {
         prayer_restrictions: buildCulturalPrayerRestrictionsPayload()
       };
 
+      if (settingsAndRestrictions.time_restrictions.some(rule => !rule.date_scope.length)) throw new Error('تاریخ محدودیت معتبر نیست.');
       if (!draft.createdPoiId) {
         if (!culturalFiles.length) reportStatus({ phase: 'finalizing' });
         const createdItem = await createCulturalItem({
@@ -7518,7 +7458,10 @@ const Amain = () => {
     };
   }, [map, isDoorAccessLayerActive, isDoorBulkSelectMode, getDoorIdFromFeature, sanitizeFeatureForSelection]);
 
+  const exportBusy = useRef(false);
   const handleExportAllUsers = async () => {
+    if (exportBusy.current) return;
+    exportBusy.current = true;
     try {
       // Dynamically load SheetJS from CDN
       if (typeof window.XLSX === 'undefined') {
@@ -7533,7 +7476,7 @@ const Amain = () => {
 
       const XLSX = window.XLSX;
 
-      const allUsers = users;
+      const allUsers = (await collectUserRows(fetchDashboardRecentUsers, { search: searchTerm })).map(normalizeRecentUser);
 
       const data = allUsers.map(user => [
         user.fullName,
@@ -7662,6 +7605,8 @@ const Amain = () => {
     } catch (error) {
       console.error('خطا در ایجاد گزارش:', error);
       toast.error('خطا در ایجاد گزارش');
+    } finally {
+      exportBusy.current = false;
     }
   };
 
@@ -7874,6 +7819,7 @@ const Amain = () => {
     const newRestriction = {
       id: Date.now(),
       date: getEditRestrictionTitle(),
+      isoDateScope: buildDateScopeIso(getEditRestrictionTitle()),
       gender: [...editSelectedGenderRestrictions],
       timePairs: editLimitAllHours
         ? [{ start: '00:00', end: '23:59' }]
@@ -7943,13 +7889,9 @@ const Amain = () => {
       events: [...editSelectedPrayerEvents],
       before: String(editPrayerBeforeMinutes),
       after: String(editPrayerAfterMinutes),
-      date: editPrayerSelectedJalaliDate ? `روز ${editPrayerSelectedJalaliDate.day} ${getJalaliMonthName(editPrayerSelectedJalaliDate.month)} ${editPrayerSelectedJalaliDate.year}` : 'همه روزها',
-      isoDateScope: buildDateScopeIso(
-        editPrayerSelectedJalaliDate
-          ? `روز ${editPrayerSelectedJalaliDate.day} ${getJalaliMonthName(editPrayerSelectedJalaliDate.month)} ${editPrayerSelectedJalaliDate.year}`
-          : 'همه روزها',
-        editPrayerSelectedJalaliDate
-      ),
+      date: editPrayerSelectedJalaliDate ? 'روز ' + formatJalaliDateLabel(editPrayerSelectedJalaliDate) : editPrayerPreset,
+      isoDateScope: editPrayerSelectedJalaliDate
+        ? [jalaliDatePartsToIso(editPrayerSelectedJalaliDate)] : presetScope(editPrayerPreset),
       title
     };
 
@@ -8420,16 +8362,10 @@ const Amain = () => {
       return;
     }
 
-    const payload = {
-      floor: floorLabelToValue(mapFloor),
-      restrict_type: selectedFeatureProperties?.restrict_type || selectedFeatureProperties?.restrictType || 'close',
-      geom_geojson_4326: normalizedGeometry,
-      reason: selectedFeatureProperties?.reason ?? selectedFeatureProperties?.description ?? null
-    };
-
     try {
       setIsSavingTempAreaGeometry(true);
-      await updateTempBlockArea(selectedTempAreaId, payload);
+      const details = await getTempBlockArea(selectedTempAreaId);
+      await updateTempBlockArea(selectedTempAreaId, geometryUpdate(details, selectedTempAreaId, normalizedGeometry));
       applyTempAreaGeometryToSelection(normalizedGeometry);
       toast.success('تغییرات راس‌های محدوده موقت ذخیره شد');
       setIsTempAreaGeometryDirty(false);
@@ -8470,64 +8406,22 @@ const Amain = () => {
     setSelectedEditableFeature
   ]);
 
-  const formatDateTimeLocal = (value) => {
-    if (!value) return '';
-
-    const date = new Date(value);
-
-    if (Number.isNaN(date.getTime())) return '';
-
-    return date.toISOString().slice(0, 16);
-  };
-
-  const convertIsoToJalaliDateTime = (value) => {
-    if (!value) return { date: null, time: '' };
-
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return { date: null, time: '' };
-
-    const jalali = toJalaali(date.getFullYear(), date.getMonth() + 1, date.getDate());
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-
-    return {
-      date: { year: jalali.jy, month: jalali.jm, day: jalali.jd },
-      time: `${hours}:${minutes}`
-    };
-  };
-
-  const buildIsoFromJalaliDateTime = (dateParts, time) => {
-    if (!dateParts || !time) return '';
-
-    const [hours, minutes] = time.split(':');
-    if (hours === undefined || minutes === undefined) return '';
-
-    const { gy, gm, gd } = toGregorian(dateParts.year, dateParts.month, dateParts.day);
-    const isoDate = new Date(Date.UTC(gy, gm - 1, gd, Number(hours), Number(minutes)));
-
-    if (Number.isNaN(isoDate.getTime())) return '';
-
-    return isoDate.toISOString();
-  };
+  const tempAreaValidFrom = buildIsoFromJalaliDateTime(
+    tempAreaSelectedStartDate, tempAreaStartTime, originalTempArea?.valid_from
+  );
+  const tempAreaValidTo = buildIsoFromJalaliDateTime(
+    tempAreaSelectedEndDate, tempAreaEndTime, originalTempArea?.valid_to
+  );
 
   const formatTempAreaDateLabel = (dateParts, time) => {
     if (!dateParts || !time) return 'انتخاب تاریخ';
     return `روز ${dateParts.day} ${getJalaliMonthName(dateParts.month)} ${dateParts.year} - ${time}`;
   };
 
-  useEffect(() => {
-    setTempAreaValidFrom(buildIsoFromJalaliDateTime(tempAreaSelectedStartDate, tempAreaStartTime));
-  }, [tempAreaSelectedStartDate, tempAreaStartTime]);
-
-  useEffect(() => {
-    setTempAreaValidTo(buildIsoFromJalaliDateTime(tempAreaSelectedEndDate, tempAreaEndTime));
-  }, [tempAreaSelectedEndDate, tempAreaEndTime]);
-
   const resetTempAreaFormState = useCallback(() => {
     setTempAreaName('');
     setTempAreaDescription('');
-    setTempAreaValidFrom('');
-    setTempAreaValidTo('');
+    setOriginalTempArea(null);
     setTempAreaStartTime('');
     setTempAreaEndTime('');
     setTempAreaSelectedStartDate(null);
@@ -8551,8 +8445,6 @@ const Amain = () => {
 
     setTempAreaName(normalizedData.title || '');
     setTempAreaDescription(normalizedData.description || '');
-    setTempAreaValidFrom(formatDateTimeLocal(normalizedData.valid_from));
-    setTempAreaValidTo(formatDateTimeLocal(normalizedData.valid_to));
     setTempAreaSelectedStartDate(start.date);
     setTempAreaStartTime(start.time);
     setTempAreaSelectedEndDate(end.date);
@@ -8565,7 +8457,7 @@ const Amain = () => {
     setTempAreaPrayerAfter(prayerState.after || '');
     setTempAreaIsActive(Boolean(normalizedData.is_active ?? true));
     tempAreaDraftGeometryRef.current = geometryOverride || normalizedData.geometry || tempAreaDraftGeometryRef.current;
-  }, [convertIsoToJalaliDateTime, formatDateTimeLocal]);
+  }, []);
 
   const handleOpenTempAreaEditModal = async () => {
     if (!isTempAreaLayerActive) {
@@ -8580,6 +8472,7 @@ const Amain = () => {
 
     setTempAreaFormMode('edit');
     setTempAreaFlowState(TEMP_AREA_FLOW_STATES.editing);
+    setOriginalTempArea(null);
     tempAreaDraftGeometryRef.current = null;
 
     const prefillData = normalizeTempAreaData(selectedFeatureProperties || {});
@@ -8590,8 +8483,11 @@ const Amain = () => {
       setIsLoadingTempAreaDetails(true);
       const tempAreaDetails = await getTempBlockArea(selectedTempAreaId);
       const normalizedDetails = normalizeTempAreaData(tempAreaDetails);
+      setOriginalTempArea({ ...normalizedDetails, id: selectedTempAreaId, details: tempAreaDetails });
       populateTempAreaFormFromData(normalizedDetails, normalizedDetails.geometry || selectedEditableFeature?.features?.[0]?.geometry);
     } catch (error) {
+      setIsTempAreaEditModalOpen(false);
+      resetTempAreaFormState();
       toast.error(error?.message || 'دریافت اطلاعات محدوده موقت ناموفق بود');
     } finally {
       setIsLoadingTempAreaDetails(false);
@@ -8601,13 +8497,14 @@ const Amain = () => {
   const handleSaveTempAreaDetails = async () => {
     const isEditMode = tempAreaFormMode === 'edit';
 
-    if (isEditMode && (!selectedEditableFeature || !selectedTempAreaId)) {
+    if (isTempAreaFormDisabled) return;
+    if (isEditMode && (!selectedEditableFeature || !selectedTempAreaId || originalTempArea?.id !== selectedTempAreaId)) {
       toast.error('هیچ محدوده موقتی برای ویرایش انتخاب نشده است');
       return;
     }
 
     const geometry = isEditMode
-      ? (tempAreaMoveGeometry || selectedEditableFeature?.features?.[0]?.geometry)
+      ? (tempAreaMoveGeometry || tempAreaDraftGeometryRef.current || selectedEditableFeature?.features?.[0]?.geometry)
       : (tempAreaDraftGeometryRef.current || buildTempAreaGeometry(tempAreaVertices));
 
     if (!geometry || geometry.type !== 'Polygon') {
@@ -8625,20 +8522,42 @@ const Amain = () => {
       return;
     }
 
-    const payload = {
-      floor: floorLabelToValue(mapFloor),
-      title: tempAreaName?.trim() || null,
-      reason: tempAreaDescription?.trim() || null,
-      is_active: tempAreaIsActive,
-      valid_from: tempAreaValidFrom ? new Date(tempAreaValidFrom).toISOString() : null,
-      valid_to: tempAreaValidTo ? new Date(tempAreaValidTo).toISOString() : null,
-      geom_geojson_4326: geometry,
-      prayer_rules: buildPrayerRulesPayload(tempAreaPrayerEvents, tempAreaPrayerBefore, tempAreaPrayerAfter)
-    };
+    if (Date.parse(tempAreaValidFrom) >= Date.parse(tempAreaValidTo)) {
+      toast.error('زمان پایان محدوده باید بعد از شروع باشد.');
+      return;
+    }
+    if ((!tempAreaName.trim() && (!isEditMode || originalTempArea.title)) ||
+        (!tempAreaDescription.trim() && (!isEditMode || originalTempArea.description))) {
+      toast.error('عنوان و توضیحات محدوده را وارد کنید.');
+      return;
+    }
 
     try {
       setIsSavingTempAreaDetails(true);
-
+      const original = originalTempArea?.details;
+      const oldPrayer = originalTempArea?.prayer_state;
+      const preservePrayer = isEditMode && original?.prayer_restrictions?.length
+        && oldPrayer?.before === tempAreaPrayerBefore && oldPrayer?.after === tempAreaPrayerAfter
+        && oldPrayer.events.length === tempAreaPrayerEvents.length
+        && oldPrayer.events.every(event => tempAreaPrayerEvents.includes(event));
+      const unchangedDates = isEditMode && tempAreaValidFrom === originalTempArea.valid_from
+        && tempAreaValidTo === originalTempArea.valid_to;
+      const savedRules = unchangedDates && original?.time_restrictions?.length
+        ? existingTimeRules(original.time_restrictions) : [];
+      const customRules = savedRules.some(rule => rule.attrs.mode !== 'derived_from_valid_from_to');
+      const payload = {
+        floor: floorLabelToValue(mapFloor),
+        title: tempAreaName.trim() || undefined,
+        reason: tempAreaDescription.trim() || undefined,
+        is_active: tempAreaIsActive,
+        valid_from: tempAreaValidFrom,
+        valid_to: tempAreaValidTo,
+        geom_geojson_4326: geometry,
+        time_restrictions: customRules ? savedRules : tempAreaTimes(tempAreaValidFrom, tempAreaValidTo),
+        ...(preservePrayer
+          ? { prayer_restrictions: existingPrayerRules(original.prayer_restrictions) }
+          : { prayer_rules: buildPrayerRulesPayload(tempAreaPrayerEvents, tempAreaPrayerBefore, tempAreaPrayerAfter) })
+      };
       if (isEditMode) {
         await updateTempBlockArea(selectedTempAreaId, payload);
         toast.success('اطلاعات محدوده موقت با موفقیت به‌روزرسانی شد');
@@ -8719,15 +8638,9 @@ const Amain = () => {
       return;
     }
 
-    const payload = {
-      floor: floorLabelToValue(mapFloor),
-      restrict_type: 'close',
-      geom_geojson_4326: currentGeometry,
-      reason: selectedFeatureProperties?.reason ?? selectedFeatureProperties?.description ?? null
-    };
-
     try {
-      await updateTempBlockArea(selectedTempAreaId, payload);
+      const details = await getTempBlockArea(selectedTempAreaId);
+      await updateTempBlockArea(selectedTempAreaId, geometryUpdate(details, selectedTempAreaId, currentGeometry));
       toast.success('جابجایی محدوده موقت با موفقیت ذخیره شد');
       refreshActiveEditableLayerTiles();
     } catch (error) {
@@ -8774,16 +8687,20 @@ const Amain = () => {
       return;
     }
 
-    const payload = {
-      valid_from: tempAreaValidFrom ? new Date(tempAreaValidFrom).toISOString() : null,
-      valid_to: new Date(tempAreaValidTo).toISOString(),
-      is_active: tempAreaIsActive,
-      prayer_rules: buildPrayerRulesPayload(tempAreaPrayerEvents, tempAreaPrayerBefore, tempAreaPrayerAfter)
-    };
-
     try {
       setIsSavingTempAreaDetails(true);
-      await extendTempBlockArea(selectedTempAreaId, payload);
+      // PATCH /extend updates the end only. PUT also keeps the related rows in sync.
+      const details = await getTempBlockArea(selectedTempAreaId);
+      const from = details?.area?.valid_from;
+      if (!from || String(details.area.id) !== String(selectedTempAreaId)) throw new Error('اطلاعات محدوده کامل نیست.');
+      const savedRules = existingTimeRules(details.time_restrictions);
+      const customRules = savedRules.some(rule => rule.attrs.mode !== 'derived_from_valid_from_to');
+      if (Date.parse(tempAreaValidTo) <= Date.parse(from)) throw new Error('زمان پایان محدوده باید بعد از شروع باشد.');
+      await updateTempBlockArea(selectedTempAreaId, {
+        valid_to: tempAreaValidTo,
+        time_restrictions: customRules ? savedRules : tempAreaTimes(from, tempAreaValidTo),
+        prayer_restrictions: existingPrayerRules(details.prayer_restrictions)
+      });
       toast.success('زمان محدوده موقت با موفقیت تمدید شد');
       setIsTempAreaEditModalOpen(false);
       resetTempAreaFormState();
@@ -8862,6 +8779,7 @@ const Amain = () => {
     setIsTempAreaDrawingMode(false);
     resetMapCursor();
     setTempAreaFlowState(TEMP_AREA_FLOW_STATES.readyToSave);
+    setOriginalTempArea(null);
     setTempAreaFormMode('create');
     populateTempAreaFormFromData({
       title: '',
@@ -10025,29 +9943,7 @@ const Amain = () => {
     return compareJalaliDates(start, end) <= 0 ? [start, end] : [end, start];
   };
 
-  const jalaliDatePartsToIso = ({ year, month, day }) => {
-    const { gy, gm, gd } = toGregorian(year, month, day);
-    return `${gy}-${String(gm).padStart(2, '0')}-${String(gd).padStart(2, '0')}`;
-  };
-
-  const getCurrentJalaliMonthBounds = () => {
-    const today = new Date();
-    const todayJalali = toJalaali(today.getFullYear(), today.getMonth() + 1, today.getDate());
-    const start = jalaliDatePartsToIso({ year: todayJalali.jy, month: todayJalali.jm, day: 1 });
-    const endDay = jalaliMonthLength(todayJalali.jy, todayJalali.jm);
-    const end = jalaliDatePartsToIso({ year: todayJalali.jy, month: todayJalali.jm, day: endDay });
-    return [start, end];
-  };
-
-  const getCurrentWeekBounds = () => {
-    const today = new Date();
-    const start = new Date(today);
-    start.setDate(today.getDate() - start.getDay());
-    const end = new Date(start);
-    end.setDate(start.getDate() + 6);
-    const toIsoDate = (date) => date.toISOString().split('T')[0];
-    return [toIsoDate(start), toIsoDate(end)];
-  };
+  const jalaliDatePartsToIso = jalaliToGregorianDay;
 
   const parseJalaliDateLabelToIso = (label) => {
     const match = /روز\s+(\d{1,2})\s+(\S+)\s+(\d{4})/u.exec(label || '');
@@ -10065,11 +9961,10 @@ const Amain = () => {
   };
 
   const buildDateScopeIso = (dateLabel, jalaliSelection = null, jalaliEndSelection = null) => {
-    if (!dateLabel) return [];
-
-    if (dateLabel === 'کل روزها' || dateLabel === 'همه روزها' || dateLabel === 'ALL_DAYS') {
-      return ['ALL_DAYS'];
-    }
+    if (Array.isArray(dateLabel)) return dateLabel;
+    if (typeof dateLabel !== 'string' || !dateLabel.trim()) return [];
+    const preset = presetScope(dateLabel);
+    if (preset) return preset;
 
     const isIsoDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
@@ -10082,14 +9977,6 @@ const Amain = () => {
       if (parts.every(isIsoDate)) {
         return parts;
       }
-    }
-
-    if (dateLabel === 'این ماه' || dateLabel === 'تمام این ماه') {
-      return getCurrentJalaliMonthBounds();
-    }
-
-    if (dateLabel === 'این هفته' || dateLabel === 'کل این هفته') {
-      return getCurrentWeekBounds();
     }
 
     if (jalaliSelection && jalaliEndSelection) {
@@ -10117,56 +10004,6 @@ const Amain = () => {
     return isoFromLabel ? [isoFromLabel] : [];
   };
 
-  const buildPrayerDateIso = (dateLabel, jalaliSelection = null, jalaliEndSelection = null) => {
-    if (!dateLabel || dateLabel === 'همه روزها') return null;
-
-    const isIsoDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-
-    if (isIsoDate(dateLabel)) {
-      return dateLabel;
-    }
-
-    if (typeof dateLabel === 'string' && dateLabel.includes('/')) {
-      const [start, end] = dateLabel.split('/');
-      if (isIsoDate(start) && isIsoDate(end)) {
-        return dateLabel;
-      }
-    }
-
-    if (dateLabel === 'تمام این ماه') {
-      const [start, end] = getCurrentJalaliMonthBounds();
-      return `${start}/${end}`;
-    }
-
-    if (dateLabel === 'کل این هفته') {
-      const [start, end] = getCurrentWeekBounds();
-      return `${start}/${end}`;
-    }
-
-    if (jalaliSelection && jalaliEndSelection) {
-      const [startDate, endDate] = sortJalaliRange(jalaliSelection, jalaliEndSelection);
-      const startIso = jalaliDatePartsToIso(startDate);
-      const endIso = jalaliDatePartsToIso(endDate);
-      return startIso === endIso ? startIso : `${startIso}/${endIso}`;
-    }
-
-    if (jalaliSelection) {
-      return jalaliDatePartsToIso(jalaliSelection);
-    }
-
-    if (dateLabel.startsWith('از ') && dateLabel.includes(' تا ')) {
-      const [startText, endText] = dateLabel.replace(/^از\s+/, '').split(/\s+تا\s+/);
-      const startIso = parseJalaliDateLabelToIso(`روز ${startText}`);
-      const endIso = parseJalaliDateLabelToIso(`روز ${endText}`);
-      if (startIso && endIso) {
-        const ordered = startIso <= endIso ? [startIso, endIso] : [endIso, startIso];
-        return ordered[0] === ordered[1] ? ordered[0] : `${ordered[0]}/${ordered[1]}`;
-      }
-    }
-
-    return parseJalaliDateLabelToIso(dateLabel);
-  };
-
   const getPrayerDateLabel = () => {
     if (prayerSelectedJalaliDate && prayerSelectedJalaliEndDate) {
       const [startDate, endDate] = sortJalaliRange(prayerSelectedJalaliDate, prayerSelectedJalaliEndDate);
@@ -10179,7 +10016,7 @@ const Amain = () => {
       return `روز ${formatJalaliDateLabel(prayerSelectedJalaliDate)}`;
     }
 
-    return 'همه روزها';
+    return prayerPreset;
   };
 
   const handleDateFilterToggle = (filter) => {
@@ -10295,26 +10132,6 @@ const Amain = () => {
     }
 
     return days;
-  };
-
-  // Helper functions for Jalali calendar
-  const jalaliMonthStart = (year, month) => {
-    // Simplified calculation - in real app use a proper Jalali library
-    const mod = (year - (month < 7 ? 474 : 473)) % 2820;
-    return (mod + 38) * 682 % 2816 < 682 ? 1 : 0;
-  };
-
-  const jalaliMonthLength = (year, month) => {
-    // Simplified calculation - in real app use a proper Jalali library
-    if (month < 7) return 31;
-    if (month < 12) return 30;
-    return isLeapJalaliYear(year) ? 30 : 29;
-  };
-
-  const isLeapJalaliYear = (year) => {
-    // Jalali leap year calculation
-    const mod = year % 33;
-    return mod === 1 || mod === 5 || mod === 9 || mod === 13 || mod === 17 || mod === 22 || mod === 26 || mod === 30;
   };
 
   // Generate accurate Jalali calendar days
@@ -10897,7 +10714,7 @@ const Amain = () => {
   const getRestrictionTitle = () => {
     if (!selectedRestrictionType) return '';
 
-    if (selectedRestrictionType === 'کل روز') return 'کل روز ';
+    if (selectedRestrictionType === 'کل روز') return 'کل روز';
     if (selectedRestrictionType === 'تمام این ماه') return 'این ماه';
     if (selectedRestrictionType === 'کل این هفته') return 'این هفته';
     if (selectedRestrictionType.startsWith('روز')) return selectedRestrictionType;
@@ -11197,6 +11014,9 @@ const Amain = () => {
     >
       {/* Header */}
       <div id="amain-header" className="admin-header">
+        <button type="button" className="admin-menu-toggle" aria-label="منوی اصلی"
+          aria-controls="amain-sidebar" aria-expanded={drawerOpen}
+          onClick={() => setDrawerOpen(open => !open)}>☰</button>
         <div className="header-right">
           <div id="amain-logo" className="sidebar-logo">
             <img src={logo} alt="Logo" />
@@ -11270,7 +11090,12 @@ const Amain = () => {
 
       <div id="amain-content" className="admin-content-wrapper">
         {/* Sidebar */}
-        <div id="amain-sidebar" className="admin-sidebar">
+        {drawerOpen && <div className="admin-menu-shade" onClick={() => setDrawerOpen(false)} />}
+        <div id="amain-sidebar" className="admin-sidebar" data-open={drawerOpen}
+          onClick={event => {
+            const item = event.target.closest('.menu-item, .menu-item-m, .submenu-item');
+            if (drawerOpen && item && !item.matches('.with-submenu, [data-menu-group]')) setDrawerOpen(false);
+          }}>
 
 
           <div className="sidebar-menu">
@@ -11298,6 +11123,7 @@ const Amain = () => {
             <div className="menu-item-m with-submenu" style={{ display: REPORT_VIEWS.some(canOpenView) ? undefined : 'none' }}>
 
               <div
+                data-menu-group="reports"
                 className={`menu-item-m ${activeMenu === 'reports' ? 'active' : ''}`}
                 onClick={() => {
                   toggleReportsManagement();
@@ -11423,6 +11249,7 @@ const Amain = () => {
 
             <div
               className={`menu-item-m ${activeMenu === 'facmanage' ? 'active' : ''}`}
+              data-menu-group="facilities"
               style={{ display: FACILITY_VIEWS.some(canOpenView) ? undefined : 'none' }}
               onClick={() => {
                 togglefacManagement();
@@ -13515,8 +13342,8 @@ const Amain = () => {
                 <div className="middle-chart-content">
                   <div className="chart-header">
                     <div className="chart-title">
-                      <h3>آمار بازدید {barChartTimeFilter} کاربران</h3>
-                      <p>تعداد بازدید کاربران فعال از اپلیکیشن در {barChartTimeFilter}</p>
+                      <h3>آمار مسیریابی {barChartTimeFilter}</h3>
+                      <p>تعداد درخواست‌های مسیریابی در {barChartTimeFilter}</p>
                     </div>
                     <div className="chart-filter" onClick={() => setIsBarChartFilterOpen(!isBarChartFilterOpen)}>
                       <span>{barChartTimeFilter}</span>
@@ -13568,7 +13395,7 @@ const Amain = () => {
                           return (
                             <div
                               key={index}
-                              className="bar-wrapper"
+                              className="bar-wrapper" title={bar.period}
                               onClick={() => setSelectedBar(selectedBar === index ? null : index)}
                             >
                               <div
@@ -13579,7 +13406,7 @@ const Amain = () => {
                                 }}
                               >
                                 {selectedBar === index && (
-                                  <div className="bar-value">{bar.count.toLocaleString('fa-IR')} نفر</div>
+                                  <div className="bar-value">{bar.count.toLocaleString('fa-IR')} درخواست</div>
                                 )}
                               </div>
                               <div className="x-label">{bar.label || bar.day}</div>
@@ -13635,12 +13462,7 @@ const Amain = () => {
                 <div className="comments-table">
                   <div className="table-row2">
                     <span>کل نظرات ثبت شده (
-                      {pieChartTimeFilter === 'ماه اخیر'
-                        ? getJalaliMonthName(currentJalaliDate.jm)
-                        : pieChartTimeFilter === 'سال اخیر'
-                          ? currentJalaliDate.jy
-                          : pieChartTimeFilter
-                      }
+                      {pieChartTimeFilter}
                       )</span>
                     <span className="count-value">{isLoadingCommentStats ? '...' : commentStats.total}</span>
                   </div>
@@ -14971,8 +14793,9 @@ const Amain = () => {
                                 <div
                                   className={`date-filter-option`}
                                   onClick={() => {
-                                    // if admin wants "همه روزها" for prayer, we can set directly; keeping same behavior as original
+                                    setPrayerPreset('همه روزها');
                                     setPrayerSelectedJalaliDate(null);
+                                    setPrayerSelectedJalaliEndDate(null);
                                     setPrayerRestrictionFormOpen(true);
                                     setIsPrayerDateFilterOpen(false);
                                   }}
@@ -14982,8 +14805,9 @@ const Amain = () => {
                                 <div
                                   className="date-filter-option"
                                   onClick={() => {
-                                    // full month
+                                    setPrayerPreset('تمام این ماه');
                                     setPrayerSelectedJalaliDate(null);
+                                    setPrayerSelectedJalaliEndDate(null);
                                     setPrayerRestrictionFormOpen(true);
                                     setIsPrayerDateFilterOpen(false);
                                   }}
@@ -14993,7 +14817,9 @@ const Amain = () => {
                                 <div
                                   className="date-filter-option"
                                   onClick={() => {
+                                    setPrayerPreset('کل این هفته');
                                     setPrayerSelectedJalaliDate(null);
+                                    setPrayerSelectedJalaliEndDate(null);
                                     setPrayerRestrictionFormOpen(true);
                                     setIsPrayerDateFilterOpen(false);
                                   }}
@@ -16286,13 +16112,9 @@ const Amain = () => {
                                       events: [...culturalSelectedPrayerEvents],
                                       before: String(culturalPrayerBeforeMinutes),
                                       after: String(culturalPrayerAfterMinutes),
-                                      date: culturalPrayerSelectedJalaliDate ? `روز ${culturalPrayerSelectedJalaliDate.day} ${getJalaliMonthName(culturalPrayerSelectedJalaliDate.month)} ${culturalPrayerSelectedJalaliDate.year}` : 'همه روزها',
-                                      isoDateScope: buildDateScopeIso(
-                                        culturalPrayerSelectedJalaliDate
-                                          ? `روز ${culturalPrayerSelectedJalaliDate.day} ${getJalaliMonthName(culturalPrayerSelectedJalaliDate.month)} ${culturalPrayerSelectedJalaliDate.year}`
-                                          : 'همه روزها',
-                                        culturalPrayerSelectedJalaliDate
-                                      ),
+                                      date: culturalPrayerSelectedJalaliDate ? 'روز ' + formatJalaliDateLabel(culturalPrayerSelectedJalaliDate) : culturalPrayerPreset,
+                                      isoDateScope: culturalPrayerSelectedJalaliDate
+                                        ? [jalaliDatePartsToIso(culturalPrayerSelectedJalaliDate)] : presetScope(culturalPrayerPreset),
                                       title
                                     };
                                     const { dedupKey: newKey } = getPrayerRestrictionParts(newItem);
@@ -16328,6 +16150,7 @@ const Amain = () => {
                                 <div
                                   className={`date-filter-option`}
                                   onClick={() => {
+                                    setCulturalPrayerPreset('همه روزها');
                                     setCulturalPrayerSelectedJalaliDate(null);
                                     setCulturalPrayerRestrictionFormOpen(true);
                                     setIsCulturalPrayerDateFilterOpen(false);
@@ -16338,6 +16161,7 @@ const Amain = () => {
                                 <div
                                   className="date-filter-option"
                                   onClick={() => {
+                                    setCulturalPrayerPreset('تمام این ماه');
                                     setCulturalPrayerSelectedJalaliDate(null);
                                     setCulturalPrayerRestrictionFormOpen(true);
                                     setIsCulturalPrayerDateFilterOpen(false);
@@ -16348,6 +16172,7 @@ const Amain = () => {
                                 <div
                                   className="date-filter-option"
                                   onClick={() => {
+                                    setCulturalPrayerPreset('کل این هفته');
                                     setCulturalPrayerSelectedJalaliDate(null);
                                     setCulturalPrayerRestrictionFormOpen(true);
                                     setIsCulturalPrayerDateFilterOpen(false);
@@ -17789,6 +17614,7 @@ const Amain = () => {
                               <div
                                 className={`date-filter-option`}
                                 onClick={() => {
+                                  setEditPrayerPreset('همه روزها');
                                   setEditPrayerSelectedJalaliDate(null);
                                   setEditPrayerRestrictionFormOpen(true);
                                   setEditIsPrayerDateFilterOpen(false);
@@ -17799,6 +17625,7 @@ const Amain = () => {
                               <div
                                 className="date-filter-option"
                                 onClick={() => {
+                                  setEditPrayerPreset('تمام این ماه');
                                   setEditPrayerSelectedJalaliDate(null);
                                   setEditPrayerRestrictionFormOpen(true);
                                   setEditIsPrayerDateFilterOpen(false);
@@ -17809,6 +17636,7 @@ const Amain = () => {
                               <div
                                 className="date-filter-option"
                                 onClick={() => {
+                                  setEditPrayerPreset('کل این هفته');
                                   setEditPrayerSelectedJalaliDate(null);
                                   setEditPrayerRestrictionFormOpen(true);
                                   setEditIsPrayerDateFilterOpen(false);
@@ -18233,7 +18061,8 @@ const Amain = () => {
         <div className="modal-overlay">
           <div className="settings-modal-container">
             <div className="settings-modal-header">
-              <h3 className="modal-title">تنظیمات</h3>
+              <h3 className="modal-title">تنظیمات مسیریابی</h3>
+              <button type="button" aria-label="بستن تنظیمات" onClick={handleCloseSettingsModal}>×</button>
             </div>
             <div className="settings-modal-body">
               <NavigationSettings adminFetch={adminFetch} onClose={handleCloseSettingsModal} />

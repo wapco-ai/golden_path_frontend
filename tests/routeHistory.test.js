@@ -84,6 +84,36 @@ test('stored route snapshot is normalized through the same routing mapper', () =
   assert.equal(route.geo.properties.durationSeconds, route.durationSeconds);
 });
 
+test('routing asks for two alternatives regardless of origin and keeps explicit internal zero', async t => {
+  const originalAdapter = apiUser.defaults.adapter;
+  t.after(() => { apiUser.defaults.adapter = originalAdapter; });
+  const calls = [];
+  apiUser.defaults.adapter = async config => {
+    const body = JSON.parse(config.data);
+    calls.push(body);
+    const geo = {type:'Feature', geometry:{type:'LineString', coordinates:[[59.61,36.28],[59.62,36.29]]}};
+    const alternatives = [70,80].slice(0,body.maxAlternatives)
+      .map(distance_m => ({geo, distance_m, duration_s:distance_m+1, steps:[]}));
+    return {status:200, config, data:{geo, steps:[], durationSeconds:0, estimatedMinutes:1, alternatives}};
+  };
+  const destination = {coordinates:[36.29,59.62],floor:0};
+  for (const source of ['gps','qr','map']) {
+    const origin = {source, coordinates:[36.28,59.61], floor:0};
+    const result = await requestRouting({origin, destination, mode:'walking'});
+    assert.equal(calls.at(-1).maxAlternatives, 2);
+    assert.equal(result.geo.properties.durationSeconds, 0);
+    assert.deepEqual(result.alternatives.map(a=>a.geo.properties.distanceMeters),[70,80]);
+    assert.deepEqual(result.alternatives.map(a=>a.geo.properties.durationSeconds),[71,81]);
+  }
+  await requestRouting({origin:{coordinates:[36.28,59.61],floor:0}, destination, maxAlternatives:0});
+  assert.equal(calls.at(-1).maxAlternatives,0);
+  await assert.rejects(requestRouting({origin:destination, destination:null}), /Missing origin or destination/);
+  for (const coordinates of [[null,null],['', ' '],[false,false], [36.28, 190]]) {
+    await assert.rejects(requestRouting({origin:destination, destination:{coordinates, floor:0}}), /Missing origin or destination/);
+  }
+  assert.equal(calls.length, 4);
+});
+
 test('routing sends bearer token and endpoint names so successful routes can be captured in history', async () => {
   storage.clear();
   useUserAuthStore.getState().setSession({ accessToken: 'routing-token', user: { id: 1 } });

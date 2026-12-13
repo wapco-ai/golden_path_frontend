@@ -1,8 +1,8 @@
-import { getNavigationPolicy } from './navigationPolicy.js';
-import { validGeo, validGps, isFresh, HEADING_MAX_AGE } from '../utils/locationQuality.js';
+import { getNavigationPolicy, getNavigationOptions, POLICY_FIELDS } from './navigationPolicy.js';
+import { validGeo, validGps, isFresh, ANCHOR_MAX_AGE_MS } from '../utils/locationQuality.js';
 import { haversineMeters } from '../utils/routeSegments.js';
 
-export const DR_MAX_ANCHOR_AGE = 1000000;
+export const DR_MAX_ANCHOR_AGE = ANCHOR_MAX_AGE_MS;
 export const DR_MAX_DISTANCE = 3000;
 export const DR_MAX_UNCERTAINTY = 1000;
 // Some browsers emit orientation only when it changes. A short continuation
@@ -14,6 +14,7 @@ const distance = (a, b) => haversineMeters([a.lng, a.lat], [b.lng, b.lat]);
 class AdvancedDeadReckoningService {
   constructor() {
     this.policy = getNavigationPolicy();
+    this.options = getNavigationOptions();
     this.isActive = false;
     this._paused = false;
     this.stepCount = 0;
@@ -38,7 +39,7 @@ class AdvancedDeadReckoningService {
     this._gravityBaseline = null;
     this._motionMode = null;
     this._sensorRequestId = 0;
-    this.stepLengthMeters = 0.7;
+    this.stepLengthMeters = this.policy.step_length_m;
     this.calibrated = false;
     this.anchorTimestamp = null;
     this.positionAccuracy = null;
@@ -150,6 +151,7 @@ class AdvancedDeadReckoningService {
       positionAccuracy: this.positionAccuracy,
       anchorTimestamp: this.anchorTimestamp,
       distanceSinceAnchor: this.distanceSinceAnchor,
+      walkedDistance: this.walkedDistance,
       heading: this.getHeading()
     };
     this.listeners.forEach(cb => cb(data));
@@ -159,8 +161,9 @@ class AdvancedDeadReckoningService {
     if (!validGeo(initialPosition)) throw new Error('Invalid initial position');
     this._stopSensors();
     this.policy = getNavigationPolicy();
+    this.options = getNavigationOptions();
     this._paused = false;
-    if (!this.policy.gps_enabled) {
+    if (!this.policy.gps_enabled || !this.calibrated) {
       this.stepLengthMeters = this.policy.step_length_m;
       this.calibrated = false;
       this._strideSample = null;
@@ -246,7 +249,7 @@ class AdvancedDeadReckoningService {
     this._emit('serviceStateChanged');
   }
 
-  _setAnchor({ timestamp = Date.now(), accuracy = 5, trusted = true, mode = 'walk', distanceSinceAnchor = 0 } = {}) {
+  _setAnchor({ timestamp = Date.now(), accuracy = this.policy.manual_accuracy_m, trusted = true, mode = 'walk', distanceSinceAnchor = 0 } = {}) {
     this.walking = !['wheelchair', 'van', 'electric-car'].includes(mode);
     this.maxSpeed = ['van', 'electric-car'].includes(mode) ? 10 : 3;
     this.anchorTimestamp = trusted && isFresh(timestamp, Date.now(), DR_MAX_ANCHOR_AGE) ? timestamp : null;
@@ -396,7 +399,7 @@ class AdvancedDeadReckoningService {
     if (!this.isActive) return;
     const nextHeading = this._extractHeading(e);
     if (nextHeading !== null) {
-      if (this._calibration && Math.abs(((nextHeading - this._calibration.heading + 540) % 360) - 180) > 15) {
+      if (this._calibration && Math.abs(((nextHeading - this._calibration.heading + 540) % 360) - 180) > this.options.calibration_max_turn_deg) {
         this._calibration = null;
       }
       this.heading = nextHeading;
@@ -445,7 +448,7 @@ class AdvancedDeadReckoningService {
     this.positionTimestamp = now;
     if (this.policy.gps_enabled) {
       this.distanceSinceAnchor += stepLength;
-      this.positionAccuracy += stepLength * (this.calibrated ? 0.15 : this.policy.drift_per_meter);
+      this.positionAccuracy += stepLength * (this.calibrated ? this.options.calibrated_drift_per_meter : this.policy.drift_per_meter);
       if (this.positionAccuracy > DR_MAX_UNCERTAINTY) this.positionTimestamp = null;
     }
     this.geoPath.push({ ...this.geoPosition });
@@ -484,7 +487,7 @@ class AdvancedDeadReckoningService {
   }
 
   _calibrateStride(position, accuracy, timestamp) {
-    if (!getNavigationPolicy().gps_enabled || accuracy > 3 || !isFresh(this._headingAt, Date.now(), HEADING_MAX_AGE)) {
+    if (!getNavigationPolicy().gps_enabled || accuracy > this.options.calibration_max_accuracy_m || !isFresh(this._headingAt, Date.now(), this.policy.heading_max_age_ms)) {
       this._calibration = null;
       return;
     }
@@ -492,16 +495,18 @@ class AdvancedDeadReckoningService {
     const current = { ...position, accuracy, timestamp, steps: this.stepCount, heading: this.heading };
     if (!baseline) { this._calibration = current; return; }
     const headingChange = Math.abs(((this.heading - baseline.heading + 540) % 360) - 180);
-    if (headingChange > 15 || timestamp - baseline.timestamp > DR_MAX_ANCHOR_AGE) {
+    if (headingChange > this.options.calibration_max_turn_deg || timestamp - baseline.timestamp > DR_MAX_ANCHOR_AGE) {
       this._calibration = current;
       return;
     }
     const steps = this.stepCount - baseline.steps;
     const meters = distance(position, baseline);
-    if (steps < 20 || meters < 20 || accuracy + baseline.accuracy > meters * 0.15) return;
+    if (steps < this.options.calibration_min_steps || meters < this.options.calibration_min_distance_m
+      || accuracy + baseline.accuracy > meters * this.options.calibration_error_ratio) return;
     const stride = meters / steps;
-    if (stride >= 0.35 && stride <= 1.1 && timestamp - baseline.timestamp >= 8000) {
-      if (this._strideSample && Math.abs(stride - this._strideSample) <= this._strideSample * 0.15) {
+    const [, minStep, maxStep] = POLICY_FIELDS.step_length_m;
+    if (stride >= minStep && stride <= maxStep && timestamp - baseline.timestamp >= this.options.calibration_min_duration_ms) {
+      if (this._strideSample && Math.abs(stride - this._strideSample) <= this._strideSample * this.options.calibration_stride_tolerance) {
         this.stepLengthMeters = (stride + this._strideSample) / 2;
         this.calibrated = true;
       }

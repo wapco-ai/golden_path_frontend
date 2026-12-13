@@ -311,6 +311,7 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].origin.lat).toBeCloseTo(lat + 2 / 111195, 8);
   expect(requests[0].origin.lon).toBeGreaterThan(lng);
+  expect(requests[0].maxAlternatives).toBe(2);
   expect(requests[0].origin.floor).toBe(0);
   expect(requests[0].destination).toMatchObject({ lat: lat + 40 / 111195, lon: lng, floor: 0 });
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin)?.source)).toBe('gps');
@@ -1065,6 +1066,14 @@ test('dashboard administrator opens settings from the account menu and saves ind
   await expect(accuracy).toHaveValue('6');
   await expect(distance).toHaveValue('12');
   await limit.fill('25');
+  await form.getByRole('button', { name: 'GPS و مسیریابی مجدد' }).click();
+  const receive = form.locator('[name="gps_max_accuracy_m"]');
+  await receive.fill('8');
+  await accuracy.fill('9');
+  await expect(form.getByRole('alert')).toContainText('مسیریابی مجدد');
+  await expect(form.getByRole('button', { name: 'ذخیره', exact: true })).toBeDisabled();
+  expect(saved).toBeNull();
+  await receive.fill('25');
   await accuracy.fill('5');
   await distance.fill('15');
   await form.getByRole('button', { name: 'ذخیره', exact: true }).click();
@@ -1412,4 +1421,51 @@ test('step map preview browses a floor transfer without changing the live route 
   expect(await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'))).toBe(originalFloor);
   await preview.getByRole('button', { name: 'بازگشت', exact: true }).click();
   await expect(rng.getByRole('dialog')).toBeVisible();
+});
+
+test('settings help covers every field and preserves edits across tabs and sizes', async ({ page }) => {
+  const writes = [];
+  await page.route('**/api/v1/admin/navigation-settings', route => {
+    if (route.request().method() !== 'GET') writes.push(route.request().method());
+    return route.fulfill({ json: { policy: DEFAULT_NAVIGATION_POLICY, version: 1, walk_speed_mps: 1.2 } });
+  });
+  const menu = await openAdminPanel(page, { roles: ['super_dashboard_admin'], canManageNavigationSettings: true });
+  await menu.getByRole('button', { name: 'تنظیمات', exact: true }).click();
+  const form = page.locator('.navigation-settings-form');
+  const tabs = form.locator('.ns-tabs button');
+  await expect(tabs).toHaveCount(3);
+  const buttons = form.locator('.ns-label button:visible');
+  let count = 0;
+  for (const tab of await tabs.all()) {
+    await tab.click();
+    const rows = await form.locator('.ns-field:visible').evaluateAll(nodes =>
+      new Set(nodes.map(node => node.offsetTop)).size);
+    expect(rows).toBe(3);
+    for (const button of await buttons.all()) {
+      await button.click();
+      await expect(form.locator('.ns-help p')).not.toBeEmpty();
+      count++;
+    }
+  }
+  expect(count).toBe(20);
+  await tabs.first().click();
+  await form.locator('[name=warning_uncertainty_m]').fill('10');
+  await tabs.nth(1).click();
+  await expect(form.locator('[type=submit]')).toBeDisabled();
+  await form.locator('[name=snap_distance_m]').fill('9');
+  await expect(form.locator('[type=submit]')).toBeEnabled();
+  await tabs.first().click();
+  const speed = form.locator('[name=walk_speed_mps]');
+  await speed.fill('4');
+  await tabs.nth(1).click();
+  await form.locator('[type=submit]').click();
+  await expect(speed).toBeFocused();
+  await speed.fill('1.2');
+  for (const width of [768, 360]) {
+    await page.setViewportSize({ width, height: 640 });
+    await buttons.last().click();
+    await expect(form.locator('[type=submit]')).toBeInViewport();
+    expect(await form.locator('.ns-scroll').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+  expect(writes).toEqual([]);
 });

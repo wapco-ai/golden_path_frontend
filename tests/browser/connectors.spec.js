@@ -82,6 +82,7 @@ async function setup(page, { verifyPendingMap = false, conflictingGroup = false,
   });
   await page.route('**/tiles/**',route=>route.fulfill({status:204}));
   await page.goto('/#/admin');
+  if (page.viewportSize().width <= 1023) await page.locator('.admin-menu-toggle').click();
   await page.getByText('مدیریت نقشه',{exact:true}).click();
   if (verifyPendingMap) {
     await expect(page.locator('.manage-door-point')).toHaveAttribute('aria-disabled','true');
@@ -436,5 +437,34 @@ test('ordinary door move allows another click after an invalid corner and waits 
   await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].path).toBe('/api/v1/doors/201/move');
   expect(doorPreviews).toHaveLength(2);
+  expect(errors).toEqual([]);
+});
+
+test('ordinary door saves the all-day restriction and the Tehran prayer week', async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-12-11T21:30:00Z'));
+  const { writes, errors } = await setup(page, { manualDoor: true });
+  await chooseType(page, 'نقطه اتصال');
+  const step = page.locator('.step2-content');
+  for (const label of ['فعال','به صورت پیاده','مسیر مناسب خانوادگی']) {
+    await step.getByText(label,{exact:true}).click();
+  }
+  await page.getByRole('button',{name:'تایید اطلاعات و مرحله بعد',exact:true}).click();
+  const form = page.locator('.add-place-modal .step3-content');
+  await form.locator('.add-restriction-btn').first().click();
+  await form.getByText('همه روزه',{exact:true}).click();
+  await form.getByText('بانوان',{exact:true}).click();
+  await form.getByText('محدودیت برای تمام ساعات روز',{exact:true}).click();
+  await form.locator('.confirm-restriction-btn').click();
+  await form.locator('.add-restriction-btn').last().click();
+  await form.getByText('کل این هفته',{exact:true}).click();
+  await form.getByText('نماز صبح',{exact:true}).click();
+  await form.locator('.minute-input').first().fill('10');
+  await form.locator('.minute-input').last().fill('15');
+  await form.locator('.confirm-prayer-btn').click();
+  await page.getByRole('button',{name:'تایید اطلاعات و ثبت این مکان',exact:false}).click();
+  await expect.poll(() => writes.length).toBe(1);
+  const info = writes[0].body.info ?? writes[0].body;
+  expect(info.time_restrictions).toMatchObject([{date_scope:['ALL_DAYS'],gender:['female'],all_hours:true}]);
+  expect(info.prayer_restrictions).toMatchObject([{date_scope:['2026-12-12','2026-12-18'],events:['fajr']}]);
   expect(errors).toEqual([]);
 });

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { toast } from 'react-toastify';
+import { collectUserRows } from './adminReports.js';
 import '../AdminPanel/Amain.css';
 import './Usersigned.css';
 import { normalizeDateDigits, parseJalaliInput, formatJalaliInput, jalaliToGregorianDay, compareJalaliDates, validateJalaliRange, currentTehranJalali, jalaliMonthLength, jalaliMonthStart } from '../utils/signedUserDates.js';
@@ -328,7 +329,10 @@ function Usersigned() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  const exportBusy = useRef(false);
   const handleExportToExcel = async () => {
+    if (exportBusy.current) return;
+    exportBusy.current = true;
     try {
       // Dynamically load SheetJS from CDN
       if (typeof window.XLSX === 'undefined') {
@@ -344,7 +348,7 @@ function Usersigned() {
       const XLSX = window.XLSX;
 
 
-      const dataToExport = rows;
+      const dataToExport = await collectUserRows(fetchSignedUsers, { search: search.trim(), ...appliedDates });
       const data = dataToExport.map(user => [
         user.name || '—',
         user.mobile || '—',
@@ -469,6 +473,8 @@ function Usersigned() {
     } catch (error) {
       console.error('خطا در ایجاد گزارش:', error);
       toast.error('خطا در ایجاد گزارش');
+    } finally {
+      exportBusy.current = false;
     }
   };
 

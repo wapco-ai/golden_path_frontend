@@ -68,6 +68,15 @@ async function setup(page,scenario){
     else if(path.endsWith('/route-history'))json={data:[{id:1,mode:'walk',gender:'both',timestamp:'2026-10-10T00:00:00Z',origin:{name:'مبدأ',coordinates:[36.287,59.615],floor:0},destination:{name:'مقصد',coordinates:[36.288,59.615],floor:0},route:walkingRoute({lat:36.287,lon:59.615,floor:0},{floor:0})}]};
     else if(path.endsWith('/routing/route')){
       const data=route.request().postDataJSON();requests.push(data);json=walkingRoute(data.origin,data.destination);
+      if (scenario === 'gps-alternatives') {
+        json.alternatives = [70, 80].map((distanceMeters, i) => {
+          const alt = walkingRoute(data.origin, data.destination);
+          const [a, b] = alt.geo.geometry.coordinates;
+          alt.geo.geometry.coordinates = [a, [a[0] + (i ? .0003 : -.0002), (a[1] + b[1]) / 2], b];
+          alt.geo.properties = { ...alt.geo.properties, distanceMeters, durationSeconds: 55 + i * 10 };
+          return { ...alt, distanceMeters, duration_s: alt.geo.properties.durationSeconds };
+        });
+      }
     }
     await route.fulfill({json});
   });
@@ -81,9 +90,9 @@ async function pick(page,type,origin) {
     await page.locator('.map-destination-list li').first().click();
   } else if(type==='gps'){
     await page.locator('.map-option-item').last().click();
-    await page.evaluate(()=>window.sample(26));
+    await page.evaluate(limit => window.sample(limit + 1), v19.gps_max_accuracy_m);
     await expect(page.locator('.map-search-modal')).toBeVisible();
-    await page.evaluate(()=>window.sample(25));
+    await page.evaluate(limit => window.sample(limit), v19.gps_max_accuracy_m);
   } else {
     await page.locator('.map-option-item').first().click();
     const canvas=page.locator('.map-routing-container .maplibregl-canvas');
@@ -134,7 +143,7 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
       await pick(page,to,false);
     }
     await expect.poll(()=>requests.length).toBeGreaterThan(0);
-    if(from==='gps'||from==='qrGps')expect(requests[0].maxAlternatives).toBe(0);
+  expect(requests[0].maxAlternatives).toBe(2);
     if(to==='share')expect(requests[0].destination).toMatchObject({lat:36.288,lon:59.615,floor:0});
     if(i===2)expect(requests[0].destination.floor).toBe(-1);
     await page.locator('.navigate-btn').first().click();
@@ -151,12 +160,62 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
   if(enabled)await page.evaluate(({accuracy,origin})=>window.sample(accuracy,origin.lat,origin.lon),{accuracy,origin});
   else expect(await page.evaluate(()=>window.watcherCount())).toBe(0);
   await walk(page,5);
+  await expect(page.getByTestId('step-diagnostic-steps')).toHaveText('5');
+  await expect(page.getByTestId('step-diagnostic-distance')).toHaveText('3.5');
   await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('3.5');
   if(i===1){
     await walk(page,58,180);
     await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('3.5');
     await expect(page.locator('.nav-decision')).toHaveCount(0);
   }
+  expect(errors).toEqual([]);
+});
+
+test('Missing destination preserves the origin without requesting a placeholder route', async ({page}) => {
+  const {requests, errors} = await setup(page, 'gps-search');
+  await page.addInitScript(() => localStorage.setItem('route-storage', JSON.stringify({
+    version: 1, state: {
+      origin: { name: 'مبدأ من', coordinates: [36.287, 59.615], floor: 0, source: 'gps', accuracy: 3 },
+      destination: null
+    }
+  })));
+  await page.goto('/#/fs');
+  await expect(page.locator('.map-search-modal input')).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await pick(page, 'search', false);
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0].origin).toMatchObject({lat:36.287, lon:59.615, floor:0});
+  expect(requests[0].destination).toMatchObject({lat:36.2877, lon:59.615, floor:0});
+  expect(requests[0].maxAlternatives).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('GPS origin offers both alternatives and retains the chosen route across reload', async ({page}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const {requests, errors} = await setup(page, 'gps-alternatives');
+  await page.goto('/#/mpr');
+  await page.locator('.map-current-location').click();
+  await pick(page, 'gps', true);
+  await page.locator('.map-destination-input-wrapper').click();
+  await pick(page, 'search', false);
+  await expect.poll(() => requests.length).toBe(1);
+  expect(requests[0].maxAlternatives).toBe(2);
+  const choices = () => page.evaluate(() => JSON.parse(sessionStorage.alternativeRoutes || '[]')
+    .map(route => route.geo.properties.distanceMeters));
+  await expect.poll(choices).toEqual([70, 80]);
+  await page.reload();
+  await page.locator('.navigate-btn').first().click();
+  const open = page.locator('.routing-page .route-button').last();
+  await open.click();
+  const cards = page.locator('.alternative-route-card');
+  await expect(cards).toHaveCount(2);
+  await cards.nth(1).click();
+  await expect.poll(choices).toEqual([70, 60]);
+  await page.reload();
+  await expect(page.locator('.start-routing-button')).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.routeGeo).properties.distanceMeters)).toBe(80);
+  expect(await choices()).toEqual([70, 60]);
+  expect(requests).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
@@ -177,7 +236,7 @@ test('QR replacement preserves the previous point across cancel, timeout, denial
   await expect(current).toHaveValue(/باب الرضا/);
   await replace.click();
   await dialog.locator('.nav-primary').click();
-  await page.evaluate(()=>window.sample(26));
+  await page.evaluate(limit => window.sample(limit + 1), v19.gps_max_accuracy_m);
   await page.clock.fastForward(30010);
   await expect(dialog).toHaveAttribute('data-kind','failure');
   await dialog.locator('.nav-primary').click();
@@ -187,7 +246,7 @@ test('QR replacement preserves the previous point across cancel, timeout, denial
   await expect(current).toHaveValue(/باب الرضا/);
   await replace.click();
   await dialog.locator('.nav-primary').click();
-  await page.evaluate(()=>window.sample(25));
+  await page.evaluate(limit => window.sample(limit), v19.gps_max_accuracy_m);
   await expect(dialog).toHaveCount(0);
   await expect(current).toHaveValue(/محل فعلی شما/);
   expect(await page.evaluate(()=>sessionStorage.getItem('qrId'))).toBeNull();

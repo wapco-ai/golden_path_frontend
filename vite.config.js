@@ -86,10 +86,11 @@ export default defineConfig({
             method: 'GET'
           },
           {
-            // A stale image-selection response must not be replayed during navigation.
-            // Keep this before the generic API NetworkFirst rule below.
-            urlPattern: ({ url }) => url.pathname === '/api/v1/landmark-view-image'
-              && url.searchParams.get('source') === 'guidance_points',
+            // The app validates its own dated policy snapshot. Do not refresh it with an older cache entry.
+            // Keep both rules ahead of the generic API NetworkFirst handler.
+            urlPattern: ({ url }) => url.pathname === '/api/v1/navigation-settings'
+              || (url.pathname === '/api/v1/landmark-view-image'
+                && url.searchParams.get('source') === 'guidance_points'),
             handler: 'NetworkOnly'
           },
           {
