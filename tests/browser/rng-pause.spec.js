@@ -157,7 +157,12 @@ test('RNG keeps the location pin for distant photos and gives confirmed services
 
   await popup.click();
   await expect(page).toHaveURL(/#\/location\?id=431/);
-  await page.getByRole('button', { name: 'بازگشت', exact: true }).click();
+  // Wait for the loaded place, whose header replaces the temporary loading header.
+  const location = page.locator('.location-page');
+  await expect(location.locator('h1')).toHaveText('باب‌الجواد');
+  await location.getByRole('button', { name: 'بازگشت', exact: true }).click();
+  await expect(page).toHaveURL(/#\/rng$/);
+  await expect(state(page)).toBeVisible();
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');
 });
 

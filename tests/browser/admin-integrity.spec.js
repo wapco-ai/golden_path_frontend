@@ -277,7 +277,9 @@ test('password form with simulated responses blocks mismatched confirmation, han
   const { errors } = await open(page, path => {
     if (!path.endsWith('/change-password')) return;
     requests++;
-    return requests === 1 ? {status:422,json:{message:'رمز عبور فعلی اشتباه است.'}} : {json:{success:true}};
+    return requests === 1
+      ? {status:422,json:{message:'Validation failed',errors:{current_password:['رمز عبور فعلی اشتباه است.']}}}
+      : {json:{success:true}};
   });
   await name(page,'تغییر رمز عبور').first().click();
   const modal = page.locator('.changepass-modal-body');
