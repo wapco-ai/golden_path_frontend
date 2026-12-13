@@ -626,7 +626,7 @@ const RouteOverview = () => {
             <div className="icon-marker-container">
               <div className="icon-marker-background">
                 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <circle cx="20" cy="20" r="19" fill="white" stroke="#0f71ef" strokeWidth="2" />
+                  <circle cx="20" cy="20" r="19" fill="white" stroke="#08775B" strokeWidth="2" />
                 </svg>
               </div>
               <div className="icon-marker-content">
@@ -638,11 +638,11 @@ const RouteOverview = () => {
                   />
                 ) : (
                   <div className="subgroup-default-icon">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#0f71ef">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#08775B">
                       <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                      <circle cx="12" cy="12" r="9" fill="none" stroke="#0f71ef" strokeWidth="2" />
-                      <circle cx="12" cy="9" r="1" fill="#0f71ef" />
-                      <path d="M12 15l0 3" stroke="#0f71ef" strokeWidth="2" />
+                      <circle cx="12" cy="12" r="9" fill="none" stroke="#08775B" strokeWidth="2" />
+                      <circle cx="12" cy="9" r="1" fill="#08775B" />
+                      <path d="M12 15l0 3" stroke="#08775B" strokeWidth="2" />
                     </svg>
                   </div>
                 )}
@@ -664,16 +664,16 @@ const RouteOverview = () => {
             <div className="icon-marker-container">
               <div className="icon-marker-background">
                 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <circle cx="20" cy="20" r="19" fill="white" stroke="#0f71ef" strokeWidth="2" />
+                  <circle cx="20" cy="20" r="19" fill="white" stroke="#08775B" strokeWidth="2" />
                 </svg>
               </div>
               <div className="icon-marker-content">
                 <div className="subgroup-default-icon">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#0f71ef">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#08775B">
                     <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                    <circle cx="12" cy="12" r="9" fill="none" stroke="#0f71ef" strokeWidth="2" />
-                    <circle cx="12" cy="9" r="1" fill="#0f71ef" />
-                    <path d="M12 15l0 3" stroke="#0f71ef" strokeWidth="2" />
+                    <circle cx="12" cy="12" r="9" fill="none" stroke="#08775B" strokeWidth="2" />
+                    <circle cx="12" cy="9" r="1" fill="#08775B" />
+                    <path d="M12 15l0 3" stroke="#08775B" strokeWidth="2" />
                   </svg>
                 </div>
               </div>
@@ -1181,7 +1181,7 @@ const RouteOverview = () => {
           {renderImageMarkers()}
 
           <Source id="route" type="geojson" data={allGeo}>
-            <Layer id="route-line" type="line" paint={{ 'line-color': '#0f71ef', 'line-width': 10 }} />
+            <Layer id="route-line" type="line" paint={{ 'line-color': '#08775B', 'line-width': 10 }} />
           </Source>
           {highlightGeo && (
             <Source id="highlight" type="geojson" data={highlightGeo}>

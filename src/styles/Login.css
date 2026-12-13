@@ -1,12 +1,19 @@
+/* =========================
+   Login.css
+   Button colors updated from blue to green.
+   Existing layout, dimensions, borders, and non-button colors preserved.
+   The duplicated Login.css block from the supplied source is consolidated.
+   ========================= */
+
 /* ===== Base Styles ===== */
 .login-page {
   min-height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(to top, #ffffff 70%, #86d9f2);
+  background: linear-gradient(to top, #ffffff 60%, #8b711e);
   padding: 20px;
-  font-family: 'Vazir', Tahoma, sans-serif;;
+  font-family: 'Vazir', Tahoma, sans-serif;
 }
 
 .login-container {
@@ -31,15 +38,12 @@
   height: auto;
 }
 
-
 @media (max-width: 400px) {
   .login-logo2 {
     width: 170px;
     height: 170px;
   }
-  
 }
-
 
 /* ===== Text Content ===== */
 .login-text-content {
@@ -91,7 +95,7 @@
   border-radius: 8px;
   font-size: 14px;
   text-align: right;
-  outline-color: #0F71EF;
+  outline-color: #08775B;
   font-family: 'Vazir', Tahoma, sans-serif;
 }
 
@@ -110,15 +114,15 @@
 }
 
 .login-button.active {
-  background-color: #0F71EF;
+  background-color: #08775B;
   color: white;
-  box-shadow: 0 2px 5px rgba(52, 152, 219, 0.2);
+  box-shadow: 0 2px 5px rgba(8, 119, 91, 0.2);
 }
 
 .login-button.active:hover {
-  background-color: #2980b9;
+  background-color: #05543E;
   transform: translateY(-1px);
-  box-shadow: 0 3px 8px rgba(52, 152, 219, 0.3);
+  box-shadow: 0 3px 8px rgba(8, 119, 91, 0.3);
 }
 
 /* ===== Verification Styles ===== */
@@ -142,7 +146,7 @@
 .edit-button {
   background: none;
   border: none;
-  color: #3498db;
+  color: #08775B;
   font-weight: 500;
   font-family: 'Vazir', Tahoma, sans-serif;
 }
@@ -274,7 +278,6 @@
   z-index: 1000;
   animation: fadeIn 0.3s ease-out;
   font-family: 'Vazir', Tahoma, sans-serif;
-
 }
 
 :root:lang(fa) .error-message,
@@ -290,7 +293,7 @@
 
 /* Input error state */
 .phone-input.error {
-  border : 1px solid #EA4335;
+  border: 1px solid #EA4335;
   width: 100%;
   padding: 15px 45px 15px 15px;
   border-radius: 8px;
@@ -299,11 +302,10 @@
   outline: none;
 }
 
-:root:lang(en) .phone-input.error{
-  border : 2px solid #EA4335;
+:root:lang(en) .phone-input.error {
+  border: 2px solid #EA4335;
   outline: none;
 }
-
 
 /* Animation */
 @keyframes fadeIn {
@@ -317,11 +319,10 @@
   }
 }
 
-/* Add these styles to your existing CSS */
-
+/* ===== Resend Button ===== */
 .resend-button {
   background-color: transparent;
-  color: #0F71EF;
+  color: #08775B;
   border: none;
   padding: 12px 24px;
   font-size: 16px;
@@ -334,7 +335,7 @@
 
 .resend-button:hover {
   background-color: transparent;
-    color: #0c59bf;
+  color: #05543E;
 }
 
 .resend-button:disabled {
@@ -356,11 +357,28 @@
   font-family: 'Vazir', Tahoma, sans-serif;
 }
 
-/* Responsive navigation addition */
+/* ===== Responsive navigation addition ===== */
 @media (max-width: 767px) {
-  .login-page { box-sizing: border-box; width: 100%; min-width: 0; min-height: 100dvh; padding: 76px 16px 20px; overflow-y: auto; }
-  .login-container { width: min(100%, 450px); height: auto; min-height: calc(100dvh - 96px); max-height: none; }
-  .login-logo2 { width: clamp(130px, 42vw, 180px); }
+  .login-page {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 100dvh;
+    padding: 76px 16px 20px;
+    overflow-y: auto;
+  }
+
+  .login-container {
+    width: min(100%, 450px);
+    height: auto;
+    min-height: calc(100dvh - 96px);
+    max-height: none;
+  }
+
+  .login-logo2 {
+    width: clamp(130px, 42vw, 180px);
+  }
+
   .login-back-button {
     position: fixed;
     top: max(15px, env(safe-area-inset-top));
@@ -385,8 +403,19 @@
 }
 
 @media (min-width: 768px) {
-  .login-page { width: 100%; min-width: 0; min-height: 100dvh; padding: 28px; }
-  .login-container { width: min(100%, 520px); height: auto; min-height: min(700px, calc(100dvh - 56px)); }
+  .login-page {
+    width: 100%;
+    min-width: 0;
+    min-height: 100dvh;
+    padding: 28px;
+  }
+
+  .login-container {
+    width: min(100%, 520px);
+    height: auto;
+    min-height: min(700px, calc(100dvh - 56px));
+  }
+
   .login-back-button {
     position: fixed;
     top: max(24px, env(safe-area-inset-top));

@@ -211,7 +211,7 @@
   height: 18px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 5px solid #1E90FF;
+  border: 5px solid #08775B;
 }
 
 .location-section {
@@ -299,7 +299,7 @@
   height: 23px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 7px solid #1E90FF;
+  border: 7px solid #08775B;
   box-sizing: border-box;
 }
 
@@ -338,8 +338,8 @@
 
 .transport-btn.active {
   background-color: white;
-  border-color: #2196F3;
-  color: #2196F3;
+  border-color: #08775B;
+  color: #08775B;
 }
 
 .transport-btn svg {
@@ -439,7 +439,7 @@
 .navigate-btn {
   flex: 1;
   padding: 10px;
-  background-color: #2196F3;
+  background-color: #08775B;
   color: white;
   border: none;
   border-radius: 50px;
@@ -456,8 +456,8 @@
   flex: 1;
   padding: 10px;
   background-color: white;
-  color: #2196F3;
-  border: 1px solid #2196F3;
+  color: #08775B;
+  border: 1px solid #08775B;
   border-radius: 50px;
   font-size: 0.9rem;
   display: flex;
@@ -490,7 +490,7 @@
 }
 
 .time-bubble {
-  background-color: #3498db;
+  background-color: #08775B;
   color: white;
   padding: 4px 12px;
   border-radius: 15px;
@@ -503,7 +503,7 @@
 
 .current-location-label.visible {
   font-size: 0.8rem;
-  color: #2196F3;
+  color: #08775B;
   margin-bottom: 2px;
   margin-left: 10px;
   font-family: 'Vazir', Tahoma, sans-serif;
@@ -511,7 +511,7 @@
 
 .current-location-label.hidden {
   font-size: 0.8rem;
-  color: #2196F3;
+  color: #08775B;
   margin-bottom: 2px;
   margin-left: 10px;
   font-family: 'Vazir', Tahoma, sans-serif;
@@ -681,22 +681,22 @@
 }
 
 .time-popup.main-popup {
-  background-color: #0f71ef;
+  background-color: #08775B;
   color: #fff;
 }
 
 .time-popup.alt-popup {
-  background-color: #D5E4F6;
+  background-color: #DCEFE8;
   color: #333;
 }
 
 /* popup container classes set a CSS variable used for arrow colors */
 .main-popup-container {
-  --popup-bg-color: #0f71ef;
+  --popup-bg-color: #08775B;
 }
 
 .alt-popup-container {
-  --popup-bg-color: #D5E4F6;
+  --popup-bg-color: #DCEFE8;
 }
 
 .maplibregl-popup-content,
@@ -741,4 +741,45 @@
 }
 @media (min-width: 768px) and (max-width: 1366px) {
   .final-search-page { width: 100%; min-width: 0; }
+}
+
+
+/* Premium green-and-gold action treatment */
+.navigate-btn {
+  background: linear-gradient(135deg, #05543E 0%, #08775B 100%);
+  border: 3px solid #bb9311;
+  border-radius: 20px;
+  color: #f8f5f5;
+  transition: all 0.3s ease;
+}
+
+.navigate-btn:hover {
+  background: linear-gradient(135deg, #044632 0%, #06664E 100%);
+  box-shadow: 0 5px 14px rgba(5, 84, 62, 0.24);
+  transform: translateY(-1px);
+}
+
+.overview-btn {
+  background: linear-gradient(135deg, #ffffff 0%, #f5faf7 100%);
+  border: 2px solid #bb9311;
+  border-radius: 20px;
+  color: #05543E;
+  transition: all 0.3s ease;
+}
+
+.overview-btn:hover {
+  background: linear-gradient(135deg, #eaf5ef 0%, #dcefe6 100%);
+  border-color: #08775B;
+}
+
+.transport-btn.active {
+  background: #ffffff;
+  background-image: none;
+  border: 2px solid #08775B;
+  color: #08775B;
+}
+
+.transport-btn.active svg {
+  color: #08775B;
+  stroke: #08775B;
 }

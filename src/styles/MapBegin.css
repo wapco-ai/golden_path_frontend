@@ -736,7 +736,7 @@ body.modal-open {
 
 .place-action-btn2 {
   background-color: white;
-  border: 1px solid #006b5c;
+  border: 3px solid #006b5c;
   border-radius: 20px;
   width: 20vw;
   padding: 6px 0px;
@@ -770,7 +770,7 @@ body.modal-open {
 
 .place-action-btn-search2 {
   background-color: white;
-  border: 1px solid #006b5c;
+  border: 3px solid #006b5c;
   border-radius: 20px;
   width: 100%;
   padding: 8px;

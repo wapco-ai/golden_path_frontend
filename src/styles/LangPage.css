@@ -1,311 +1,586 @@
-.lang-page-container {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
- justify-content: flex-start;
-  min-height: 100vh;
-  background: linear-gradient(to top, #ffffff 70%, #86d9f2);
-  font-family: 'Vazir', Tahoma, sans-serif;
-}
 
-@media (max-width: 400px) {
-  .lang-page-container {
-    max-height: 95vh;
-    min-height: 95vh;
+/* =========================================
+   LANG PAGE
+   Animated Logo Introduction
+   Green Theme
+   ========================================= */
+
+   .lang-page-container {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+  
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100dvh;
+  
+    box-sizing: border-box;
+    overflow-x: hidden;
+  
+    background: linear-gradient(to top, #ffffff 60%, #8b711e);
+    font-family: 'Vazir', Tahoma, sans-serif;
   }
-}
-
-.lang-logo {
-  width: 200px;
-  height: auto;
-  margin-bottom: 20px;
-  margin-top: 130px;
-}
-
-.lang-welcome-text h1 {
-  color: #333;
-  font-size: 1.5rem;
-  width: 100%;
-  max-width: 300px;
-  margin: 0 auto 15px;
-}
-
-.lang-welcome-text p {
-  color: #555;
-  font-size: 0.9rem;
-  line-height: 1.8;
-  font-family: 'Vazir', Tahoma, sans-serif;
-  width: 100%;
-  max-width: 300px;
-  margin: 0 auto 10px;
-}
-
-/* ---------- Dropdown ---------- */
-
-.lang-dropdown-wrapper {
-  position: relative;
-  width: 100%;
-  max-width: 300px;
-  margin-top: 10px;
-}
-
-.lang-dropdown-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: 12px 16px;
-  background: #ffffff;
-  border: 1.5px solid #c9d6e3;
-  border-radius: 12px;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 1rem;
-  font-weight: 600;
-  color: #333;
-  box-shadow: 0 2px 8px rgba(15, 113, 239, 0.06);
-  transition: border-color 0.25s ease, box-shadow 0.25s ease, transform 0.15s ease;
-  text-align: start;
-}
-
-.lang-dropdown-trigger:hover {
-  border-color: #0f71ef;
-  box-shadow: 0 4px 14px rgba(15, 113, 239, 0.14);
-}
-
-
-.lang-dropdown-trigger.open {
-  border-color: #0f71ef;
-  box-shadow: 0 0 0 3px rgba(15, 113, 239, 0.15), 0 4px 14px rgba(15, 113, 239, 0.12);
-}
-
-.lang-dropdown-trigger.loading-trigger,
-.lang-dropdown-trigger.error-trigger {
-  cursor: default;
-  justify-content: center;
-  opacity: 0.85;
-}
-
-.lang-dropdown-trigger.error-trigger {
-  border-color: #e74c3c;
-  color: #e74c3c;
-}
-
-.trigger-inner {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  flex: 1;
-}
-
-.lang-selected-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.dropdown-chevron {
-  flex-shrink: 0;
-  color: #0f71ef;
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.dropdown-chevron.rotated {
-  transform: rotate(180deg);
-}
-
-/* Code chip (used in trigger + items) */
-.lang-code-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 36px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: #0f71ef;
-  background: rgba(15, 113, 239, 0.1);
-  flex-shrink: 0;
-}
-
-/* Color variants per language code (optional flair) */
-.lang-code-chip-fa { color: #0f71ef; background: rgba(15, 113, 239, 0.1); }
-.lang-code-chip-ar { color: #0f71ef; background: rgba(15, 113, 239, 0.1);  }
-.lang-code-chip-en { color:#0f71ef; background: rgba(15, 113, 239, 0.1);  }
-.lang-code-chip-ur { color: #0f71ef; background: rgba(15, 113, 239, 0.1); }
-
-.lang-name {
-  font-size: 1rem;
-  font-weight: 600;
-  color: #333;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.lang-name.placeholder {
-  color: #8a98a8;
-  font-weight: 500;
-}
-
-/* ---------- Menu ---------- */
-
-.lang-dropdown-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  z-index: 50;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(15, 40, 80, 0.16);
-  padding: 6px;
-  max-height: 0;
-  opacity: 0;
-  overflow: hidden;
-  visibility: hidden;
-  transform: translateY(-8px) scale(0.98);
-  transform-origin: top center;
-  transition:
-    max-height 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.22s ease,
-    transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1),
-    visibility 0s linear 0.32s;
-}
-
-.lang-dropdown-menu.open {
-  max-height: 320px;
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0) scale(1);
-  overflow-y: auto;
-  transition:
-    max-height 0.32s cubic-bezier(0.4, 0, 0.2, 1),
-    opacity 0.22s ease,
-    transform 0.26s cubic-bezier(0.34, 1.4, 0.64, 1),
-    visibility 0s linear 0s;
-}
-
-/* Custom slim scrollbar */
-.lang-dropdown-menu.open::-webkit-scrollbar {
-  width: 6px;
-}
-.lang-dropdown-menu.open::-webkit-scrollbar-track {
-  background: transparent;
-}
-.lang-dropdown-menu.open::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 6px;
-}
-.lang-dropdown-menu.open::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-
-.lang-dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease;
-  animation: itemFadeIn 0.25s ease both;
-}
-
-@keyframes itemFadeIn {
-  from { opacity: 0; transform: translateY(-4px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-.lang-dropdown-item:hover {
-  background: rgba(15, 113, 239, 0.07);
-}
-
-.lang-dropdown-item.selected {
-  background: rgba(15, 113, 239, 0.1);
-}
-
-.lang-dropdown-item.selected .lang-name {
-  color: #0f71ef;
-}
-
-.item-check {
-  width: 16px;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #0f71ef;
-  flex-shrink: 0;
-}
-
-/* ---------- Login button ---------- */
-
-.lang-login-btn {
-  position: absolute;
-  width: 100%;
-  max-width: 300px;
-  padding: 12px;
-  margin-top: 20px;
-  background-color: #0f71ef;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-size: 1rem;
-  font-family: 'Vazir', Tahoma, sans-serif;
-  cursor: pointer;
-  transition: background-color 0.2s ease, transform 0.15s ease;
-  bottom: 5%;
-}
-
-.lang-login-btn:not(.disabled):hover {
-  background-color: #0b5fcc;
-}
-
-.lang-login-btn:not(.disabled):active {
-  transform: scale(0.98);
-}
-
-@media (max-width: 400px) {
-  .lang-login-btn {
+  
+  .lang-page-container *,
+  .lang-page-container *::before,
+  .lang-page-container *::after {
+    box-sizing: border-box;
+  }
+  
+  /* =========================================
+     LOGO INTRO ANIMATION
+     ========================================= */
+  
+  .logo-animation-wrapper {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9999;
+  }
+  
+  /* No dark overlay */
+  
+  .page-overlay {
+    display: none;
+  }
+  
+  /* Logo initial position */
+  
+  .lang-logo {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+  
+    width: 200px;
+    height: auto;
+    margin: 0;
+  
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.35);
+  
+    animation:
+      logoFade 0.8s ease-out forwards,
+      logoMove 1.8s cubic-bezier(.22, .61, .36, 1) 2.5s forwards;
+  }
+  
+  /* Logo fade-in */
+  
+  @keyframes logoFade {
+    0% {
+      opacity: 0;
+      filter: blur(6px);
+      transform: translate(-50%, -50%) scale(1.35);
+    }
+  
+    100% {
+      opacity: 1;
+      filter: blur(0);
+      transform: translate(-50%, -50%) scale(1.35);
+    }
+  }
+  
+  /* Logo moves upward */
+  
+  @keyframes logoMove {
+    0% {
+      top: 50%;
+      transform: translate(-50%, -50%) scale(1.35);
+    }
+  
+    100% {
+      top: 130px;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+  
+  /* =========================================
+     MAIN PAGE CONTENT
+     ========================================= */
+  
+  .lang-page-content {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  
+    width: 100%;
+    margin-top: 230px;
+  
+    opacity: 0;
+    visibility: hidden;
+  }
+  
+  .lang-page-content.show {
+    visibility: visible;
+    animation: contentFade 0.8s ease forwards;
+  }
+  
+  /* Initial state of animated elements */
+  
+  .reveal-item {
+    opacity: 0;
+    transform: translateY(25px);
+  }
+  
+  /* Welcome text animation */
+  
+  .lang-page-content.show .welcome-reveal {
+    animation: itemFade 0.7s ease 0.1s forwards;
+  }
+  
+  /* Dropdown animation */
+  
+  .lang-page-content.show .dropdown-reveal {
+    animation: itemFade 0.7s ease 0.4s forwards;
+  }
+  
+  /* General animations */
+  
+  @keyframes contentFade {
+    from {
+      opacity: 0;
+    }
+  
+    to {
+      opacity: 1;
+    }
+  }
+  
+  @keyframes itemFade {
+    from {
+      opacity: 0;
+      transform: translateY(25px);
+    }
+  
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  
+  /* =========================================
+     WELCOME TEXT
+     ========================================= */
+  
+  .lang-welcome-text {
+    width: 100%;
+    text-align: center;
+    margin-bottom: 10px;
+  }
+  
+  .lang-welcome-text h1 {
+    width: 100%;
+    max-width: 300px;
+  
+    margin: 0 auto 15px;
+  
+    color: #333;
+    font-size: 1.5rem;
+  }
+  
+  .lang-welcome-text p {
+    width: 100%;
+    max-width: 300px;
+  
+    margin: 0 auto 10px;
+  
+    color: #555;
+    font-size: 0.9rem;
+    line-height: 1.8;
+    font-family: 'Vazir', Tahoma, sans-serif;
+  }
+  
+  /* =========================================
+     LANGUAGE DROPDOWN
+     ========================================= */
+  
+  .lang-dropdown-wrapper {
+    position: relative;
+  
+    width: 100%;
+    max-width: 300px;
+  
     margin-top: 10px;
   }
-}
-
-.lang-login-btn.disabled {
-  background-color: #bdc3c7;
-  cursor: not-allowed;
-}
-
-/* Force RTL text handling for ltr-direction language names */
-.force-rtl {
-  direction: rtl;
-}
-
-/* ---------- Responsive ---------- */
-
-@media (max-width: 767px) {
-  .lang-page-container {
+  
+  .lang-dropdown-trigger {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  
     width: 100%;
+    padding: 12px 16px;
+  
+    background: #ffffff;
+    border: 1.5px solid #c9d6e3;
+    border-radius: 12px;
+  
+    cursor: pointer;
+  
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    color: #333;
+  
+    text-align: start;
+  
+    box-shadow: 0 2px 8px rgba(8, 119, 91, 0.06);
+  
+    transition:
+      border-color 0.25s ease,
+      box-shadow 0.25s ease,
+      transform 0.15s ease;
+  }
+  
+  .lang-dropdown-trigger:hover {
+    border-color: #08775B;
+    box-shadow: 0 4px 14px rgba(8, 119, 91, 0.14);
+  }
+  
+  .lang-dropdown-trigger.open {
+    border-color: #08775B;
+  
+    box-shadow:
+      0 0 0 3px rgba(8, 119, 91, 0.15),
+      0 4px 14px rgba(8, 119, 91, 0.12);
+  }
+  
+  .lang-dropdown-trigger.loading-trigger,
+  .lang-dropdown-trigger.error-trigger {
+    cursor: default;
+    justify-content: center;
+    opacity: 0.85;
+  }
+  
+  .lang-dropdown-trigger.error-trigger {
+    border-color: #e74c3c;
+    color: #e74c3c;
+  }
+  
+  .trigger-inner {
+    display: flex;
+    align-items: center;
+  
     min-width: 0;
-    min-height: 100dvh;
-    padding: clamp(12px, 4vw, 24px);
+    flex: 1;
+  }
+  
+  .lang-selected-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  
+    min-width: 0;
+  }
+  
+  /* Dropdown arrow */
+  
+  .dropdown-chevron {
+    flex-shrink: 0;
+    color: #08775B;
+  
+    transition: transform 0.3s cubic-bezier(.34, 1.56, .64, 1);
+  }
+  
+  .dropdown-chevron.rotated {
+    transform: rotate(180deg);
+  }
+  
+  /* =========================================
+     LANGUAGE CODE CHIPS
+     ========================================= */
+  
+  .lang-code-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  
+    min-width: 36px;
+    padding: 2px 7px;
+  
+    border-radius: 6px;
+  
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+  
+    color: #08775B;
+    background: rgba(8, 119, 91, 0.1);
+  
+    flex-shrink: 0;
+  }
+  
+  .lang-code-chip-fa,
+  .lang-code-chip-ar,
+  .lang-code-chip-en,
+  .lang-code-chip-ur {
+    color: #08775B;
+    background: rgba(8, 119, 91, 0.1);
+  }
+  
+  .lang-name {
+    font-size: 1rem;
+    font-weight: 600;
+    color: #333;
+  
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  
+  .lang-name.placeholder {
+    color: #8a98a8;
+    font-weight: 500;
+  }
+  
+  /* =========================================
+     DROPDOWN MENU
+     ========================================= */
+  
+  .lang-dropdown-menu {
+    position: absolute;
+  
+    top: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    z-index: 50;
+  
+    padding: 6px;
+  
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+  
+    box-shadow: 0 12px 32px rgba(15, 40, 80, 0.16);
+  
+    max-height: 0;
+    opacity: 0;
+    overflow: hidden;
+    visibility: hidden;
+  
+    transform: translateY(-8px) scale(0.98);
+    transform-origin: top center;
+  
+    transition:
+      max-height 0.32s cubic-bezier(.4, 0, .2, 1),
+      opacity 0.22s ease,
+      transform 0.26s cubic-bezier(.34, 1.4, .64, 1),
+      visibility 0s linear 0.32s;
+  }
+  
+  .lang-dropdown-menu.open {
+    max-height: 320px;
+  
+    opacity: 1;
+    visibility: visible;
     overflow-y: auto;
+  
+    transform: translateY(0) scale(1);
+  
+    transition:
+      max-height 0.32s cubic-bezier(.4, 0, .2, 1),
+      opacity 0.22s ease,
+      transform 0.26s cubic-bezier(.34, 1.4, .64, 1),
+      visibility 0s linear 0s;
   }
-  .lang-logo {
-    width: clamp(130px, 42vw, 180px);
+  
+  /* Custom scrollbar */
+  
+  .lang-dropdown-menu.open::-webkit-scrollbar {
+    width: 6px;
   }
-}
-
-@media (min-width: 768px) {
-  .lang-page-container {
-    width: 100%;
-    min-width: 0;
-    min-height: 100dvh;
-    padding: clamp(24px, 4vw, 48px);
+  
+  .lang-dropdown-menu.open::-webkit-scrollbar-track {
+    background: transparent;
   }
-}
+  
+  .lang-dropdown-menu.open::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 6px;
+  }
+  
+  .lang-dropdown-menu.open::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+  
+  /* =========================================
+     DROPDOWN ITEMS
+     ========================================= */
+  
+  .lang-dropdown-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  
+    padding: 10px 12px;
+    border-radius: 8px;
+  
+    cursor: pointer;
+  
+    transition:
+      background 0.18s ease,
+      color 0.18s ease;
+  
+    animation: itemFadeIn 0.25s ease both;
+  }
+  
+  @keyframes itemFadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  
+  .lang-dropdown-item:hover {
+    background: rgba(8, 119, 91, 0.07);
+  }
+  
+  .lang-dropdown-item.selected {
+    background: rgba(8, 119, 91, 0.1);
+  }
+  
+  .lang-dropdown-item.selected .lang-name {
+    color: #08775B;
+  }
+  
+  .item-check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  
+    width: 16px;
+    height: 16px;
+  
+    color: #08775B;
+    flex-shrink: 0;
+  }
+  
+  /* =========================================
+     LOGIN BUTTON
+     ========================================= */
+  
+  .lang-login-btn {
+    position: absolute;
+  
+    left: 50%;
+    bottom: 5%;
+  
+    width: calc(100% - 48px);
+    max-width: 300px;
+  
+    padding: 12px;
+  
+    transform: translateX(-50%);
+  
+    background-color: #08775B;
+    color: white;
+  
+    border: none;
+    border-radius: 8px;
+  
+    font-size: 1rem;
+    font-family: 'Vazir', Tahoma, sans-serif;
+  
+    cursor: pointer;
+  
+    opacity: 0;
+  
+    animation: loginFade 0.8s ease 5.8s forwards;
+  
+    transition:
+      background-color 0.2s ease,
+      transform 0.15s ease;
+  }
+  
+  @keyframes loginFade {
+    from {
+      opacity: 0;
+    }
+  
+    to {
+      opacity: 1;
+    }
+  }
+  
+  .lang-login-btn:not(.disabled):hover {
+    background-color: #05543E;
+  }
+  
+  .lang-login-btn:not(.disabled):active {
+    transform: translateX(-50%) scale(0.98);
+  }
+  
+  .lang-login-btn.disabled {
+    background-color: #bdc3c7;
+    cursor: not-allowed;
+  }
+  
+  /* =========================================
+     RTL SUPPORT
+     ========================================= */
+  
+  .force-rtl {
+    direction: rtl;
+  }
+  
+  /* =========================================
+     RESPONSIVE DESIGN
+     ========================================= */
+  
+  @media (max-width: 767px) {
+    .lang-page-container {
+      width: 100%;
+      min-width: 0;
+      min-height: 100dvh;
+  
+      padding: clamp(12px, 4vw, 24px);
+    }
+  
+    .lang-logo {
+      width: clamp(130px, 42vw, 180px);
+    }
+  
+    .lang-page-content {
+      margin-top: 230px;
+    }
+  
+    .lang-login-btn {
+      bottom: 5%;
+    }
+  }
+  
+  @media (min-width: 768px) {
+    .lang-page-container {
+      width: 100%;
+      min-height: 100dvh;
+  
+      padding: clamp(24px, 4vw, 48px);
+    }
+  
+    .lang-page-content {
+      margin-top: 230px;
+    }
+  }
+  
+  /* =========================================
+     REDUCED MOTION ACCESSIBILITY
+     ========================================= */
+  
+  @media (prefers-reduced-motion: reduce) {
+    .lang-logo,
+    .page-overlay,
+    .lang-page-content,
+    .lang-page-content.show .reveal-item,
+    .lang-login-btn {
+      animation-duration: 0.01ms !important;
+      animation-delay: 0ms !important;
+    }
+  }
+  

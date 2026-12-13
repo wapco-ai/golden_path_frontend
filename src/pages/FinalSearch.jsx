@@ -855,14 +855,14 @@ const FinalSearchContent = () => {
                   <Layer
                     id={`alt-route-border-${idx}`}
                     type="line"
-                    paint={{ 'line-color': '#0f71ef', 'line-width': 10 }}
+                    paint={{ 'line-color': '#08775B', 'line-width': 10 }}
                     layout={{ 'line-cap': 'round', 'line-join': 'round' }}
                   />
                   <Layer
                     id={`alt-route-line-${idx}`}
                     type="line"
                     paint={{
-                      'line-color': '#D5E4F6',
+                      'line-color': '#DCEFE8',
                       'line-width': 8,
                     }}
                     layout={{ 'line-cap': 'round', 'line-join': 'round' }}
@@ -887,7 +887,7 @@ const FinalSearchContent = () => {
 
           {routeGeo && (
             <Source id="main-route" type="geojson" data={routeOnMapFloor(routeGeo, mapFloor, getPointFloor(origin))}>
-              <Layer id="main-line" type="line" paint={{ 'line-color': '#0f71ef', 'line-width': 10 }} />
+              <Layer id="main-line" type="line" paint={{ 'line-color': '#08775B', 'line-width': 10 }} />
             </Source>
           )}
 
@@ -995,7 +995,7 @@ const FinalSearchContent = () => {
 
           <div
             className="location-input destination-input"
-            onClick={handleDestinationClick} // Add this onClick handler
+            onClick={handleDestinationClick}
           >
             <div className={destinationAdjustment ? 'location-details has-location-adjustment' : 'location-details'}>
               <div className="location-name" title={destination.name}>{destination.name}<FloorTag point={destination} /></div>
@@ -1086,7 +1086,7 @@ const FinalSearchContent = () => {
             <FormattedMessage id="navigate" />
           </button>
           <button className="overview-btn" onClick={handleRouteOverview}>
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2196F3" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#08775B" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path stroke="none" d="M0 0h24v24H0z" fill="none" />
               <path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
               <path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4z" />

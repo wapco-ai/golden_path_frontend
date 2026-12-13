@@ -93,7 +93,7 @@
   bottom: 270px;
   right: 20px;
   z-index: 1000;
-  background-color: #4285F4;
+  background-color: #08775B;
   color: white;
   border: none;
   border-radius: 30px;
@@ -140,7 +140,7 @@
 
 
 .route-time .time-value {
-  color: #3498db;
+  color: #08775B;
 }
 
 .direction-icon svg {
@@ -241,7 +241,7 @@
   height: 25px;
   border-radius: 50%;
   background-color: #f6f6f7;
-  border: 7px solid #1E90FF;
+  border: 7px solid #08775B;
 }
 
 .time-marker {
@@ -273,7 +273,7 @@
 }
 
 .time-bubble {
-  background-color: #3498db;
+  background-color: #08775B;
   color: white;
   padding: 4px 12px;
   border-radius: 15px;
@@ -294,7 +294,7 @@
   height: 0;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-top: 5px solid #3498db;
+  border-top: 5px solid #08775B;
 }
 
 :root:lang(en) .carousel-next svg {
@@ -313,12 +313,12 @@
 }
 
 .time-popup.main-popup {
-  background-color: #0f71ef;
+  background-color: #08775B;
   color: #fff;
 }
 
 .main-popup-container {
-  --popup-bg-color: #0f71ef;
+  --popup-bg-color: #08775B;
 }
 
 .maplibregl-popup-content,
@@ -565,7 +565,7 @@
 .Cultural-info-routeoverview-btn {
   width: 80vw;
   padding: 8px;
-  background-color: #0F71EF;
+  background-color: #08775B;
   color: white;
   border: none;
   border-radius: 40px;
@@ -578,7 +578,7 @@
   width: 80vw;
   padding: 8px;
   background-color: white;
-  color: #0F71EF;
+  color: #08775B;
   border: 1px solid  #c2c2c2;
   border-radius: 40px;
   font-size: 16px;
@@ -615,4 +615,35 @@
 @media (min-width: 768px) and (max-width: 1366px) {
   .route-overview-container { width: 100%; min-width: 0; height: 100dvh; }
   .route-info-container { padding-inline: clamp(24px, 5vw, 64px); }
+}
+
+
+/* Premium green-and-gold action treatment */
+.start-routing-btn,
+.Cultural-info-routeoverview-btn {
+  background: linear-gradient(135deg, #05543E 0%, #08775B 100%);
+  border: 3px solid #bb9311;
+  border-radius: 20px;
+  color: #f8f5f5;
+  transition: all 0.3s ease;
+}
+
+.start-routing-btn:hover,
+.Cultural-info-routeoverview-btn:hover {
+  background: linear-gradient(135deg, #044632 0%, #06664E 100%);
+  box-shadow: 0 5px 14px rgba(5, 84, 62, 0.24);
+  transform: translateY(-1px);
+}
+
+.continue-route-btn {
+  background: linear-gradient(135deg, #ffffff 0%, #f5faf7 100%);
+  border: 2px solid #bb9311;
+  color: #05543E;
+  border-radius: 20px;
+  transition: all 0.3s ease;
+}
+
+.continue-route-btn:hover {
+  background: linear-gradient(135deg, #eaf5ef 0%, #dcefe6 100%);
+  border-color: #08775B;
 }
