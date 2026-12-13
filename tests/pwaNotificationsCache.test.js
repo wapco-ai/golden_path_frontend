@@ -157,7 +157,14 @@ test('production service worker never replays cached auth profiles or admin noti
       for (const url of urls) await cache.put(url, new Response('{"previous":true}'));
     }, protectedApiUrls);
 
+    const settingsUrl = `${origin}/api/v1/navigation-settings`;
+    await page.evaluate(async url => {
+      const cache = await caches.open('api-cache');
+      await cache.put(url, new Response('{"policy":{"gps_enabled":true}}'));
+    }, settingsUrl);
     await context.setOffline(true);
+    assert.equal(await page.evaluate(url => fetch(url).then(() => true, () => false), settingsUrl), false,
+      'Offline settings must come from the versioned app snapshot, never the generic API cache.');
     const offlineNotifications = await page.evaluate(async (url) => {
       try {
         const response = await fetch(url, { headers: { Authorization: 'Bearer current-admin-token' } });

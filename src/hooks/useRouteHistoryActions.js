@@ -141,7 +141,6 @@ export const useRouteHistoryActions = ({ navigate, locale = 'fa-IR', onRepeatErr
         mode: transportMode,
         gender: item.gender || 'both',
         lang: String(locale || 'fa').split(/[-_]/)[0],
-        maxAlternatives: 2,
         floor: item.floor ?? item.origin?.floor ?? 0
       });
 

@@ -1,4 +1,4 @@
-import { elapsedDuration, serverStepDuration } from './routeDuration.js';
+import { elapsedDuration, estimateTravelSeconds, serverStepDuration } from './routeDuration.js';
 
 const clampRouteM = (value) => Math.max(0, Math.min(1, Number(value)));
 
@@ -7,12 +7,13 @@ const isLngLat = (coord) => Array.isArray(coord)
   && Number.isFinite(coord[0])
   && Number.isFinite(coord[1]);
 
+export const EARTH_RADIUS_METERS = 6371000;
+
 export const haversineMeters = (from, to) => {
   if (!isLngLat(from) || !isLngLat(to)) return 0;
 
   const [lng1, lat1] = from;
   const [lng2, lat2] = to;
-  const radiusMeters = 6371000;
   const toRad = (deg) => (deg * Math.PI) / 180;
   const dLat = toRad(lat2 - lat1);
   const dLng = toRad(lng2 - lng1);
@@ -20,7 +21,7 @@ export const haversineMeters = (from, to) => {
     Math.sin(dLat / 2) ** 2
     + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
 
-  return radiusMeters * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return EARTH_RADIUS_METERS * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
 export const getLineDistanceMeters = (coordinates = []) => {
@@ -30,6 +31,37 @@ export const getLineDistanceMeters = (coordinates = []) => {
     total + haversineMeters(coordinates[index], coord)
   ), 0);
 };
+
+// Disconnected lines (e.g. on separate floors) must not acquire an artificial linking segment.
+export function routeDistanceMeters(geo) {
+  const reported = geo?.properties?.distanceMeters;
+  if (Number.isFinite(reported) && reported >= 0) return reported;
+  const geometry = geo?.geometry;
+  if (geometry?.type === 'MultiLineString') {
+    return (geometry.coordinates || []).reduce((sum, line) => sum + getLineDistanceMeters(line), 0);
+  }
+  return getLineDistanceMeters(geometry?.coordinates);
+}
+
+const validMetric = value => Number.isFinite(value) && value >= 0;
+
+// The preview, alternative cards and live route must show the same whole-trip totals.
+// A partial instruction list need not cover every segment of the geometry.
+export function routeTotals({ geo, steps = [], durationSeconds, distanceMeters }, mode) {
+  const distance = validMetric(distanceMeters) ? distanceMeters : routeDistanceMeters(geo);
+  const last = steps?.at(-1);
+  const arrived = last?.type === 'stepArriveDestination';
+  let seconds = [durationSeconds, geo?.properties?.durationSeconds, geo?.properties?.duration_s,
+    arrived ? last.elapsed_s : undefined].find(validMetric);
+  if (seconds === undefined && steps?.length) {
+    const times = (arrived ? steps.slice(0, -1) : steps).map(serverStepDuration);
+    if (times.length && times.every(validMetric)) seconds = times.reduce((a, b) => a + b, 0);
+  }
+  if (seconds === undefined && (distance > 0 || validMetric(distanceMeters) || geo?.properties?.distanceMeters === 0)) {
+    seconds = estimateTravelSeconds(distance, mode);
+  }
+  return { distanceMeters: distance, durationSeconds: seconds };
+}
 
 const interpolateCoordinate = (from, to, ratio) => [
   from[0] + (to[0] - from[0]) * ratio,

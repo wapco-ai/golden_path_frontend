@@ -1,3 +1,13 @@
+import { getWalkSpeedMps } from '../services/navigationPolicy.js';
+import { routeMode } from './doorRouteEndpoint.js';
+
+// Match the routing service when it supplies distance only. Never replace a supplied duration.
+export function estimateTravelSeconds(distanceMeters, mode) {
+  const kind = routeMode(mode);
+  const speed = kind === 'van' ? 5 : kind === 'wheelchair' ? 1 : getWalkSpeedMps();
+  return Number.isFinite(distanceMeters) && distanceMeters >= 0 ? distanceMeters / speed : undefined;
+}
+
 export function formatRouteDuration(durationSeconds, intl, formatDigits) {
   if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return '—';
 

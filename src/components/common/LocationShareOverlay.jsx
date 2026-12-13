@@ -1,4 +1,6 @@
 import { getNavigationPolicy } from '../../services/navigationPolicy.js';
+import { operationFloor } from '../../utils/operationLimits.js';
+import { floorLabel } from '../../utils/floors.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -6,7 +8,7 @@ import { toast } from 'react-toastify';
 import { USER_ACCESS_TOKEN_KEY, useUserAuthStore } from '../../auth/user/userAuthStore';
 import { useLangStore } from '../../store/langStore';
 import { validPoint } from '../../utils/navigationDecisions';
-import { isFresh } from '../../utils/locationQuality';
+import { ANCHOR_MAX_AGE_MS, isFresh } from '../../utils/locationQuality.js';
 import { readQrPoint } from '../../services/qrLocationService';
 import { useRouteStore } from '../../store/routeStore';
 import { getSessionFloor } from '../../utils/sessionFloor';
@@ -38,6 +40,11 @@ const LocationShareOverlay = () => {
   const { accessToken, user } = useUserAuthStore();
   const setDestination = useRouteStore((state) => state.setDestination);
   const t = useMemo(() => getLocationShareText(language), [language]);
+  const shareFloorLabel = value => {
+    const floor = operationFloor(value, 'share');
+    if (floor === null) return '—';
+    return floor === -1 ? t('floorMinusOne') : floor === 0 ? t('floorGround') : floorLabel(floor, language);
+  };
 
   const sessionToken = typeof window !== 'undefined'
     ? window.sessionStorage?.getItem?.(USER_ACCESS_TOKEN_KEY)
@@ -171,8 +178,8 @@ const LocationShareOverlay = () => {
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
       (geoPosition) => {
-        const floor = Number(getSessionFloor());
-        if (![0, -1].includes(floor)) {
+        const floor = operationFloor(getSessionFloor(), 'share');
+        if (floor === null) {
           setIsLocating(false);
           toast.error(t('generalError'));
           return;
@@ -302,8 +309,8 @@ const LocationShareOverlay = () => {
   const navigateToShare = (share) => {
     const lat = Number(share?.location?.lat);
     const lng = Number(share?.location?.lng);
-    const floor = Number(share?.location?.floor);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || ![0, -1].includes(floor)) {
+    const floor = operationFloor(share?.location?.floor, 'share');
+    if (share?.location?.lat == null || share?.location?.lng == null || !Number.isFinite(lat) || !Number.isFinite(lng) || floor === null) {
       toast.error(t('generalError'));
       return;
     }
@@ -328,7 +335,7 @@ const LocationShareOverlay = () => {
 
     const qr = readQrPoint();
     const current = useRouteStore.getState().origin;
-    const origin = qr?.verified && isFresh(qr.timestamp, Date.now(), 1000000) ? { ...qr, name: sessionStorage.getItem('qrName') || qr.qrCode }
+    const origin = qr?.verified && isFresh(qr.timestamp, Date.now(), ANCHOR_MAX_AGE_MS) ? { ...qr, name: sessionStorage.getItem('qrName') || qr.qrCode }
       : current?.source === 'gps' && isFresh(current.timestamp) ? current : null;
     const store = useRouteStore.getState();
     store.setRouteGeo(null);
@@ -425,7 +432,7 @@ const LocationShareOverlay = () => {
                   {!isLocating && position && (
                     <>
                       <span>{t('accuracy', { value: Math.round(position.accuracyM || 0) })}</span>
-                      <span>{position.floor === -1 ? t('floorMinusOne') : t('floorGround')}</span>
+                      <span>{shareFloorLabel(position.floor)}</span>
                     </>
                   )}
                   {!isLocating && !position && (
@@ -476,7 +483,7 @@ const LocationShareOverlay = () => {
                   <div key={share.id} className="location-share-row incoming-row">
                     <div>
                       <strong>{t('sharedFrom', { name: share?.sender?.displayName || '' })}</strong>
-                      <small>{share?.location?.floor === -1 ? t('floorMinusOne') : t('floorGround')}</small>
+                      <small>{shareFloorLabel(share?.location?.floor)}</small>
                       <small>{t('expiresAt', { time: formatTime(share.expiresAt) })}</small>
                     </div>
                     <button type="button" className="location-share-route-button" onClick={() => navigateToShare(share)}>{t('routeTo')}</button>

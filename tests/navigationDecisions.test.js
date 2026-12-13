@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
-import { originAnchor, matchesDestinationQr } from '../src/utils/navigationDecisions.js';
+import { originAnchor, matchesDestinationQr, validDestination } from '../src/utils/navigationDecisions.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { gpsMeasurement, acquireGpsEndpoint } from '../src/utils/locationQuality.js';
 import { normalizeRouteSnapshot } from '../src/services/routingService.js';
@@ -52,16 +52,58 @@ test('general fix accepts 30m at 15s, discards 30.01m and stale samples',()=>{
   assert.equal(gpsMeasurement(position(30.01,0),null,now),null);
   assert.equal(gpsMeasurement(position(1,15001),null,now),null);
 });
-test('endpoint 25m boundary, abort and late fixes',()=>{
-  let send,cleared=0,accepted=0;
-  const controller=new AbortController();
-  const geo={watchPosition(cb){send=n=>cb({coords:{latitude:0,longitude:0,accuracy:n},timestamp:Date.now()});return 1},
-    clearWatch(){cleared++}};
-  const options={signal:controller.signal,onSample:()=>{},onFix:()=>accepted++,onFailure:assert.fail};
-  acquireGpsEndpoint(geo,options);send(25.01);assert.equal(accepted,0);send(25);send(1);
-  acquireGpsEndpoint(geo,options);controller.abort();send(2);
-  assert.equal(accepted,1);assert.equal(cleared,2);
+test('endpoint honors both the default and custom GPS limit, ignores aborted and late fixes', () => {
+  for (const limit of [DEFAULT_NAVIGATION_POLICY.gps_max_accuracy_m, 30, 40]) {
+    assert.ok(setNavigationPolicy({ ...policy, gps_max_accuracy_m: limit }));
+    let send, cleared = 0;
+    const accepted = [], samples = [];
+    const controller = new AbortController();
+    const geo = {
+      watchPosition(cb) {
+        send = accuracy => cb({ coords: {latitude: 0, longitude: 0, accuracy}, timestamp: Date.now() });
+        return 1;
+      },
+      clearWatch() { cleared++; }
+    };
+    const options = {signal: controller.signal, onSample: p => samples.push(p.accuracy),
+      onFix: p => accepted.push(p.accuracy), onFailure: assert.fail};
+    acquireGpsEndpoint(geo, options);
+    send(limit + .01);
+    send(limit);
+    send(1);
+    acquireGpsEndpoint(geo, options);
+    controller.abort();
+    send(2);
+    assert.deepEqual(samples, [limit + .01]);
+    assert.deepEqual(accepted, [limit]);
+    assert.equal(cleared, 2);
+  }
 });
+test('a clock tick between step events cannot consume the next distance or restart direction confirmation', () => {
+  const geo = {lat:36.287,lng:59.615};
+  const anchor = {...geo,timestamp:now,accuracy:10};
+  const fix = {...geo,accuracy:18,timestamp:now+10};
+  const coordinates = [[geo.lng,geo.lat],[geo.lng,geo.lat+60/111195]];
+  for (const interrupted of [0,1,2,3,4,5]) {
+    const tracker = new NavigationProgressTracker();
+    const feed = (step, counter=step) => {
+      const timestamp = now + step*600;
+      const dr = {...geo,lat:geo.lat + step*.7/111111,timestamp,heading:0};
+      tracker.update({steps,coordinates,currentStep:0,context:'route',mode:'walk',floor:0,
+        now:now + counter*600 + 10, gpsWalk:{
+          fix,anchor,trustedAnchor:anchor,dr,distance:counter*.7,stepTimestamp:step ? timestamp : null
+        }});
+    };
+    feed(0);
+    for(let i=1;i<=5;i++) {
+      if (i===interrupted) feed(i-1,i);
+      feed(i);
+      if (i<3) assert.equal(tracker.along,0);
+    }
+    assert.equal(tracker.along.toFixed(1), '3.5');
+  }
+});
+
 test('initial acquisition from 8 m does not freeze and requires three independent observations',()=>{
   const {send,tracker}=fixture();
   send(8);send(8);send(8,3,0,0);assert.equal(tracker.along,0);
@@ -109,10 +151,22 @@ test('verified QR identity, geometry, final segment and floor must all match',()
   assert.equal(matches({},{poiId:undefined}),false);
   assert.equal(matches({},{},[{segmentId:0},steps[1]]),false);
 });
-test('single GPS route even when a server returns alternatives',()=>{
-  const data={alternatives:[{steps:[]}]};
-  assert.equal(normalizeRouteSnapshot(data,{source:'gps'}).alternatives.length,0);
-  assert.equal(normalizeRouteSnapshot(data,{source:'qr'}).alternatives.length,1);
+test('empty destination never implies a fixed coordinate, valid private IDs remain routable',()=>{
+  for (const point of [null, {}, {coordinates:[]}, {coordinates:[null,null]}, {privateArea:true,areaId:0}]) {
+    assert.equal(validDestination(point), false);
+  }
+  assert.equal(validDestination({privateArea:true,areaId:23}),true);
+  assert.equal(validDestination({coordinates:[36.287,59.615],floor:0}),true);
+});
+
+test('GPS, QR and map origins preserve the same available route choices',()=>{
+  for (const source of ['gps', 'qr', 'manual']) {
+    for (const count of [0, 1, 2]) {
+      const alternatives = Array.from({length: count}, (_, i) => ({steps:[], distanceMeters: 80 + i}));
+      const result = normalizeRouteSnapshot({alternatives}, {source});
+      assert.deepEqual(result.alternatives.map(a => a.distanceMeters), alternatives.map(a => a.distanceMeters));
+    }
+  }
 });
 test('an incomplete last instruction is completed while a meaningful instruction survives',()=>{
   const intl={formatMessage:({id},v)=>id==='destination'?'مقصد':'رسیدن به '+v.name};

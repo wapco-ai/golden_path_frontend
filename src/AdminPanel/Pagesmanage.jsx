@@ -104,12 +104,15 @@ const PagesManage = () => {
 
   // Initialize pages in useState with empty descriptions
   const [pages, setPages] = useState(initialPages);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [faqReady, setFaqReady] = useState(false);
+  const canEdit = page => page?.type === 'faq' ? faqReady : Boolean(page?.loaded);
   const [loadError, setLoadError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
 
   const handleEditClick = (page) => {
+    if (isLoading || !canEdit(page)) return;
     setCurrentPageToEdit(page.type);
 
 
@@ -184,13 +187,15 @@ const PagesManage = () => {
       setLoadError('');
 
       try {
-        const results = await Promise.all(
-          PAGE_TYPES.map((type) => adminPagesService.getPage(type))
+        const results = await Promise.allSettled(
+          PAGE_TYPES.map(type => adminPagesService.getPage(type))
         );
 
         const nextPages = initialPages.map((page) => {
-          const pageResponse = results.find((item) => item?.type === page.type);
-          if (!pageResponse) return page;
+          if (page.type === 'faq') return page;
+          const response = results[PAGE_TYPES.indexOf(page.type)];
+          const pageResponse = response?.status === 'fulfilled' ? response.value : null;
+          if (pageResponse?.type !== page.type || !Object.hasOwn(pageResponse, 'description')) return page;
 
           const translations = normalizeTranslations(pageResponse.translations);
           const addressTranslations = normalizeAddressTranslations(
@@ -199,6 +204,7 @@ const PagesManage = () => {
 
           return {
             ...page,
+            loaded: true,
             description: pageResponse.description || '',
             phones: pageResponse.phones || [''],
             emails: pageResponse.emails || [''],
@@ -214,6 +220,9 @@ const PagesManage = () => {
 
         if (isMounted) {
           setPages(nextPages);
+          if (nextPages.some(page => page.type !== 'faq' && !page.loaded)) {
+            setLoadError('دریافت اطلاعات بعضی از صفحات با خطا مواجه شد.');
+          }
         }
       } catch (error) {
         if (isMounted) {
@@ -229,10 +238,12 @@ const PagesManage = () => {
     const loadFaqs = async () => {
       try {
         const response = await adminPagesService.listFaqs();
-        const items = (response?.items || []).map((faq) => normalizeFaqItem(faq));
+        if (!Array.isArray(response?.items)) throw new Error();
+        const items = response.items.map(normalizeFaqItem);
 
         if (isMounted) {
           setFaqs(items);
+          setFaqReady(true);
         }
       } catch (error) {
         if (isMounted) {
@@ -300,7 +311,7 @@ const PagesManage = () => {
   };
 
   const handleSaveModal = () => {
-    if (currentPageToEdit === 'faq') {
+    if (isSaving || currentPageToEdit === 'faq' || !canEdit(pages.find(page => page.type === currentPageToEdit))) {
       return;
     }
 
@@ -329,8 +340,8 @@ const PagesManage = () => {
       setIsSaving(true);
       try {
         const response = await adminPagesService.updatePage(currentPageToEdit, payload);
-        const translations = normalizeTranslations(response?.translations);
-        const addressTranslations = normalizeAddressTranslations(response?.addressTranslations);
+        const translations = { ...payload, ...response?.translations };
+        const addressTranslations = { ...payload, ...response?.addressTranslations };
 
         setPages((prevPages) =>
           prevPages.map((page) => {
@@ -338,10 +349,10 @@ const PagesManage = () => {
 
             return {
               ...page,
-              description: response?.description || payload.description || '',
-              phones: response?.phones || payload.phones || page.phones || [''],
-              emails: response?.emails || payload.emails || page.emails || [''],
-              address: response?.address || payload.address || page.address || '',
+              description: response?.description ?? payload.description,
+              phones: response?.phones ?? payload.phones ?? page.phones ?? [''],
+              emails: response?.emails ?? payload.emails ?? page.emails ?? [''],
+              address: response?.address ?? payload.address ?? page.address ?? '',
               englishDescription: translations.englishDescription,
               arabicDescription: translations.arabicDescription,
               urduDescription: translations.urduDescription,
@@ -929,7 +940,7 @@ const PagesManage = () => {
                         className={getEditButtonClass(page.type)}
                         title="ویرایش"
                         onClick={() => handleEditClick(page)}
-                        disabled={isLoading}
+                        disabled={isLoading || !canEdit(page)}
                       >
                         ویرایش
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">

@@ -29,7 +29,7 @@ import { requestRouting } from '../services/routingService';
 import { loadGeoJsonData } from '../utils/loadGeoJsonData';
 import { analyzeRoute } from '../utils/routeAnalysis';
 import { buildRouteMSegments, getLineDistanceMeters } from '../utils/routeSegments';
-import { formatRouteDuration, serverStepDuration } from '../utils/routeDuration';
+import { estimateTravelSeconds, formatRouteDuration, serverStepDuration } from '../utils/routeDuration';
 import { withDoorStepInstructions } from '../utils/routeStepInstructions';
 
 const HIDDEN_VECTOR_LAYER_IDS = new Set([
@@ -472,7 +472,6 @@ const RouteOverview = () => {
           mode: transportMode,
           gender,
           lang: language,
-          maxAlternatives: 2,
           signal: controller.signal
         });
 
@@ -799,10 +798,7 @@ const RouteOverview = () => {
       const hasServerInstruction = typeof step?.instruction === 'string' && step.instruction.trim().length > 0;
       const base = resolveStepInstructionBase(step, idx);
 
-      const dist = Math.hypot(
-        c[0] - routeCoordinates[idx][0],
-        c[1] - routeCoordinates[idx][1]
-      ) * 100000;
+      const dist = computeDistance([routeCoordinates[idx], c]);
       const roundedDist = Math.round(dist);
       const instruction = !hasServerInstruction && step?.landmark && roundedDist > 0
         ? `${base}، ${intl.formatMessage({ id: 'landmarkSuffix' }, { name: step.landmark, distance: roundedDist })}`
@@ -887,7 +883,8 @@ const RouteOverview = () => {
   }, [routeCoordinates, routeGeo, routeSteps, destination?.name, intl]);
 
   const stepDuration = routeData[currentSlide]?.durationSeconds
-    ?? (routeData.length === 1 ? routeGeo?.properties?.durationSeconds : undefined);
+    ?? (routeData.length === 1 ? routeGeo?.properties?.durationSeconds : undefined)
+    ?? estimateTravelSeconds(routeData[currentSlide]?.distance, transportMode);
   const time = formatRouteDuration(stepDuration, intl, formatDigits);
 
   const [viewState, setViewState] = useState({

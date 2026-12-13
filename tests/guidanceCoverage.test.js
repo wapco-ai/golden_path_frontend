@@ -37,7 +37,7 @@ test('both add and edit submit the validated radius in multipart FormData', () =
 });
 
 test('initial state and both new-point resets use the same default', () => {
-  assert.equal((source.match(/coverage_radius_m: DEFAULT_GUIDANCE_COVERAGE_RADIUS_M/g) || []).length, 3);
+  assert.equal((source.match(/coverage_radius_m: imageLimits\.radius/g) || []).length, 3);
 });
 
 test('the shared add and edit form has a labeled radius field with the validated bounds', () => {
