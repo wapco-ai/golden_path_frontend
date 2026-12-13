@@ -17,12 +17,12 @@ import RngGuidanceImage from '../components/map/RngGuidanceImage';
 import RngQrCorrection from '../components/map/RngQrCorrection';
 import RngPauseControl from '../components/map/RngPauseControl';
 import NavigationDecision from '../components/map/NavigationDecision';
-import { matchesDestinationQr, originAnchor, validDestination, validPoint } from '../utils/navigationDecisions';
+import { matchesDestinationQr, originAnchor, validDestination, validPoint, WALK_FIX_MS } from '../utils/navigationDecisions';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import { RngCorrectionSheet, RngProgressBar, RngWalkPill, walkLabels } from '../components/map/RngWalkFeedback';
 import { stepUncertainty, isCurrentDeparture } from '../utils/walkingRecovery';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
-import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
+import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
 import '../styles/Routing.css';
 import { buildRngTurnGuide, remainingGuideTurns, internalTurnCue, reserveTurnCue } from '../utils/rngVisualDirections';
@@ -1927,11 +1927,40 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const resumeNavigation = async () => {
     const paused = pauseRef.current;
     if (!paused || resumeRequest.current || document.hidden) return;
-    if (paused.reason === 'background') {
-      const dr = paused.dr ?? {};
-      const frame = paused.frame;
-      const restoreWalking = gpsWalking && paused.gpsWalking && frame.floor === getSessionFloor();
-      const geo = (policy.gps_enabled && !(restoreWalking && dr.useEstimate)) || !validGeo(dr.geo) ? frame.geo : dr.geo;
+    const dr = paused.dr ?? {};
+    const frame = paused.frame;
+    const restoreWalking = gpsWalking && paused.gpsWalking && frame.floor === getSessionFloor();
+    const geo = (policy.gps_enabled && !(restoreWalking && dr.useEstimate)) || !validGeo(dr.geo) ? frame.geo : dr.geo;
+    const now = Date.now();
+    const trustedWalk = restoreWalking && dr.trusted === true
+      && isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE);
+    const anchor = qrAnchorRef.current;
+    const resumeQr = anchor && anchor.timestamp >= paused.startedAt && isFresh(anchor.timestamp, now);
+    const savedWalk = trustedWalk && validGeo(geo) && validGeo(frame.geo)
+      && Number.isFinite(dr.accuracy) && dr.accuracy >= 0 && dr.accuracy <= DR_MAX_UNCERTAINTY
+      && Number.isFinite(dr.distance) && dr.distance >= 0 && dr.distance < DR_MAX_DISTANCE;
+    // The walking watcher stays active during a manual pause. A distant fix
+    // must not relocate a confirmed manual start or discard accumulated steps.
+    const watch = walkingGpsRef.current;
+    let resumeGps = !resumeQr && savedWalk && watch?.floor === frame.floor && validGeo(watch)
+      && watch.timestamp > paused.startedAt && isFresh(watch.timestamp, now, Math.min(WALK_FIX_MS, policy.measurement_max_age_ms))
+      && Number.isFinite(watch.accuracy) && watch.accuracy >= 0 && watch.accuracy <= policy.gps_progress_accuracy_m
+      && haversineMeters([frame.geo.lng, frame.geo.lat], [watch.lng, watch.lat])
+        <= watch.accuracy + Math.min(dr.accuracy, policy.gps_progress_accuracy_m)
+          + 3 * Math.min(60, (watch.timestamp - paused.startedAt) / 1000)
+      ? watch : null;
+    let watchedStep;
+    if (resumeGps) {
+      try {
+        watchedStep = resumeStepAt(resumeGps, routeData.steps, currentStep,
+          activeRouteCoordinates(routeGeo, routeData.steps[currentStep]));
+      } catch (error) {
+        // A single fix at a crossing cannot identify the correct leg.
+        if (error.message !== 'location') throw error;
+        resumeGps = null;
+      }
+    }
+    if (paused.reason === 'background' || (savedWalk && !resumeQr && !resumeGps)) {
       if (!validGeo(geo)) {
         setResumeError('failed');
         return;
@@ -1945,8 +1974,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const stopPendingSensors = () => sensors.stop();
       controller.signal.addEventListener('abort', stopPendingSensors, { once: true });
       try {
-        const trustedWalk = restoreWalking && dr.trusted === true
-          && isFresh(dr.anchorTimestamp, Date.now(), DR_MAX_ANCHOR_AGE);
         const starting = sensors.start(geo, {
           accuracy: Number.isFinite(dr.accuracy) ? dr.accuracy : policy.manual_accuracy_m,
           // A saved GPS reference can seed steps, never a new GPS observation.
@@ -2014,16 +2041,15 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setIsResuming(true);
     let replacingRoute = false;
     try {
-      const anchor = qrAnchorRef.current;
-      const fix = anchor && anchor.timestamp >= paused.startedAt && isFresh(anchor.timestamp)
+      const fix = resumeQr
         ? { ...anchor.geo, timestamp: anchor.timestamp, fromQr: true }
-        : await getResumePosition(controller.signal);
+        : resumeGps ?? await getResumePosition(controller.signal);
       if (controller.signal.aborted || document.hidden || pauseRef.current !== paused) return;
       if (fix.fromQr && paused.step === 0 && routeGeo?.properties?.nearbyOrigin) {
         completeResume(fix, 0, 0);
         return;
       }
-      const index = resumeStepAt(fix, routeData.steps, currentStep,
+      const index = resumeGps ? watchedStep : resumeStepAt(fix, routeData.steps, currentStep,
         activeRouteCoordinates(routeGeo, routeData.steps[currentStep]));
       if (index !== null) {
         completeResume(fix, index);

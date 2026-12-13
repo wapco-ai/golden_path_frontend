@@ -1536,3 +1536,57 @@ test('after a call a GPS walk retains the original reference for steps without a
   expect(second.dr.anchorTimestamp).toBe(saved.dr.anchorTimestamp);
   expect(second.dr.accuracy).toBeGreaterThan(saved.dr.accuracy);
 });
+
+for (const scenario of ['distant', 'weak', 'missing', 'gps-lost', 'fresh', 'expired']) {
+  test(`manual pause with GPS enabled restores walking safely - ${scenario}`, async ({ page }) => {
+    const calls = await recoveryTrip(page);
+    const state = page.locator('.routing-page');
+    const progress = page.getByTestId('step-diagnostic-progress');
+    const gps = async (n, accuracy, east = 0) => {
+      await page.clock.runFor(1000);
+      await page.evaluate(args => window.sendWalkingGps(...args), [n, accuracy, east]);
+      await page.clock.runFor(100);
+    };
+    if (scenario === 'gps-lost') {
+      for (let i = 0; i < 3; i++) await gps(7, 3);
+    } else await walk(page, 10);
+    await expect(progress).toHaveText('7.0');
+    const pause = page.getByRole('button', { name: 'توقف موقت', exact: true });
+    await pause.click();
+    const saved = () => page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation));
+    const before = await saved();
+    await page.clock.fastForward(scenario === 'expired' ? 1001000 : 8000);
+    if (scenario === 'distant') await gps(0, 3, 1200);
+    if (scenario === 'weak') await gps(7, 18);
+    if (scenario === 'fresh') await gps(9, 3);
+    await page.evaluate(() => {
+      navigator.geolocation.getCurrentPosition = (_ok, fail) => fail({code: 2});
+    });
+    await page.getByRole('button', { name: 'ادامه مسیر', exact: true }).click();
+    await page.clock.runFor(250);
+    if (scenario === 'expired') {
+      await expect(page.getByText(/موقعیت تازه در دسترس نیست/)).toBeVisible();
+      await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+      return;
+    }
+    await expect(state).toHaveAttribute('data-navigation-mode', 'live', { timeout: 3000 });
+    await expect(page.getByText(/موقعیت تازه در دسترس نیست/)).toHaveCount(0);
+    if (scenario === 'fresh') {
+      await expect(progress).toHaveText('9.0');
+      return;
+    }
+    await expect(progress).toHaveText('7.0');
+    await walk(page, 10);
+    await expect(progress).toHaveText('14.0');
+    await pause.click();
+    const after = await saved();
+    expect(after.dr.anchorTimestamp).toBe(before.dr.anchorTimestamp);
+    expect(after.dr.distance - before.dr.distance).toBeCloseTo(7);
+    expect(after.dr.accuracy).toBeGreaterThan(before.dr.accuracy);
+    expect(calls).toHaveLength(0);
+    await page.getByRole('button', { name: 'ادامه مسیر', exact: true }).click();
+    for (let i = 0; i < 3; i++) await gps(15, 3);
+    await expect(progress).toHaveText('15.0');
+    await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', 'gps');
+  });
+}
