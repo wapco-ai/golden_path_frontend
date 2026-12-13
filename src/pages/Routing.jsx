@@ -1232,7 +1232,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     liveRouteM: liveRouteM ?? progressTracker.current.routeM ?? 0,
     anchorGeo: (!policy.gps_enabled || gpsWalking) && routePosition ? routePosition
       : gpsResumeAnchor.current?.floor === sessionFloor ? gpsResumeAnchor.current.geo
-      : qrAnchorRef.current?.floor === sessionFloor ? qrAnchorRef.current.geo : null,
+        : qrAnchorRef.current?.floor === sessionFloor ? qrAnchorRef.current.geo : null,
     userLocation: gpsFixRef.current
       ? [gpsFixRef.current.lat, gpsFixRef.current.lng] : userLocation, userHeading, liveHeading, sessionFloor: routeOriginFloor
   }), [pausedNavigation, guideStep, currentStep, routeGeo, isRoutingActive, isDemoMode,
@@ -1271,7 +1271,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const destinationPoiId = destination?.poiId ?? (destination?.fromLandmarkCard ? destination.value : null);
   const destinationPhotoEligible = !nearbyDestination && (hasArrived || (
     isRoutingActive && displayedIndex === routeData?.steps?.length - 1
-      && displayedStep?.type === 'stepArriveDestination'
+    && displayedStep?.type === 'stepArriveDestination'
   ));
   const [destinationPhoto, setDestinationPhoto] = useState(null);
   useEffect(() => {
@@ -1286,7 +1286,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       if (!controller.signal.aborted && typeof place?.image === 'string' && place.image) {
         setDestinationPhoto({ id: String(destinationPoiId), url: place.image, title: place.title || place.name });
       }
-    }).catch(() => {});
+    }).catch(() => { });
     return () => controller.abort();
   }, [destinationPoiId, destinationPhotoEligible, language]);
   const destinationLookup = destinationPhoto?.id === String(destinationPoiId)
@@ -1598,8 +1598,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const departureSince = tracker.walkDeparture.since;
     walkingRerouteRequest.current = controller;
     walkingRerouteAt.current = departure.timestamp;
-    const newOrigin = { coordinates: [departure.lat, departure.lng], floor: sessionFloor,
-      source: 'gps', timestamp: departure.timestamp, accuracy: departure.accuracy };
+    const newOrigin = {
+      coordinates: [departure.lat, departure.lng], floor: sessionFloor,
+      source: 'gps', timestamp: departure.timestamp, accuracy: departure.accuracy
+    };
     const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
     requestRouting({
       origin: newOrigin, destination: { ...destination, floor: destinationFloor },
@@ -2017,17 +2019,17 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     advancedDeadReckoningService.start(fix ? { lat: fix.lat, lng: fix.lng } : { lat, lng }, fix
       ? { timestamp: fix.timestamp, accuracy: fix.accuracy, mode: transportMode }
       : start ? { timestamp: start.timestamp, accuracy: start.accuracy, trusted: true, mode: transportMode }
-      : {
-        timestamp: trustedQr ? anchor.timestamp : Date.now(),
-        accuracy: trustedQr ? policy.qr_accuracy_m : selectedGpsOrigin && Number.isFinite(origin.accuracy)
-          ? origin.accuracy : policy.manual_accuracy_m,
-        trusted: Boolean(trustedQr || manualAnchor || selectedGpsOrigin), mode: transportMode
-      }).catch((error) => {
-        console.warn('Unable to start navigation sensors', error);
-        advancedDeadReckoningService.stop();
-        setIsRoutingActive(false);
-        setIs3DView(false);
-      });
+        : {
+          timestamp: trustedQr ? anchor.timestamp : Date.now(),
+          accuracy: trustedQr ? policy.qr_accuracy_m : selectedGpsOrigin && Number.isFinite(origin.accuracy)
+            ? origin.accuracy : policy.manual_accuracy_m,
+          trusted: Boolean(trustedQr || manualAnchor || selectedGpsOrigin), mode: transportMode
+        }).catch((error) => {
+          console.warn('Unable to start navigation sensors', error);
+          advancedDeadReckoningService.stop();
+          setIsRoutingActive(false);
+          setIs3DView(false);
+        });
     if (!showAllRoutesView && !showAlternativeRoutes) setIs3DView(true);
   };
 
@@ -2520,6 +2522,13 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
       {/* Live Image Container */}
       <div className={`live-image-container${largePhoto ? ' large-photo' : ''}`}>
+        <RngGuidanceImage
+          key={JSON.stringify([guidanceContextKey, guidanceImageUrl])}
+          lookup={imageLookup}
+          retryOnNewLookup={navigationFrame.mode === 'live'}
+          loading={guidanceImage.loading}
+          error={guidanceImage.error}
+        />
         <div className="fixed-header-icons">
           <BackButton onClick={handleBackNavigation} />
           <button className="emergency-button" onClick={toggleEmergencyModal}>
@@ -2545,13 +2554,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             )}
           </div>
         </div>
-        <RngGuidanceImage
-          key={JSON.stringify([guidanceContextKey, guidanceImageUrl])}
-          lookup={imageLookup}
-          retryOnNewLookup={navigationFrame.mode === 'live'}
-          loading={guidanceImage.loading}
-          error={guidanceImage.error}
-        />
         <button type="button" className="rng-photo-size" aria-label={intl.formatMessage({ id: 'guidanceImageAlt' })}
           aria-expanded={largePhoto} onClick={() => setLargePhoto(!largePhoto)}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -2782,7 +2784,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
                           {[
                             actionLabel && stepNumberLabel,
                             displayedStep.distance && !formatDigits(guideInstruction).includes(formatDigits(displayedStep.distance))
-                              && formatDigits(displayedStep.distance),
+                            && formatDigits(displayedStep.distance),
                             displayedStep.time && intl.formatMessage({ id: 'rngStepTime' }, { time: formatDigits(displayedStep.time) }),
                           ].filter(Boolean).join(' · ')}
                         </span>

@@ -1177,13 +1177,14 @@
 }
 .routing-page .live-image-container.large-photo { flex-basis: 48%; }
 .routing-page .fixed-header-icons {
-  position: relative;
+  position: absolute;
   box-sizing: border-box;
   flex: 0 0 48px;
   align-items: center;
   padding: 2px 12px;
   margin: 0;
-  background: #fff;
+  background: transparent;
+  top: 5px;
 }
 .routing-page .fixed-header-icons > button { position: static; margin: 0; min-height: 44px; }
 .routing-page .image-placeholder { flex: 1; min-height: 0; }
