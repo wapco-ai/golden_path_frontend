@@ -150,7 +150,7 @@ export const getLiveNavigationGeo = ({ isDrActive, drPosition, userLocation, drT
 export const resolveNavigationFrame = ({
   step, stepIndex = 0, routeCoordinates = [], isRoutingActive = false,
   isDemoMode = false, hasArrived = false, isDrActive = false,
-  drPosition, userLocation, userHeading, liveHeading, sessionFloor = 0, drTimestamp, gpsTimestamp, now, anchorGeo, liveRouteM, confirmedRouteM
+  drPosition, userLocation, userHeading, liveHeading, walking = false, display = null, sessionFloor = 0, drTimestamp, gpsTimestamp, now, anchorGeo, liveRouteM, confirmedRouteM
 }) => {
   const live = isRoutingActive && !isDemoMode;
   const preview = getStepPreview(live && step?.previewAt === 'end'
@@ -175,12 +175,16 @@ export const resolveNavigationFrame = ({
   const heading = preview.heading ?? (live && Number.isFinite(userHeading) ? ((userHeading % 360) + 360) % 360 : null);
   const scopeGeo = live && !hasArrived && step?.type !== 'stepChangeFloor' && Number.isFinite(confirmedRouteM)
     ? asGeo(sliceLineByFraction(routeCoordinates, confirmedRouteM, confirmedRouteM)[0]) : null;
+  const following = live && walking && !hasArrived && step?.type !== 'stepChangeFloor';
+  const marker = following && display?.routeM === routeM && Number(floor) === Number(sessionFloor) ? display : null;
   return {
     geo,
     scopeGeo,
+    ...(marker && { markerGeo: marker.geo, markerMatched: marker.matched }),
     heading: live && step?.type !== 'stepChangeFloor'
       ? bearingAtRouteM(routeCoordinates, routeM) ?? heading : heading,
-    mapHeading: live && Number.isFinite(liveHeading) ? liveHeading : heading,
+    mapHeading: following ? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) ?? heading
+      : live && Number.isFinite(liveHeading) ? liveHeading : heading,
     floor: floor === undefined ? 0 : Number(floor),
     mode: isDemoMode ? 'demo' : hasArrived ? 'arrived' : live ? 'live' : 'preview',
     routeM

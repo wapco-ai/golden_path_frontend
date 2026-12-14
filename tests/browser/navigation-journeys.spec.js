@@ -164,8 +164,14 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
   await expect(page.getByTestId('step-diagnostic-distance')).toHaveText('3.5');
   await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('3.5');
   if(i===1){
-    await walk(page,58,180);
+    // A turn in place is not progress. Sustained reverse steps return to the
+    // QR origin, then must not advance down the original line or trigger arrival.
+    await page.evaluate(() => window.dispatchEvent(Object.assign(
+      new Event('deviceorientationabsolute'), { alpha: 180, absolute: true })));
+    await page.clock.runFor(250);
     await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('3.5');
+    await walk(page,58,180);
+    await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('0.0');
     await expect(page.locator('.nav-decision')).toHaveCount(0);
   }
   expect(errors).toEqual([]);

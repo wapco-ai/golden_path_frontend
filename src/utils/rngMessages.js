@@ -1,3 +1,4 @@
+import { activeRouteCoordinates } from './multifloorRoute.js';
 import { getLineDistanceMeters, sliceLineByFraction } from './routeSegments.js';
 
 // Accessible icon names and live arrival instructions.
@@ -49,7 +50,15 @@ export const liveStepInstruction = (step, messages, context = {}) => {
 // Length of the final walk. A multifloor arrival step has no length of its own, so
 // measure the route geometry of the destination-floor walk segment: from the start of
 // the preceding walk step in that segment (or the segment start) to the arrival point.
-export const finalStepDistanceMeters = (geo, step, previousStep) => {
+export const finalStepDistanceMeters = (geo, step, previousStep, liveRouteM) => {
+  // A null live position is uncertain. Only previews use the original length.
+  if (liveRouteM !== undefined) {
+    if (!Number.isFinite(liveRouteM) || step?.type !== 'stepArriveDestination') return 0;
+    const end = step.toM ?? step.routeM ?? 1;
+    if (liveRouteM >= end || liveRouteM < 0 || end > 1) return 0;
+    const line = activeRouteCoordinates(geo, step);
+    return getLineDistanceMeters(line) * (end - liveRouteM);
+  }
   if (geo?.properties?.multifloor === true) {
     const segment = (geo.properties.segments || []).find(item => item.kind === 'walk'
       && String(item.id) === String(step?.segmentId)

@@ -178,6 +178,51 @@ async function walk(page, count, bearing = 0) {
   }
 }
 
+test('matched walking marker follows the purple line during motion and a bend, then releases a lateral fix', async ({ page }) => {
+  test.setTimeout(120000);
+  await setup(page, 60, true, true, null, false, true, null, true, null, 'final-bends',
+    { route_window_m: 6, gps_progress_accuracy_m: 10, reroute_distance_m: 15 });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+  const gps = (n, e) => page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+  const offset = () => page.evaluate(() => {
+    const map = window.rngMap;
+    const start = map.getSource('remaining-route').serialize().data.geometry.coordinates[0];
+    const p = map.project(start);
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const marker = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    return { px: Math.hypot(marker.x + marker.width / 2 - canvas.x - p.x,
+      marker.y + marker.height / 2 - canvas.y - p.y),
+      north: (start[1] - 36.287) * 111195,
+      east: (start[0] - 59.615) * 111195 * Math.cos(36.287 * Math.PI / 180) };
+  });
+  const samples = [];
+  for (const [n, e] of [[0, 3], [7, 3], [15, 3], [20, 6], [23, 12]]) {
+    await page.clock.runFor(1900);
+    await gps(n, e);
+    for (const ms of [95, 105, 230]) {
+      await page.clock.runFor(ms);
+      const sample = await offset();
+      samples.push(sample.px);
+      expect(sample.px, JSON.stringify(sample)).toBeLessThanOrEqual(3);
+      expect(Math.min(Math.abs(sample.east), Math.abs(sample.north - 20))).toBeLessThan(.05);
+    }
+  }
+  expect((await offset()).east).toBeCloseTo(12, 1);
+  for (const pitch of [0, 60]) {
+    await page.locator('.modal-toggle3').click();
+    await page.clock.runFor(600);
+    await page.evaluate(pitch => window.rngMap.jumpTo({ pitch, bearing: 128 }), pitch);
+    await page.clock.runFor(100);
+    samples.push((await offset()).px);
+  }
+  expect(Math.max(...samples)).toBeLessThanOrEqual(3);
+  console.log('Marker alignment, frames and maximum CSS pixels', samples.length, Math.max(...samples));
+  await page.clock.runFor(2000);
+  await gps(27, 12);
+  await page.clock.runFor(500);
+  expect((await offset()).px).toBeGreaterThan(3);
+});
+
 test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {
   test.setTimeout(90000);
   await setup(page, 46, true, false, null, false, true, null, true);
@@ -782,7 +827,7 @@ test('step-test counts sensor steps and distinguishes the final instruction from
   const routing = page.locator('.routing-page');
   await expect(routing).toHaveAttribute('data-current-step', '1');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.instruction-text')).toHaveText('۳۴ متر به سمت مقصد حرکت کنید.');
+  await expect(page.locator('.instruction-text')).toHaveText('۳۸ متر به سمت مقصد حرکت کنید.');
   await expect(page.getByTestId('step-diagnostic-samples')).toHaveText('36');
   await expect(page.getByTestId('step-diagnostic-steps')).toHaveText('3');
   await expect(page.getByTestId('step-diagnostic-distance')).toHaveText('2.1');
@@ -790,7 +835,7 @@ test('step-test counts sensor steps and distinguishes the final instruction from
   await expect(page.getByTestId('step-diagnostic-state')).toHaveText('فعال · 2');
 });
 
-test('live map rotates without steps and manual-origin walking advances after a sparse compass update', async ({ page }) => {
+test('live walking map holds its bearing without steps and manual-origin walking advances after a sparse compass update', async ({ page }) => {
   await setup(page, 40, true);
   const mapFrame = () => page.evaluate(() => {
     const map = window.rngMap;
@@ -812,7 +857,7 @@ test('live map rotates without steps and manual-origin walking advances after a 
   });
   await page.clock.runFor(650);
   const turned = await mapFrame();
-  expect(turned.bearing).toBeCloseTo(45, 1);
+  expect(turned.bearing).toBeCloseTo(initial.bearing, 1);
   expect(turned.latitude).toBeCloseTo(initial.latitude, 7);
 
   await page.evaluate(() => {
@@ -929,6 +974,7 @@ test('pause and resume keep the map position, accept late sensor data, and requi
     };
   });
   await expect(steps).toHaveText('10');
+  await page.clock.runFor(350);
   const before = await mapState();
   const progressBefore = await progress.innerText();
   await pause.click();
@@ -944,15 +990,17 @@ test('pause and resume keep the map position, accept late sensor data, and requi
 
   await page.evaluate(() => window.compass(45));
   await page.clock.runFor(650);
-  await expect.poll(async () => (await mapState()).bearing).toBeCloseTo(45, 1);
+  // Rotating the phone without a step must not turn the walking camera.
+  await expect.poll(async () => (await mapState()).bearing).toBeCloseTo(before.bearing, 1);
   await expect(steps).toHaveText('10');
   await walk(page, 1);
   await expect(steps).toHaveText('11');
   await expect(progress).toHaveText(progressBefore);
   await walk(page, 2);
+  await page.clock.runFor(350);
   expect((await mapState()).remainingStart).toBeGreaterThan(before.remainingStart);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.instruction-text')).toHaveText('۳۴ متر به سمت مقصد حرکت کنید.');
+  await expect(page.locator('.instruction-text')).toHaveText('۳۱ متر به سمت مقصد حرکت کنید.');
 
   // Pause near the destination and complete the remaining steps after resuming.
   await walk(page, 37);
@@ -976,7 +1024,7 @@ test('a nearby endpoint is named while walking and uses the common arrival messa
   await walk(page, 30);
   const routing = page.locator('.routing-page');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.instruction-text')).toHaveText('۲۰ متر به سمت باب الجواد حرکت کنید.');
+  await expect(page.locator('.instruction-text')).toHaveText('۱۹ متر به سمت باب الجواد حرکت کنید.');
   await walk(page, 28);
   await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
@@ -988,7 +1036,7 @@ test('a nearby endpoint without a name or backend text still gets localized guid
   await walk(page, 30);
   const routing = page.locator('.routing-page');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.instruction-text')).toHaveText('۲۰ متر تا انتهای مسیر ادامه دهید.');
+  await expect(page.locator('.instruction-text')).toHaveText('۱۹ متر تا انتهای مسیر ادامه دهید.');
   await walk(page, 28);
   await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
@@ -1010,7 +1058,7 @@ test('a multifloor final step is measured from the preceding walk step on the de
   await expect(routing).toHaveAttribute('data-current-step', '2');
   await walk(page, 57);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.instruction-text')).toHaveText('۱۰ متر به سمت مقصد حرکت کنید.');
+  await expect(page.locator('.instruction-text')).toHaveText('به سمت مقصد حرکت کنید.');
   await walk(page, 1);
   await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
@@ -1018,12 +1066,12 @@ test('a multifloor final step is measured from the preceding walk step on the de
   await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
 });
 
-test('a long final step reports its whole distance before a reachable destination is announced', async ({ page }) => {
+test('a long final step reports its remaining distance before a reachable destination is announced', async ({ page }) => {
   await setup(page, 200, false, true);
   await walk(page, 50);
   const routing = page.locator('.routing-page');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
-  await expect(page.locator('.instruction-text')).toHaveText('۱۷۰ متر به سمت مقصد حرکت کنید.');
+  await expect(page.locator('.instruction-text')).toHaveText('۱۶۵ متر به سمت مقصد حرکت کنید.');
   await expect(page.locator('.instruction-text')).not.toHaveText(arrivalMessage);
 });
 
@@ -1074,6 +1122,12 @@ test('dashboard administrator opens settings from the account menu and saves ind
   await expect(accuracy).toHaveValue('6');
   await expect(distance).toHaveValue('12');
   await limit.fill('25');
+  await form.getByRole('button', { name: 'مسیر و رسیدن', exact: true }).click();
+  const marker = form.locator('[name="marker_snap_m"]');
+  await expect(marker).toHaveValue('5');
+  await marker.fill('11');
+  await expect(form.getByRole('button', { name: 'ذخیره', exact: true })).toBeDisabled();
+  await marker.fill('8');
   await form.getByRole('button', { name: 'GPS و مسیریابی مجدد' }).click();
   const receive = form.locator('[name="gps_max_accuracy_m"]');
   await receive.fill('8');
@@ -1087,7 +1141,7 @@ test('dashboard administrator opens settings from the account menu and saves ind
   await form.getByRole('button', { name: 'ذخیره', exact: true }).click();
   await expect(form.getByRole('status')).toContainText('ذخیره شد');
   expect(saved).toEqual({
-    policy: { ...DEFAULT_NAVIGATION_POLICY, warning_uncertainty_m: 25, reroute_gps_accuracy_m: 5, reroute_distance_m: 15 },
+    policy: { ...DEFAULT_NAVIGATION_POLICY, marker_snap_m: 8, warning_uncertainty_m: 25, reroute_gps_accuracy_m: 5, reroute_distance_m: 15 },
     version: 1,
     walk_speed_mps: 1.2,
   });
@@ -1096,6 +1150,7 @@ test('dashboard administrator opens settings from the account menu and saves ind
   await expect(form).toHaveCount(0);
   await settingsEntry.click();
   await expect(limit).toHaveValue('25');
+  await expect(marker).toHaveValue('8');
   await expect(accuracy).toHaveValue('5');
   await expect(distance).toHaveValue('15');
 });
@@ -1455,7 +1510,7 @@ test('settings help covers every field and preserves edits across tabs and sizes
       count++;
     }
   }
-  expect(count).toBe(20);
+  expect(count).toBe(21);
   await tabs.first().click();
   await form.locator('[name=warning_uncertainty_m]').fill('10');
   await tabs.nth(1).click();

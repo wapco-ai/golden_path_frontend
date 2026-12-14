@@ -4,6 +4,9 @@ import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { resumeStepAt } from '../src/utils/rngPause.js';
 
+import { walkingDisplay } from '../src/utils/walkingDisplay.js';
+import { sameWalkingDeparture } from '../src/utils/walkingRecovery.js';
+
 const v19 = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10, qr_accuracy_m: 3,
   gps_progress_accuracy_m: 10, gps_max_accuracy_m: 30, reroute_gps_accuracy_m: 10,
   gps_arrival_accuracy_m: 4, arrival_radius_m: 5, reroute_distance_m: 15, route_window_m: 6,
@@ -51,6 +54,93 @@ function walk(policy = v19, shape = [[0], [500]], steps = route) {
     wait(ms) { now += ms; return update(); }
   };
 }
+
+test('151357: the displayed point never substitutes for the measured position at a door', () => {
+  const t = walk(v19, [[0], [22]]);
+  for (const n of [0, 5, 10, 15, 20, 21, 21]) assert.equal(t.gps(n, 4, 3).arrived, false);
+  assert.equal(t.tracker.display.matched, true);
+  close(east(t.tracker.display.geo), 0);
+  close(east(t.tracker.walkTrustedPosition), 4);
+  close(east(t.tracker.snappedGeo), 4);
+  assert.equal(t.gps(22, 4, 3).arrived, false);
+  assert.equal(t.gps(22, 0, 3).arrived, false);
+  assert.equal(t.gps(22, 0, 3).arrived, true);
+});
+
+test('152222: a single backward fix cannot jump from 50 m remaining to 57 m', () => {
+  const t = walk(v19, [[0], [70]]);
+  for (const n of [0, 5, 10, 15, 20]) t.gps(n);
+  assert.equal(t.gps(13).walkingFix, undefined);
+  close(t.tracker.along, 20);
+  for (const n of [21, 21, 21]) t.gps(n);
+  close(t.tracker.along, 21);
+  for (const n of [13, 12, 11]) t.gps(n);
+  close(t.tracker.along, 11);
+  close(t.tracker.display.heading, 180);
+});
+
+test('154210: lateral fixes hold progress, fresh directed steps recover before GPS returns', () => {
+  const t = walk();
+  for (let i = 0; i < 3; i++) t.gps(0, 13);
+  assert.equal(t.source(), 'waiting');
+  assert.equal(t.tracker.display.reason, 'detached');
+  for (let i = 0; i < 120; i++) t.wait(1000);
+  close(t.tracker.along, 0);
+  for (let i = 1; i <= 3; i++) t.step(.7 * i, 1, 0);
+  close(t.tracker.along, 2.1);
+  assert.equal(t.source(), 'dr');
+  const held = t.tracker.display;
+  t.wait(2000);
+  assert.equal(t.tracker.display, held);
+  for (let i = 1; i <= 3; i++) t.gps(4, 1);
+  assert.equal(t.source(), 'gps');
+  close(t.tracker.along, 4);
+});
+
+test('marker tolerance never changes progress, source, route departure or the stored fix', () => {
+  for (const marker_snap_m of [2, 5, 10]) {
+    const t = walk({ ...v19, marker_snap_m });
+    for (const n of [0, 4, 8]) t.gps(n, 4);
+    close(t.tracker.along, 8);
+    close(east(t.tracker.walkFix), 4);
+    close(east(t.tracker.display.geo), marker_snap_m === 2 ? 4 : 0);
+    t.gps(11, 7);
+    assert.equal(t.tracker.display.matched, false);
+    close(t.tracker.along, 11);
+    for (let i = 0; i < 2; i++) assert.equal(t.gps(11, 16).rerouteFix, undefined);
+    assert.ok(t.gps(11, 16).rerouteFix);
+    assert.equal(t.tracker.display.reason, 'detached');
+    t.tracker.reset();
+    assert.equal(t.tracker.display, null);
+  }
+});
+
+test('extended tolerance requires an identified courtyard, clear approach and fresh aligned steps', () => {
+  setNavigationPolicy({ ...v19, marker_snap_m: 10 });
+  const course = { samples: 3, heading: 0, timestamp: 10000 };
+  const display = overrides => walkingDisplay({ coordinates: line([[0], [60]]), routeM: .5,
+    raw: point(30, 8), course, now: 10200, steps: [{ routeM: 0, courtyardUntilM: 1, segmentId: 1 }],
+    segmentId: 1, ...overrides });
+  assert.equal(display({}).reason, 'courtyard');
+  for (const overrides of [{ segmentId: 2 }, { steps: [] }, { course: null }, { now: 50000 },
+    { course: { ...course, heading: 45 } }, { course: { ...course, samples: 2 } },
+    { routeM: .1, raw: point(6, 8) }, { raw: point(30, 11) },
+    { coordinates: line([[0], [30], [30, 30]]), raw: point(30, -7) }]) {
+    assert.equal(display(overrides).matched, false, JSON.stringify(overrides));
+  }
+  assert.equal(display({ coordinates: line([[0], [60], [60, 8], [0, 8]]),
+    raw: point(30, 4), routeM: 30 / 128 }).reason, 'ambiguous');
+});
+
+test('a change of departure source inside the same cooldown does not issue another request', () => {
+  const last = { ...point(0, 16), estimated: true, floor: 0, timestamp: 1000 };
+  const gps = { ...point(1, 17), timestamp: 4100 };
+  assert.equal(sameWalkingDeparture(last, gps, false, 0, 15, 8000), true);
+  assert.equal(sameWalkingDeparture(last, gps, false, -1, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(last, { ...gps, timestamp: 9000 }, false, 0, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(null, gps, false, 0, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(last, { ...gps, ...point(50, 16) }, false, 0, 15, 8000), false);
+});
 
 for (const policy of [DEFAULT_NAVIGATION_POLICY, v19]) {
   const name = policy.gps_enabled ? 'GPS fallback' : 'step only';

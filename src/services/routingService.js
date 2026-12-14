@@ -229,7 +229,20 @@ const normalizeGeoFeature = (route = {}) => {
 
 const mapRoute = (route = {}, originName = '', destinationName = '') => {
   const sahns = route.sahns || route.viaPoints || [];
+  const courtyardIds = new Set((Array.isArray(sahns) ? sahns : [])
+    .map(s => Number(s?.areaId ?? (s?.type === 'sahn' ? s.refId : null)))
+    .filter(id => Number.isSafeInteger(id) && id > 0));
   const steps = mapSteps(route.steps || []);
+  // Only an interval bounded by two access points for the same courtyard is identified.
+  for (const [i, step] of steps.entries()) {
+    const next = steps[i + 1];
+    delete step.courtyardUntilM;
+    if (step.type === 'stepPassDoor' && next?.type === 'stepPassDoor'
+      && step.segmentId === next.segmentId && step.floor === next.floor
+      && courtyardIds.has(Number(step.toAreaId)) && Number(step.toAreaId) === Number(next.fromAreaId)) {
+      step.courtyardUntilM = next.routeM;
+    }
+  }
   const feature = normalizeGeoFeature(route) || (route.multifloor ? null : toGeoLine(steps));
   const distanceMeters = [route.distanceMeters, route.distance_m, feature?.properties?.distanceMeters]
     .find(distance => Number.isFinite(distance) && distance >= 0) ?? null;
