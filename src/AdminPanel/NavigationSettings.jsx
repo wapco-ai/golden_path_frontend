@@ -76,6 +76,7 @@ export default function NavigationSettings({ adminFetch, onClose }) {
           {index === 2 && <p>در محیط دارای اختلال، GPS خاموش بماند.</p>}
           <div className="ns-grid" style={{ '--columns': keys.length > 6 ? 3 : 2 }}>
             {keys.map(key => {
+              if (key === 'guidance_local_north_offset_deg' && !Object.hasOwn(settings.options, key)) return null;
               const [, min, max, label] = fields[key];
               const id = 'ns-' + key;
               const gps = key === 'gps_enabled';
@@ -131,6 +132,7 @@ const optionLabels = {
   calibration_stride_tolerance: 'تلورانس دو طول قدم',
   calibrated_drift_per_meter: 'رشد خطا پس از کالیبراسیون',
   map_label_radius_m: 'شعاع نام نزدیک (متر)',
+  guidance_local_north_offset_deg: 'چرخش شمال محلی تصاویر راهنما (درجه)',
   guidance_default_radius_m: 'پوشش اولیهٔ نقطه (متر)',
   guidance_max_images: 'سقف تعداد تصویر هر نقطه',
   guidance_image_kb: 'حجم هر تصویر (کیبی‌بایت)',
@@ -158,7 +160,7 @@ const allGroups = [
   ['کالیبراسیون قدم', ['calibration_max_accuracy_m', 'calibration_max_turn_deg', 'calibration_min_steps',
     'calibration_min_distance_m', 'calibration_min_duration_ms', 'calibration_error_ratio',
     'calibration_stride_tolerance', 'calibrated_drift_per_meter']],
-  ['نقشه و تصویر', ['map_label_radius_m', 'guidance_default_radius_m', 'guidance_max_images', 'guidance_image_kb']]
+  ['نقشه و تصویر', ['map_label_radius_m', 'guidance_local_north_offset_deg', 'guidance_default_radius_m', 'guidance_max_images', 'guidance_image_kb']]
 ];
 function validSettings(value, options) {
   return validNavigationPolicy(value?.policy, options) && validWalkSpeed(value.walk_speed_mps)
@@ -201,6 +203,7 @@ const help = {
   calibration_stride_tolerance: 'برای تأیید کالیبراسیون، اختلاف دو برآورد پیاپی طول قدم باید در این نسبت باشد.',
   calibrated_drift_per_meter: 'پس از کالیبراسیون در حالت GPS، به ازای هر متر حرکت تخمینی این مقدار به خطای موقعیت اضافه می‌شود.',
   map_label_radius_m: 'فقط برای انتخاب نام یا شناسهٔ نزدیک به نقطهٔ روی نقشه استفاده می‌شود و مختصات انتخابی جابه‌جا نمی‌شود.',
+  guidance_local_north_offset_deg: 'زاویهٔ شمال محلی عکس‌ها نسبت به شمال جغرافیایی است. مقدار مثبت ساعت‌گرد و مقدار منفی پادساعت‌گرد است. مقدار آزمایشی ۴۹ و مقدار قبلی ۳۰ درجه است. فقط انتخاب تصویر راهنما تغییر می‌کند و موقعیت نقاط و جهت ثبت‌شدهٔ عکس‌ها ثابت می‌ماند.',
   guidance_default_radius_m: 'مقدار اولیه برای نقطهٔ راهنمای جدید است. مقدار نقاط موجود حفظ می‌شود. در راهنمای هم‌صحن، محدوده و جهت تصویر ملاک انتخاب هستند.',
   guidance_max_images: 'تعداد عکس‌های موجود و تازه با هم سنجیده می‌شود. کاهش سقف عکس‌های ذخیره‌شده را حذف نمی‌کند.',
   guidance_image_kb: 'برای هر تصویر JPEG، PNG یا WebP است. هر ۱۰۲۴ کیبی‌بایت معادل یک مِبی‌بایت است. سقف اجرایی سرور هم رعایت می‌شود.',
