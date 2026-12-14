@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 
+import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationOptions.js';
+
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
 async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}) {
@@ -1174,6 +1176,44 @@ test('dashboard administrator opens settings from the account menu and saves ind
   await expect(marker).toHaveValue('8');
   await expect(accuracy).toHaveValue('5');
   await expect(distance).toHaveValue('15');
+});
+
+test('admin can calibrate only guidance rotation and reopen the saved value', async ({ page }) => {
+  let settings = { policy: DEFAULT_NAVIGATION_POLICY, version: 1, walk_speed_mps: 1.2,
+    options_version: OPTIONS_VERSION, options: OPTION_DEFAULTS };
+  const writes = [];
+  await page.route('**/api/v1/admin/navigation-settings', async route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON();
+      writes.push(body);
+      settings = { ...body, version: settings.version + 1 };
+    }
+    await route.fulfill({ json: settings });
+  });
+  const menu = await openAdminPanel(page, { roles: ['super_dashboard_admin'], canManageNavigationSettings: true });
+  const form = page.locator('.navigation-settings-form');
+  const open = async () => {
+    await menu.getByRole('button', { name: 'تنظیمات', exact: true }).click();
+    await form.getByRole('button', { name: 'نقشه و تصویر' }).click();
+  };
+  await open();
+  const field = form.getByLabel('چرخش شمال محلی تصاویر راهنما (درجه)', { exact: true });
+  await expect(field).toHaveValue('49');
+  await expect(field).toHaveAttribute('step', '0.01');
+  await field.fill('49.001');
+  await expect(form.locator('[type=submit]')).toBeDisabled();
+  await field.fill('181');
+  await expect(form.locator('[type=submit]')).toBeDisabled();
+  await field.fill('49.02');
+  await form.locator('[type=submit]').click();
+  await expect(form.getByRole('status')).toContainText('ذخیره شد');
+  expect(writes).toHaveLength(1);
+  expect(writes[0].options).toEqual({ ...OPTION_DEFAULTS, guidance_local_north_offset_deg: 49.02 });
+  expect(writes[0].policy).toEqual(DEFAULT_NAVIGATION_POLICY);
+  await form.getByRole('button', { name: 'بستن', exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await open();
+  await expect(field).toHaveValue('49.02');
 });
 
 test('another dashboard administrator cannot open navigation settings from the account menu', async ({ page }) => {

@@ -6,7 +6,7 @@ import {
   getStepStartRouteM, getNavigationProgress, getStepPreview,
   nextDemoStep, resolveNavigationFrame
 } from '../src/utils/rngNavigation.js';
-import { startGuidanceImagePolling } from '../src/services/guidanceImagePolling.js';
+import { startGuidanceImagePolling, guidanceTurn } from '../src/services/guidanceImagePolling.js';
 import { fetchLandmarkViewImage, NAVIGATION_IMAGE_OPTIONS } from '../src/services/landmarkViewImageService.js';
 
 const route = [[59.61, 36.28], [59.611, 36.28], [59.611, 36.282]];
@@ -235,6 +235,31 @@ test('polling reads latest location without overlaps or sensor-triggered aborts'
   resolve({ image: 'stale response' }); await flush();
   assert.equal(results.length, 1);
   assert.equal(clock.timers.size, 0);
+});
+
+test('live guidance revalidates the last image, clears on NO_MATCH and ignores small turns across north', async t => {
+  assert.equal(guidanceTurn(359, 1), false);
+  assert.equal(guidanceTurn(1, 346), true);
+  assert.equal(guidanceTurn(null, 0), true);
+  const clock = fakeClock();
+  const ids = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    ids.push(new URL(url).searchParams.get('previous_image_id'));
+    return { ok: true, json: async () => ({
+      source: 'guidance_points', status: ids.length === 1 ? 'OK' : 'NO_MATCH',
+      image: ids.length === 1 ? { id: 1443, url: '/storage/1443.jpg' } : null
+    }) };
+  });
+  const stop = startGuidanceImagePolling({
+    ...clock, readRequest: () => input, fetchImage: fetchLandmarkViewImage,
+    onResult: () => {}, onError: assert.fail, onLoading: () => {}
+  });
+  await flush();
+  clock.fire(1500); await flush();
+  clock.fire(1500); await flush();
+  stop();
+  await fetchLandmarkViewImage({ ...input, source: 'auto', previousImageId: 1443 });
+  assert.deepEqual(ids, [null, '1443', null, null]);
 });
 
 test('request failure clears through onError and polling can recover', async () => {

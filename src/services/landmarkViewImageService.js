@@ -14,6 +14,7 @@ export const fetchLandmarkViewImage = async ({
   language = 'fa',
   geo,
   scopeGeo,
+  previousImageId,
   heading,
   floor = 0,
   fov = 60,
@@ -42,6 +43,9 @@ export const fetchLandmarkViewImage = async ({
   params.set('fov', fov);
   if (source === 'guidance_points') {
     params.set('source', source);
+    if (Number.isSafeInteger(previousImageId) && previousImageId > 0) {
+      params.set('previous_image_id', previousImageId);
+    }
     if (Number.isFinite(scopeGeo?.lat) && Number.isFinite(scopeGeo?.lng)) {
       params.set('scope_geo[lat]', scopeGeo.lat);
       params.set('scope_geo[lng]', scopeGeo.lng);
