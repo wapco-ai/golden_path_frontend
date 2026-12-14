@@ -76,6 +76,7 @@ export default function NavigationSettings({ adminFetch, onClose }) {
           {index === 2 && <p>در محیط دارای اختلال، GPS خاموش بماند.</p>}
           <div className="ns-grid" style={{ '--columns': keys.length > 6 ? 3 : 2 }}>
             {keys.map(key => {
+              if (key === 'marker_snap_m' && !Object.hasOwn(settings.policy, key)) return null;
               const [, min, max, label] = fields[key];
               const id = 'ns-' + key;
               const gps = key === 'gps_enabled';
@@ -146,7 +147,7 @@ const fields = {
 const basicGroups = [
   ['موقعیت و حرکت', ['walk_speed_mps', 'warning_uncertainty_m', 'qr_accuracy_m', 'manual_accuracy_m',
     'step_length_m', 'drift_per_meter', 'heading_max_age_ms', 'measurement_max_age_ms']],
-  ['مسیر و رسیدن', ['snap_distance_m', 'route_window_m', 'heading_tolerance_deg', 'arrival_radius_m',
+  ['مسیر و رسیدن', ['snap_distance_m', 'route_window_m', 'marker_snap_m', 'heading_tolerance_deg', 'arrival_radius_m',
     'arrival_samples', 'arrival_dwell_ms']],
   ['GPS و مسیریابی مجدد', ['gps_enabled', 'gps_max_accuracy_m', 'gps_progress_accuracy_m',
     'gps_arrival_accuracy_m', 'reroute_gps_accuracy_m', 'reroute_distance_m']],
@@ -213,6 +214,7 @@ const help = {
   heading_max_age_ms: 'برای بررسی جهت حرکت، داده قدیمی‌تر از این زمان معتبر نیست. افزایش زمان ممکن است جهت قبلی را پس از چرخش هم معتبر نگه دارد.',
   measurement_max_age_ms: 'حداکثر عمر نمونهٔ موقعیت و قدم است. برای پیشروی پیاده با GPS، عمر نمونه علاوه بر این حد، حداکثر ۶ ثانیه است.',
   snap_distance_m: 'برای تشخیص فاصله زائر از مسیر استفاده می‌شود. حد بزرگ‌تر فاصله بیشتری را می‌پذیرد. از حد هشدار خطای تجمعی بیشتر نباشد.',
+  marker_snap_m: 'حداکثر فاصلهٔ جانبی برای نمایش مارکر روی مسیر پیاده است. پیش‌فرض ۵ متر است. مقدار بالاتر فقط در بخش مستقیم و بدون ابهام صحن، دور از درها و با قدم و جهت معتبر اعمال می‌شود. این مقدار مجوز پیشروی، رسیدن یا اصلاح مسیر را تغییر نمی‌دهد.',
   route_window_m: 'هنگام تطبیق موقعیت با مسیر، محدوده جست‌وجو در امتداد مسیر را تنظیم می‌کند. افزایش آن امکان تغییر بیشتر در پیشروی را می‌دهد.',
   heading_tolerance_deg: 'در بررسی هم‌جهتی حرکت با مسیر، مقدار کمتر فقط جهت‌های نزدیک‌تر به مسیر را می‌پذیرد.',
   arrival_radius_m: 'در بررسی رسیدن با قدم، GPS و QR مقصد کاربرد دارد. افزایش آن بررسی رسیدن را از فاصله دورتری ممکن می‌کند. باید از حد هشدار خطای تجمعی کمتر باشد.',

@@ -13,6 +13,21 @@ import { formatRouteDuration } from '../src/utils/routeDuration.js';
 import { getNavigationProgress } from '../src/utils/rngNavigation.js';
 import { finalStepDistanceMeters, liveStepInstruction, rngMessages } from '../src/utils/rngMessages.js';
 
+test('live final distance counts down on the destination segment and omits uncertain or completed distances', () => {
+  const walk = [[0, 0], [0, 40 / 111195]];
+  const geo = { type: 'Feature', geometry: { type: 'LineString', coordinates: walk } };
+  const last = { type: 'stepArriveDestination', toM: 1, distanceMeters: 22, floor: 1, segmentId: 2 };
+  assert.equal(finalStepDistanceMeters(geo, last), 22);
+  for (const [position, expected] of [[.45, 22], [.75, 10], [.975, 1], [1, 0], [null, 0]]) {
+    assert.equal(Math.round(finalStepDistanceMeters(geo, last, null, position)), expected);
+    const multi = { properties: { multifloor: true, segments: [
+      { kind: 'walk', id: 0, floor: 0, geometry: { coordinates: [[0, 0], [0, .1]] } },
+      { kind: 'walk', id: 2, floor: 1, geometry: geo.geometry }
+    ] } };
+    assert.equal(Math.round(finalStepDistanceMeters(multi, last, null, position)), expected);
+  }
+});
+
 const coordinates = [[59.615, 36.287], [59.6151, 36.287], [59.6151, 36.2872]];
 const steps = [
   { type: 'stepStart', routeM: 0, floor: 0, segmentId: 0 },

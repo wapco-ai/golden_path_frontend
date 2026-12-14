@@ -12,6 +12,7 @@ export const POLICY_FIELDS = {
   drift_per_meter: [0.3, 0.05, 1, 'افزایش خطا به ازای هر متر'],
   heading_max_age_ms: [5000, 500, 10000, 'عمر جهت معتبر (میلی‌ثانیه)'],
   measurement_max_age_ms: [15000, 1000, 30000, 'عمر موقعیت معتبر (میلی‌ثانیه)'],
+  marker_snap_m: [5, 1, 10, 'تلورانس انطباق مارکر با مسیر (متر)'],
   route_window_m: [3, 1, 6, 'تلورانس پیشروی روی مسیر (متر)'],
   heading_tolerance_deg: [60, 15, 90, 'حد اختلاف جهت با مسیر (درجه)'],
   arrival_samples: [2, 2, 5, 'تعداد قدم معتبر برای تأیید رسیدن'],
@@ -34,6 +35,8 @@ const CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 export function navigationPolicyIssue(value, { allowLegacyReroute = false } = {}) {
   if (typeof value?.gps_enabled !== 'boolean') return { field: 'gps_enabled', reason: 'boolean' };
   for (const [field, [, min, max]] of Object.entries(POLICY_FIELDS)) {
+    // An older server must still be editable without sending it an unknown key.
+    if (field === 'marker_snap_m' && !Object.hasOwn(value, field)) continue;
     if (!Number.isFinite(value[field]) || value[field] < min || value[field] > max) {
       return { field, reason: 'range' };
     }
@@ -73,6 +76,7 @@ export function setNavigationPolicy(value, speed = WALK_SPEED_FIELD[0], settings
   if (extended && optionIssue(settings.options)) return false;
   const compatible = {
     reroute_gps_accuracy_m: DEFAULT_NAVIGATION_POLICY.reroute_gps_accuracy_m,
+    marker_snap_m: DEFAULT_NAVIGATION_POLICY.marker_snap_m,
     reroute_distance_m: DEFAULT_NAVIGATION_POLICY.reroute_distance_m,
     ...value
   };

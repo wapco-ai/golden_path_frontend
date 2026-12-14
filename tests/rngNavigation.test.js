@@ -312,6 +312,21 @@ test('RNG FOV reaches the image request without changing position, heading or so
   assert.equal(result.status, 'OK');
 });
 
+test('only an active matched walk can overlay the measured point, including after a floor transfer', () => {
+  const geo = pointAt(.32);
+  const marker = pointAt(.3);
+  const live = { step: { ...steps[0], floor: 1 }, sessionFloor: 1, walking: true,
+    isRoutingActive: true, gpsTimestamp: 10000, now: 10000, userLocation: [geo.lat, geo.lng],
+    liveHeading: 123, liveRouteM: .3, display: { geo: marker, matched: true, heading: 90, routeM: .3 } };
+  assert.deepEqual(frame(live).geo, geo);
+  assert.deepEqual(frame(live).markerGeo, marker);
+  assert.equal(frame(live).mapHeading, 90);
+  for (const change of [{ isDemoMode: true }, { hasArrived: true }, { sessionFloor: 0 },
+    { liveRouteM: .4 }, { walking: false }, { isRoutingActive: false }]) {
+    assert.equal(frame({ ...live, ...change }).markerGeo, undefined);
+  }
+});
+
 test('live guidance uses confirmed progress for area membership independently of camera position', () => {
   const geo = pointAt(0.35);
   const input = { isRoutingActive: true, confirmedRouteM: 0.3, gpsTimestamp: 12345, now: 12345,

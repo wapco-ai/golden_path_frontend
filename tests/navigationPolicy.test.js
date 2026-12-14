@@ -21,6 +21,16 @@ function feed(tracker, m, { currentStep = 0, heading = 0, offset = 0, ...extra }
 }
 test.beforeEach(() => setNavigationPolicy(defaults));
 
+test('marker tolerance is independent of the progress window and defaults on old servers', () => {
+  const { marker_snap_m, ...legacy } = defaults;
+  assert.equal(marker_snap_m, 5);
+  assert.equal(setNavigationPolicy({ ...legacy, route_window_m: 6 }), true);
+  assert.equal(getNavigationPolicy().marker_snap_m, 5);
+  assert.equal(setNavigationPolicy({ ...defaults, marker_snap_m: 10 }), true);
+  assert.equal(getNavigationPolicy().route_window_m, 3);
+  for (const n of [0, null, NaN, 10.1]) assert.equal(setNavigationPolicy({ ...defaults, marker_snap_m: n }), false);
+});
+
 test('default policy does not acquire or consume GPS, even with plausible accuracy', () => {
   observeGps({ getCurrentPosition() { assert.fail('GPS must not be acquired'); } }, () => assert.fail());
   assert.equal(dr.processGpsData(point(0), 1, Date.now()), false);

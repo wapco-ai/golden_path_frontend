@@ -7,6 +7,20 @@ import { gpsMeasurement, acquireGpsEndpoint } from '../src/utils/locationQuality
 import { normalizeRouteSnapshot } from '../src/services/routingService.js';
 import { withPreviewArrivalInstruction } from '../src/utils/rngMessages.js';
 
+test('a shared courtyard requires matching access areas, segment, floor and server courtyard metadata', () => {
+  const door = { type: 'stepPassDoor', floor: 0, segmentId: 1, coord: { lat: 36.287, lon: 59.615 } };
+  const entry = { ...door, routeM: .1, toAreaId: 42 };
+  const exit = { ...door, routeM: .9, fromAreaId: 42 };
+  const until = (next, sahns = [{ areaId: 42 }]) =>
+    normalizeRouteSnapshot({ steps: [entry, next], sahns }).steps[0].courtyardUntilM;
+  assert.equal(until(exit), .9);
+  assert.equal(until(exit, [{ areaId: 12, name: 'صحن' }]), undefined);
+  for (const change of [{ fromAreaId: 41 }, { segmentId: 2 }, { floor: -1 }, { type: 'stepChangeFloor' }]) {
+    assert.equal(until({ ...exit, ...change }), undefined);
+  }
+  assert.equal(entry.courtyardUntilM, undefined);
+});
+
 const policy = {...DEFAULT_NAVIGATION_POLICY, gps_enabled:true, gps_max_accuracy_m:30, gps_progress_accuracy_m:10,
   gps_arrival_accuracy_m:4, manual_accuracy_m:10, qr_accuracy_m:3, route_window_m:6, reroute_distance_m:15,
   reroute_gps_accuracy_m:10, arrival_samples:2, arrival_dwell_ms:500, arrival_radius_m:5, snap_distance_m:50, warning_uncertainty_m:100};

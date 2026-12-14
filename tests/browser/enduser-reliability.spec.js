@@ -91,6 +91,10 @@ test('persisted user login and QR still allow fresh 20m GPS in an emergency', as
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
   if (await presence.isVisible()) await presence.click();
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  // Live guidance starts collapsed. Open the bottom controls as a walker would.
+  await page.locator('.info-modal.closed .info-toggle').click();
+  await expect(page.locator('.info-modal.open .emergency-button')).toBeVisible();
   await openEmergency(page);
   await page.locator('.emergency-submit-button').click();
   await expect(page.locator('.emergency-modal')).toHaveCount(0);

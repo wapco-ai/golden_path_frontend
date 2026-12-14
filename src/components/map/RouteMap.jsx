@@ -42,6 +42,36 @@ const HIDDEN_VECTOR_LAYER_IDS = new Set([
 
 const GUIDANCE_ROUTE_COLOR = '#7436CC';
 
+// The marker and purple line use the same fractional distance, including
+// intermediate frames on bends. A new route, transfer, pause or raw fix cancels it.
+function useWalkingFraction(enabled, route, floor, segment, target) {
+  const previous = useRef(null);
+  const [motion, setMotion] = useState(null);
+  useLayoutEffect(() => {
+    const last = previous.current;
+    const current = { route, floor, segment, fraction: target };
+    previous.current = enabled ? current : null;
+    if (!enabled || !last || last.route !== route || last.floor !== floor || last.segment !== segment
+      || last.fraction === target || !Number.isFinite(target) || !Number.isFinite(last.fraction)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMotion(null);
+      return;
+    }
+    const start = performance.now();
+    let frame;
+    const advance = now => {
+      const t = Math.min(1, Math.max(0, (now - start) / 300));
+      current.fraction = last.fraction + (target - last.fraction) * t;
+      setMotion(t < 1 ? { route, floor, segment, fraction: current.fraction } : null);
+      if (t < 1) frame = requestAnimationFrame(advance);
+    };
+    advance(start);
+    return () => cancelAnimationFrame(frame);
+  }, [enabled, route, floor, segment, target]);
+  return enabled && motion?.route === route && motion?.floor === floor && motion?.segment === segment
+    ? motion.fraction : target;
+}
+
 const RouteMap = forwardRef(({ 
   userLocation,
   userHeading,
@@ -75,8 +105,6 @@ const RouteMap = forwardRef(({
   routeFloor = 0
 }, ref) => {
   const mapRef = useRef(null);
-  const liveMarker = useRef(null);
-  const displayedMarker = useRef(null);
   const lastHeading = useRef(null);
   const language = useLangStore((state) => state.language);
   const isValidUserLocation = Array.isArray(userLocation)
@@ -93,27 +121,6 @@ const RouteMap = forwardRef(({
   const { mapStyle, mapRenderKey, isEngineeringMap, onMapError } = usePublicFloorMap(
     routeFloor, language, MBTILES_SATELLITE_STYLE, regularMapKey, handleMapError, 'satellite'
   );
-
-  useLayoutEffect(() => {
-    const marker = liveMarker.current;
-    const previous = displayedMarker.current;
-    displayedMarker.current = { marker, lat: markerLat, lng: markerLng, floor: routeFloor };
-    if (!marker || !smoothNavigationPosition || !previous || previous.marker !== marker
-      || previous.floor !== routeFloor || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    if (previous.lat === markerLat && previous.lng === markerLng) return;
-    const start = performance.now();
-    let frame;
-    const advance = (now) => {
-      const progress = Math.min(1, (now - start) / 300);
-      const lat = previous.lat + (markerLat - previous.lat) * progress;
-      const lng = previous.lng + (markerLng - previous.lng) * progress;
-      marker.setLngLat([lng, lat]);
-      displayedMarker.current = { marker, lat, lng, floor: routeFloor };
-      if (progress < 1) frame = requestAnimationFrame(advance);
-    };
-    advance(start);
-    return () => cancelAnimationFrame(frame);
-  }, [markerLat, markerLng, routeFloor, mapRenderKey, smoothNavigationPosition]);
 
   const center = isValidUserLocation
     ? userLocation
@@ -179,8 +186,31 @@ const RouteMap = forwardRef(({
   const [terrainAvailable, setTerrainAvailable] = useState(false);
   const [landmarkData, setLandmarkData] = useState(null);
   const [bearing, setBearing] = useState(0);
-  const [, setTraveledRouteGeo] = useState(null);
-  const [remainingRouteGeo, setRemainingRouteGeo] = useState(null);
+  const fraction = useWalkingFraction(smoothNavigationPosition, routeGeo, routeFloor,
+    routeSteps?.[currentStep]?.segmentId, progressRouteM);
+  const remainingRouteGeo = React.useMemo(() => {
+    if (!routeGeo || !routeSteps?.length) return routeGeo;
+    const active = routeSteps[currentStep];
+    if (isMultifloor(routeGeo)) {
+      const remaining = routeOnFloor(routeGeo, routeFloor, s => s.id >= (active?.segmentId ?? 0));
+      const current = remaining.features.find(f => f.properties.segmentId === active?.segmentId);
+      if (current && active.type !== 'stepChangeFloor') {
+        const split = Number.isFinite(fraction) ? fraction : active.fromM || 0;
+        const after = sliceLineByFraction(current.geometry.coordinates, split, 1);
+        if (after.length >= 2) current.geometry = { type: 'LineString', coordinates: after };
+        else remaining.features = remaining.features.filter(f => f !== current);
+      }
+      return remaining;
+    }
+    const coords = getRouteCoordinates(routeGeo);
+    if (!coords.length) return routeGeo;
+    const measured = Number.isFinite(active?.fromM) && Number.isFinite(active?.toM);
+    const split = showSelectedStepPath && measured ? active.fromM
+      : Number.isFinite(fraction) ? fraction : measured ? active.fromM : null;
+    const coordinates = split === null ? coords.slice(Math.max(0, Math.min(currentStep, coords.length - 1)))
+      : sliceLineByFraction(coords, split, 1);
+    return coordinates.length >= 2 ? { type: 'Feature', geometry: { type: 'LineString', coordinates } } : null;
+  }, [routeGeo, routeSteps, currentStep, fraction, routeFloor, showSelectedStepPath]);
 
   const showPhotoLandmarks = is3DView && !isOverviewMode && Boolean(onSelectLandmark);
   const photoLandmarks = showPhotoLandmarks && landmarkData?.language === language
@@ -190,6 +220,7 @@ const RouteMap = forwardRef(({
   const activeRemainingLine = isMultifloor(routeGeo)
     ? remainingRouteGeo?.features?.find(feature => feature.properties.segmentId === activeStep?.segmentId)?.geometry?.coordinates
     : remainingRouteGeo?.geometry?.coordinates;
+  const markerPoint = smoothNavigationPosition && activeRemainingLine?.length ? activeRemainingLine[0] : [markerLng, markerLat];
   const nearbyLine = React.useMemo(() => sliceLineByDistance(activeRemainingLine, 0, LANDMARK_LOOKAHEAD_M),
     [activeRemainingLine]);
   const scoreLandmark = useCallback(({ coords, title }) => {
@@ -299,86 +330,6 @@ const RouteMap = forwardRef(({
       }
     }
   }, [navigationControlled, useDrPosition, userHeading]);
-
-  // Split route into traveled and remaining parts based on currentStep
-  useEffect(() => {
-    if (!routeGeo || !routeSteps || routeSteps.length === 0) {
-      setTraveledRouteGeo(null);
-      setRemainingRouteGeo(routeGeo);
-      return;
-    }
-
-    if (isMultifloor(routeGeo)) {
-      const active = routeSteps[currentStep];
-      const floor = routeFloor;
-      const previous = routeOnFloor(routeGeo, floor, s => s.id < active?.segmentId);
-      const remaining = routeOnFloor(routeGeo, floor, s => s.id >= (active?.segmentId ?? 0));
-      if (active?.type !== 'stepChangeFloor') {
-        const current = remaining.features.find(f => f.properties.segmentId === active?.segmentId);
-        if (current) {
-          const fraction = Number.isFinite(progressRouteM) ? progressRouteM : active?.fromM || 0;
-          const before = sliceLineByFraction(current.geometry.coordinates, 0, fraction);
-          const after = sliceLineByFraction(current.geometry.coordinates, fraction, 1);
-          if (before.length >= 2) previous.features.push({ ...current, geometry: { type: 'LineString', coordinates: before } });
-          if (after.length >= 2) current.geometry = { type: 'LineString', coordinates: after };
-        }
-      }
-      setTraveledRouteGeo(previous); setRemainingRouteGeo(remaining);
-      return;
-    }
-    const coords = getRouteCoordinates(routeGeo) || [];
-    if (coords.length === 0) {
-      setTraveledRouteGeo(null);
-      setRemainingRouteGeo(routeGeo);
-      return;
-    }
-
-    const activeSegment = routeSteps[currentStep];
-    const hasRouteM = Number.isFinite(activeSegment?.fromM) && Number.isFinite(activeSegment?.toM);
-    let traveledCoords;
-    let remainingCoords;
-
-    if (Number.isFinite(progressRouteM) || hasRouteM) {
-      // Preview may place the marker at the instruction's end. Keep its approach
-      // visible so a bend just before the instruction can still be drawn.
-      const split = showSelectedStepPath && hasRouteM ? activeSegment.fromM
-        : Number.isFinite(progressRouteM) ? progressRouteM : activeSegment.fromM;
-      traveledCoords = sliceLineByFraction(coords, 0, split);
-      remainingCoords = sliceLineByFraction(coords, split, 1);
-    } else {
-      // Fallback for legacy routes without routeM: keep the previous index-based split.
-      let traveledIndex = currentStep + 1;
-
-      traveledIndex = Math.max(1, Math.min(traveledIndex, coords.length));
-
-      traveledCoords = coords.slice(0, traveledIndex);
-      remainingCoords = coords.slice(traveledIndex - 1);
-    }
-
-    if (traveledCoords.length >= 2) {
-      setTraveledRouteGeo({
-        type: 'Feature',
-        geometry: {
-          type: 'LineString',
-          coordinates: traveledCoords
-        }
-      });
-    } else {
-      setTraveledRouteGeo(null);
-    }
-
-    if (remainingCoords.length >= 2) {
-      setRemainingRouteGeo({
-        type: 'Feature',
-        geometry: {
-          type: 'LineString',
-          coordinates: remainingCoords
-        }
-      });
-    } else {
-      setRemainingRouteGeo(null);
-    }
-  }, [routeGeo, routeSteps, currentStep, progressRouteM, routeFloor, showSelectedStepPath]);
 
   // Handle map resize when modal opens/closes
   useEffect(() => {
@@ -670,7 +621,7 @@ const RouteMap = forwardRef(({
         </Source>
       )}
       {!startPoint && !selectingPosition && !useDrPosition && isValidUserLocation && (
-        <Marker ref={liveMarker} longitude={userLocation[1]} latitude={userLocation[0]} anchor="center" style={routeMarkerStyle}>
+        <Marker longitude={markerPoint[0]} latitude={markerPoint[1]} anchor="center" style={routeMarkerStyle}>
           <ArrowMarker arrived={navigationArrived} label={arrivalLabel} />
         </Marker>
       )}
