@@ -126,7 +126,7 @@ test('real route: each preview, rapid clicks, panel states and wrap stay synchro
   expect(first.bearing).toBeLessThan(60);
   await page.locator('.direction-icon-rng').click();
   await expectFrame(page, snapshot, 1);
-  await page.locator('.expand-button').click();
+  await page.locator('.info-modal .info-toggle').click();
   await expect(page.locator('.info-modal')).toHaveClass(/closed/);
   await page.locator('.direction-icon-rng').evaluate(el => { el.click(); el.click(); el.click(); });
   await expectFrame(page, snapshot, 4);
@@ -134,7 +134,7 @@ test('real route: each preview, rapid clicks, panel states and wrap stay synchro
   await expectFrame(page, snapshot, 4);
   await page.evaluate(() => window.__sendGps(36.29, 59.62));
   await expectFrame(page, snapshot, 4);
-  await page.locator('.expand-button').click();
+  await page.locator('.info-modal .info-toggle').click();
   await expect(page.locator('.info-modal')).toHaveClass(/open/);
   await page.locator('.direction-icon-rng').click();
   await expectFrame(page, snapshot, 5);
@@ -172,7 +172,7 @@ test('server door steps use nearby bends and the map shows a purple route with w
       map.getLayer('remaining-route-turn-outline') ? map.getPaintProperty('remaining-route-turn-outline', 'line-color') : null,
       map.getLayer('remaining-route-turn-head') ? map.getPaintProperty('remaining-route-turn-head', 'fill-color') : null,
     ];
-  })).toEqual(['#7436CC', 10, 14, '#172235', 'white']);
+  })).toEqual(['#7436CC', 10, 14, '#172235', ['case', ['get', 'primary'], 'white', '#d2eeff']]);
 
   const instruction = await page.locator('.instruction-text').textContent();
   await page.getByRole('button', { name: 'گام‌های مسیر', exact: true }).click();
