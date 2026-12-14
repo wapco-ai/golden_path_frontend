@@ -243,6 +243,36 @@ test('good moving GPS keeps priority; repeated time ticks and bad heading do not
   assert.equal(t.source(), 'gps');
 });
 
+test('parallel walking uses the configured departure boundary independently of GPS accuracy', () => {
+  for (const limit of [12, 15, 18]) {
+    for (const gps_progress_accuracy_m of [5, 10]) {
+      const t = walk({ ...v19, gps_progress_accuracy_m, reroute_distance_m: limit });
+      for (let n = 0; n <= 50; n += 2) {
+        const p = t.gps(n, limit - .01, 3);
+        assert.equal(p.rerouteFix, undefined);
+        if (n >= 8) close(t.tracker.along, n);
+      }
+      assert.equal(t.tracker.display.matched, false);
+      for (let n = 52; n <= 56; n += 2) {
+        const p = t.gps(n, limit + .1, 3);
+        assert.equal(Boolean(p.rerouteFix), n === 56);
+        close(t.tracker.along, 50);
+      }
+    }
+  }
+});
+
+test('11 m GPS track advances through a normal instruction and holds on weak fixes', () => {
+  const steps = [route[0], { ...route[0], fromM: .5 }, end];
+  const t = walk({ ...v19, gps_progress_accuracy_m: 5 }, [[0], [60]], steps);
+  for (let n = 0; n <= 32; n += 2) t.gps(n, 11, 3);
+  close(t.tracker.along, 32);
+  assert.equal(t.index(), 1);
+  assert.equal(t.gps(34, 11, 6).walkingFix, undefined);
+  close(t.tracker.along, 32);
+  assert.equal(resumeStepAt({ ...point(32, 11), accuracy: 3 }, steps, 0, line([[0], [60]])), 1);
+});
+
 test('display consistent lateral GPS without changing progress or issuing a premature reroute', () => {
   const t = walk();
   for (let i = 0; i < 4; i++) {

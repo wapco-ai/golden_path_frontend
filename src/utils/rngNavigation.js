@@ -1,3 +1,4 @@
+import { getNavigationPolicy } from '../services/navigationPolicy.js';
 import { isFresh } from './locationQuality.js';
 import { getLineDistanceMeters, haversineMeters, sliceLineByFraction } from './routeSegments.js';
 
@@ -37,7 +38,7 @@ export const projectPointOnRoute = (point, coordinates = [], { minAlong = 0, max
       continue;
     }
     const t = squareLength > 0 ? Math.max(low, Math.min(high, -(ax * dx + ay * dy) / squareLength)) : low;
-    const lateralDistanceM = Math.hypot(ax + t * dx, ay + t * dy);
+    const lateralDistanceM = haversineMeters(point, [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
     const alongDistanceM = traversed + t * length;
     if (clipToWindow || (alongDistanceM >= minAlong && alongDistanceM <= maxAlong)) {
       const candidate = { lateralDistanceM, alongDistanceM, segmentIndex: i,
@@ -168,7 +169,7 @@ export const resolveNavigationFrame = ({
   const floor = [step?.floor, step?.routeStep?.floor, sessionFloor]
     .find((value) => value !== null && value !== undefined && value !== '' && Number.isInteger(Number(value)));
   const routeM = hasArrived ? 1 : live && Number.isFinite(liveRouteM) ? liveRouteM : live
-      ? (projection && projection.lateralDistanceM <= 10
+      ? (projection && projection.lateralDistanceM <= getNavigationPolicy().reroute_distance_m
         ? Math.max(getStepStartRouteM(step, routeCoordinates) ?? 0, projection.routeM)
         : (getStepStartRouteM(step, routeCoordinates) ?? 0))
       : (preview.routeM ?? 0);
@@ -180,7 +181,7 @@ export const resolveNavigationFrame = ({
   return {
     geo,
     scopeGeo,
-    ...(marker && { markerGeo: marker.geo, markerMatched: marker.matched }),
+    ...(marker && { markerGeo: marker.geo, markerMatched: marker.matched, markerReason: marker.reason }),
     heading: live && step?.type !== 'stepChangeFloor'
       ? bearingAtRouteM(routeCoordinates, routeM) ?? heading : heading,
     mapHeading: following ? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) ?? heading
@@ -220,12 +221,15 @@ export const getNavigationProgress = (geo, steps, currentStep, routeCoordinates,
       && projection.alongDistanceM < stairExit * projection.totalDistanceM - 1) return unchanged;
 
   const next = steps[currentStep + 1];
+  // Along-route evidence alone cannot confirm a doorway or floor transfer.
+  if ((current.type === 'stepPassDoor' || next.type === 'stepChangeFloor')
+    && projection.lateralDistanceM > getNavigationPolicy().arrival_radius_m) return unchanged;
   const boundary = getStepStartRouteM(next, routeCoordinates);
   const passed = boundary !== null
     && projection.alongDistanceM >= boundary * projection.totalDistanceM - 5;
   const nextCoordinate = getStepPreview(next, routeCoordinates, currentStep + 1).coordinates[0];
   const nearNext = isCoordinate(nextCoordinate) && haversineMeters(point, nextCoordinate) <= 6;
-  return projection.lateralDistanceM <= 10 && (passed || (boundary === null && nearNext))
+  return projection.lateralDistanceM <= getNavigationPolicy().reroute_distance_m && (passed || (boundary === null && nearNext))
     ? { nextStep: currentStep + 1, arrived: false } : unchanged;
 };
 

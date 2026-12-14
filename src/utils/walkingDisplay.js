@@ -30,8 +30,8 @@ export function walkingDisplay({ raw, coordinates, routeM, steps = [], segmentId
   if (!target) return null;
   const offsetM = haversineMeters(point, target);
   const measurement = { geo: { lat: raw.lat, lng: raw.lng }, matched: false, offsetM, routeM };
-  if (detached || offsetM >= policy.reroute_distance_m) return { ...measurement, reason: 'detached' };
-  const allowance = Math.min(policy.gps_progress_accuracy_m, raw.accuracy ?? 3);
+  if (detached || offsetM > policy.reroute_distance_m) return { ...measurement, reason: 'detached' };
+  const allowance = raw.accuracy ?? 3;
   if (ambiguousProjection(nearest, { alongDistanceM: along, lateralDistanceM: offsetM }, allowance)) {
     return { ...measurement, reason: 'ambiguous' };
   }

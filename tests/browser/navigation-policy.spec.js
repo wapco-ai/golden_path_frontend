@@ -896,6 +896,27 @@ async function recoveryTrip(page, limits = {}) {
   return calls;
 }
 
+test('parallel walking at 11m advances and the first confirmed crossing of 15m requests one route', async ({ page }) => {
+  const calls = await recoveryTrip(page, { gps_progress_accuracy_m: 5 });
+  const send = async (n, e) => {
+    await page.clock.fastForward(1600);
+    await page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+    await page.clock.runFor(90);
+  };
+  for (let n = 0; n <= 24; n += 3) await send(n, 11);
+  const progress = page.getByTestId('step-diagnostic-progress');
+  await expect(progress).toHaveText('24.0');
+  await expect(page.locator('.instruction-text')).toHaveText('۹۶ متر به سمت مقصد حرکت کنید.');
+  await send(26, 16);
+  await send(28, 16);
+  await expect(progress).toHaveText('24.0');
+  expect(calls).toHaveLength(0);
+  await send(30, 16);
+  await expect.poll(() => calls.length).toBe(1);
+  await page.clock.runFor(900);
+  expect(calls).toHaveLength(1);
+});
+
 test('manual origin with distant GPS walks beyond 6m, reroutes once and retains drift', async ({ page }) => {
   test.setTimeout(120000);
   const calls = await recoveryTrip(page, { warning_uncertainty_m: 17 });

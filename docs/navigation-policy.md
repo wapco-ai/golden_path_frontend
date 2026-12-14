@@ -4,7 +4,7 @@ The public policy is loaded before mounting from `/api/v1/navigation-settings`, 
 
 ## Walking observations
 
-A verified QR or a selected origin anchors the raw pedestrian position. Endpoint selection and live navigation have separate GPS gates. With GPS disabled, walking uses directed steps from the anchor. With GPS enabled, fresh and plausible fixes take priority. A stationary fix can yield to sustained motion. Reacquisition after a gap, a backward jump outside the base window or a lateral observation requires consistent samples. When lateral fixes are confirmed outside the progress corridor, the measured point remains visible and the source indicates that progress is waiting. Directed steps can recover once their independent estimate returns to the corridor. Stale or repeated observations cannot advance a step.
+A verified QR or a selected origin anchors the raw pedestrian position. Endpoint selection and live navigation have separate GPS gates. With GPS disabled, walking uses directed steps from the anchor. With GPS enabled, fresh and plausible fixes take priority. A stationary fix can yield to sustained motion. Reacquisition after a gap, a backward jump outside the base window or a lateral observation requires consistent samples. Within the configured departure distance, consistent parallel travel may advance instructions even when the marker is off the line. Stationary or sideways fixes alone cannot advance the walk. Beyond the boundary, progress holds and the first confirmed departure triggers recalculation. Directed steps can recover once their independent estimate returns to the corridor. Stale or repeated observations cannot advance a step.
 
 ## Marker and route
 
@@ -12,8 +12,8 @@ A verified QR or a selected origin anchors the raw pedestrian position. Endpoint
 | --- | --- | --- |
 | `marker_snap_m` | 5 m | Maximum walking display offset. Accepts 1–10 m. |
 | `route_window_m` | 3 m | Base search window along the route, plus the time-based travel allowance. |
-| `gps_progress_accuracy_m` | 6 m | Maximum reported GPS uncertainty for progress and the GPS progress corridor. |
-| `reroute_distance_m` | 12 m | Lateral departure threshold. Quality, sample and timing checks still apply. |
+| `gps_progress_accuracy_m` | 6 m | Maximum reported GPS uncertainty for progress. |
+| `reroute_distance_m` | 12 m | Inclusive lateral limit for walking progress. Beyond it, confirmed departure initiates rerouting. |
 | `snap_distance_m` | 20 m | Existing discrepancy advisory. |
 
 Above 5 m the selected maximum is available only within an identified courtyard interval between two consecutive access points on one floor segment. The marker must be more than 10 m from each boundary and on a straight, unambiguous approach with a fresh stable step course. Unknown areas, stale courses and bends retain the smaller of 5 m and the configured maximum. A confirmed departure or an ambiguous return leg keeps the measured position visible. Earlier policy responses receive a 5 m runtime fallback. The administrator form omits this field when connected to an older server.

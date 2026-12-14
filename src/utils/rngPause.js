@@ -55,8 +55,8 @@ export function getCorrectionPosition(signal, geolocation = navigator.geolocatio
 
 export function resumeStepAt(geo, steps, currentStep, coordinates) {
   const projection = projectPointOnRoute([geo.lng, geo.lat], coordinates);
-  if (!projection || projection.lateralDistanceM > 10) return null;
   const policy = getNavigationPolicy();
+  if (!projection || projection.lateralDistanceM > policy.reroute_distance_m) return null;
   const accuracy = geo.fromQr ? policy.qr_accuracy_m : geo.accuracy ?? policy.gps_progress_accuracy_m;
   if (!Number.isFinite(accuracy) || accuracy < 0 || (!geo.fromQr && accuracy > policy.gps_progress_accuracy_m)) {
     throw new Error('location');

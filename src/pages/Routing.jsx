@@ -606,7 +606,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const segments = [];
     const currentInstruction = hasArrived ? rngText.arrived
       : liveStepInstruction(current, rngText, finalStepContext(current, steps[currentStep - 1],
-        progressTracker.current.display?.matched === false ? null : progressTracker.current.display?.routeM));
+        progressTracker.current.display?.matched === false && progressTracker.current.display?.reason !== 'outside' ? null : progressTracker.current.display?.routeM));
     if (currentInstruction) segments.push(currentInstruction);
     if (!hasArrived && steps[currentStep + 1]) {
       const next = steps[currentStep + 1];
@@ -2269,7 +2269,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const stepCount = routeData?.steps?.length ?? 0;
   const nextGuideStep = routeData?.steps?.[currentStep + 1];
   const remainingM = !walkingTurns || browsingPause ? undefined
-    : navigationFrame.markerMatched === false || rerouting || reviewMode
+    : (navigationFrame.markerMatched === false && navigationFrame.markerReason !== 'outside') || rerouting || reviewMode
       || (navigationFrame.routeM > 0 && ['waiting', 'direction', 'reverse'].includes(walkingTrackingSource))
       ? null : navigationFrame.routeM;
   const guideInstruction = hasArrived ? rngText.arrived
