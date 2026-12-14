@@ -1365,7 +1365,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const routeImageKey = useMemo(() => JSON.stringify(routeGeo?.geometry || null), [routeGeo]);
   const previewingStep = navigationFrame.mode === 'preview' || navigationFrame.mode === 'demo';
   const guidanceContextKey = JSON.stringify([
-    routeImageKey, displayedIndex, navigationFrame.mode, navigationFrame.floor, language, effectiveHeading,
+    routeImageKey, displayedIndex, navigationFrame.mode, navigationFrame.floor, language,
+    navigationFrame.mode === 'live' ? null : effectiveHeading,
     previewingStep ? navigationFrame.geo : null
   ]);
   const guidanceImage = useGuidanceImage({

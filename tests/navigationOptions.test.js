@@ -23,7 +23,7 @@ test('old servers get the original payload, extended servers get only writable o
   assert.deepEqual(settingsPayload(legacy),legacy);
   const extended = settings({max_alternatives:1},{guidance:{max_kb:700}});
   const body = settingsPayload(extended);
-  assert.equal(Object.keys(body.options).length,19);
+  assert.equal(Object.keys(body.options).length,20);
   assert.equal(body.capabilities,undefined);
   assert.equal(body.options.max_alternatives,1);
   assert.deepEqual(settingsPayload({...extended,options_version:2}),legacy);
@@ -31,6 +31,20 @@ test('old servers get the original payload, extended servers get only writable o
   assert.equal(getNavigationOptions().max_alternatives,0);
   setNavigationPolicy(policy,1.2,legacy);
   assert.equal(getNavigationOptions().max_alternatives,2);
+});
+
+test('guidance rotation accepts signed angles and does not add fields to older v1 servers', () => {
+  const original = settings();
+  assert.equal(original.options.guidance_local_north_offset_deg, 49);
+  assert.equal(optionIssue(settings({ guidance_local_north_offset_deg: 49.001 }).options).reason, 'precision');
+  for (const degrees of [-180, -10.25, 0, 30, 49.02, 180]) {
+    const data = settings({ guidance_local_north_offset_deg: degrees });
+    assert.equal(optionIssue(data.options), null);
+    assert.equal(settingsPayload(data).options.guidance_local_north_offset_deg, degrees);
+  }
+  delete original.options.guidance_local_north_offset_deg;
+  assert.equal(optionIssue(original.options), null);
+  assert.deepEqual(settingsPayload(original).options, original.options);
 });
 
 test('each field accepts its boundaries and rejects out-of-range values without replacing active options',()=>{
