@@ -21,6 +21,7 @@ import voyagerBaseMapStyle from '../../services/osmMapStyle';
 import { MBTILES_SATELLITE_STYLE } from '../../services/mbtilesMapStyle';
 import { getLineDistanceMeters, haversineMeters, sliceLineByDistance, sliceLineByFraction } from '../../utils/routeSegments';
 import { projectPointOnRoute } from '../../utils/rngNavigation';
+import { walkingReturnLine } from '../../utils/walkingDisplay';
 
 import { forwardRef, useImperativeHandle } from 'react';
 
@@ -75,6 +76,7 @@ function useWalkingFraction(enabled, route, floor, segment, target) {
 const RouteMap = forwardRef(({
   userLocation,
   userHeading,
+  markerHeading,
   origin,
   destination,
   gpsFix,
@@ -93,6 +95,7 @@ const RouteMap = forwardRef(({
   startPoint = null,
   recalculating = false,
   departurePoint = null,
+  showReturnLine = false,
   navigationArrived = false,
   smoothNavigationPosition = false,
   arrivalLabel,
@@ -186,6 +189,7 @@ const RouteMap = forwardRef(({
   const [terrainAvailable, setTerrainAvailable] = useState(false);
   const [landmarkData, setLandmarkData] = useState(null);
   const [bearing, setBearing] = useState(0);
+  const arrowAngle = Number.isFinite(markerHeading) ? (markerHeading - bearing + 360) % 360 : null;
   const fraction = useWalkingFraction(smoothNavigationPosition, routeGeo, routeFloor,
     routeSteps?.[currentStep]?.segmentId, progressRouteM);
   const remainingRouteGeo = React.useMemo(() => {
@@ -221,6 +225,9 @@ const RouteMap = forwardRef(({
     ? remainingRouteGeo?.features?.find(feature => feature.properties.segmentId === activeStep?.segmentId)?.geometry?.coordinates
     : remainingRouteGeo?.geometry?.coordinates;
   const markerPoint = smoothNavigationPosition && activeRemainingLine?.length ? activeRemainingLine[0] : [markerLng, markerLat];
+  const returnLine = React.useMemo(() => showReturnLine && !isOverviewMode && !selectingPosition
+    ? walkingReturnLine([markerLng, markerLat], activeRemainingLine, alternativeRoutes, routeFloor) : null,
+    [showReturnLine, isOverviewMode, selectingPosition, markerLng, markerLat, activeRemainingLine, alternativeRoutes, routeFloor]);
   const nearbyLine = React.useMemo(() => sliceLineByDistance(activeRemainingLine, 0, LANDMARK_LOOKAHEAD_M),
     [activeRemainingLine]);
   const scoreLandmark = useCallback(({ coords, title }) => {
@@ -615,10 +622,10 @@ const RouteMap = forwardRef(({
       <GpsAccuracyCircle id="gps-destination-accuracy" point={destination} floor={routeFloor} />
       <GpsAccuracyCircle id="gps-live-accuracy" point={gpsFix} floor={routeFloor} />
       {/* User location marker */}
-      {departurePoint && recalculating && isValidUserLocation && (
+      {(returnLine || (departurePoint && recalculating && isValidUserLocation)) && (
         <Source id="rng-departure-gap" type="geojson" data={{
           type: 'Feature', properties: {},
-          geometry: { type: 'LineString', coordinates: [[departurePoint.lng, departurePoint.lat], [markerLng, markerLat]] }
+          geometry: { type: 'LineString', coordinates: returnLine || [[departurePoint.lng, departurePoint.lat], [markerLng, markerLat]] }
         }}>
           <Layer type="line" id="rng-departure-dots" layout={{ 'line-cap': 'round' }}
             paint={{ 'line-color': '#8073e3', 'line-width': 5, 'line-dasharray': [0.1, 2] }} />
@@ -626,7 +633,7 @@ const RouteMap = forwardRef(({
       )}
       {!startPoint && !selectingPosition && !useDrPosition && isValidUserLocation && (
         <Marker longitude={markerPoint[0]} latitude={markerPoint[1]} anchor="center" style={routeMarkerStyle}>
-          <ArrowMarker arrived={navigationArrived} label={arrivalLabel} />
+          <ArrowMarker arrived={navigationArrived} label={arrivalLabel} angle={arrowAngle} />
         </Marker>
       )}
 

@@ -1,9 +1,11 @@
+import { projectPointOnRoute } from './rngNavigation.js';
+import { ambiguousProjection } from './walkingMotion.js';
 import { haversineMeters } from './routeSegments.js';
 
 // Preserve independent GPS/DR quality gates. Treat a source switch at the
 // same departure as one request until a confirmed return or cooldown.
-export function sameWalkingDeparture(last, sample, estimated, floor, radius, cooldown) {
-  if (!last || !sample || last.estimated === estimated || floor !== last.floor
+export function sameWalkingDeparture(last, sample, floor, radius, cooldown) {
+  if (!last || !sample || floor !== last.floor
     || sample.timestamp - last.timestamp >= cooldown) return false;
   return haversineMeters([sample.lng, sample.lat], [last.lng, last.lat]) <= radius;
 }
@@ -18,4 +20,24 @@ export function stepUncertainty(accuracy, distance, policy) {
 export function isCurrentDeparture(tracker, episode, estimated) {
   return episode != null && (estimated ? tracker.drDeparture === episode
     : tracker.walkDeparture?.since === episode);
+}
+
+// Match a late response to the most recent validated observation. Never use a
+// later floor, a shortcut through a door, or an adjacent return leg as a start.
+export function rerouteProgress(requested, latest, coordinates, steps, policy) {
+  const displacement = haversineMeters([requested.lng, requested.lat], [latest.lng, latest.lat]);
+  if (displacement < .5) return 0;
+  const projected = projectPointOnRoute([latest.lng, latest.lat], coordinates);
+  if (!projected) return null;
+  const elapsed = Math.max(0, latest.timestamp - requested.timestamp) / 1000;
+  const tolerance = Math.min(policy.reroute_distance_m,
+    Math.max(policy.route_window_m, Math.min(latest.accuracy, policy.gps_progress_accuracy_m)));
+  if ((projected.alongDistanceM < .5 && projected.lateralDistanceM > latest.accuracy)
+    || projected.lateralDistanceM > tolerance
+    || projected.alongDistanceM > policy.route_window_m + elapsed * 3
+    || ambiguousProjection(projected, projected, tolerance)) return null;
+  if (steps.some(step => step.segmentId === steps[0]?.segmentId
+    && ['stepPassDoor', 'stepChangeFloor', 'stepUseStairs'].includes(step.type)
+    && (!Number.isFinite(step.routeM) || step.routeM <= projected.routeM))) return null;
+  return projected.routeM;
 }

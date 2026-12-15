@@ -10,15 +10,19 @@ A verified QR or a selected origin anchors the raw pedestrian position. Endpoint
 
 | Policy | Offline default | Purpose |
 | --- | --- | --- |
-| `marker_snap_m` | 5 m | Maximum walking display offset. Accepts 1–10 m. |
+| `marker_snap_m` | 5 m | Initial marker matching distance. Accepts 1–10 m. |
 | `route_window_m` | 3 m | Base search window along the route, plus the time-based travel allowance. |
 | `gps_progress_accuracy_m` | 6 m | Maximum reported GPS uncertainty for progress. |
 | `reroute_distance_m` | 12 m | Inclusive lateral limit for walking progress. Beyond it, confirmed departure initiates rerouting. |
 | `snap_distance_m` | 20 m | Existing discrepancy advisory. |
 
-Above 5 m the selected maximum is available only within an identified courtyard interval between two consecutive access points on one floor segment. The marker must be more than 10 m from each boundary and on a straight, unambiguous approach with a fresh stable step course. Unknown areas, stale courses and bends retain the smaller of 5 m and the configured maximum. A confirmed departure or an ambiguous return leg keeps the measured position visible. Earlier policy responses receive a 5 m runtime fallback. The administrator form omits this field when connected to an older server.
+Above 5 m, a stable parallel GPS track can acquire the configured match on an unambiguous straight, more than 10 m from the segment ends, doors and transfers. In a known courtyard, stable directed steps can also establish this match. Only a previously matched courtyard track with stable GPS and no outward trend can retain it within the reported error allowance, capped by the rerouting distance. A dotted return hint uses a short forward section of an existing same-floor server alternative when it connects the marker to the remaining walk. No extra routing request is made for this hint.
 
-Matched motion interpolates the accepted route fraction for 300 ms. The marker uses the first coordinate of the remaining line on each frame. A pause, route change, transfer or unmatched point cancels the animation. The 3 CSS pixel tolerance is a browser test of alignment. GPS, inertial estimates, QR references, image lookup and emergency reporting retain their separate input positions. The walking camera holds the accepted bearing during a turn of the phone in place.
+Three directed steps (or the configured heading recovery count if higher) over at least two seconds can take over from stationary GPS. Fresh fixes use a short track to distinguish parallel movement from lateral jitter. After a gap, confirmed accurate fixes can recover beyond the ordinary search window using elapsed time since the last accepted fix on a clear straight leg. This does not widen initial acquisition.
+
+Automatic walking rerouting requests only the primary route. A marginal two-sample departure needs more evidence when the position is uncertain. After a delayed response, the latest accepted position is checked against the first walking segment. One replacement request can be made from that position if the result is obsolete. The same departure is suppressed during cooldown until a confirmed return or a distinct departure. The server polyline is never rewritten.
+
+Matched motion interpolates the accepted route fraction for 300 ms. The marker uses the first coordinate of the remaining line on each frame. A pause, route change, transfer or unmatched point cancels the animation. The 3 CSS pixel tolerance is a browser test of alignment. GPS, inertial estimates, QR references, image lookup and emergency reporting retain their separate input positions. The walking camera holds the accepted bearing during a turn of the phone in place. The arrow rotates independently relative to the rendered map bearing using fresh orientation, with GPS course or the accepted direction as fallback.
 
 ## Final approach
 

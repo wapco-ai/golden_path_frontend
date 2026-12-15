@@ -358,7 +358,7 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].origin.lat).toBeCloseTo(lat + 2 / 111195, 8);
   expect(requests[0].origin.lon).toBeGreaterThan(lng);
-  expect(requests[0].maxAlternatives).toBe(2);
+  expect(requests[0].maxAlternatives).toBe(0);
   expect(requests[0].origin.floor).toBe(0);
   expect(requests[0].destination).toMatchObject({ lat: lat + 40 / 111195, lon: lng, floor: 0 });
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin)?.source)).toBe('gps');
@@ -876,7 +876,7 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}) {
+async function recoveryTrip(page, limits = {}, delayFirst = null) {
   const calls = [];
   await setup(page, 120, false, true, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
@@ -887,6 +887,7 @@ async function recoveryTrip(page, limits = {}) {
   await page.route('**/api/v1/routing/route', async route => {
     const body = route.request().postDataJSON();
     calls.push(body);
+    if (calls.length === 1 && delayFirst) await delayFirst;
     const coordinates = [body.origin, body.destination].map(p => [p.lon, p.lat]);
     await route.fulfill({ json: {
       geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
@@ -917,7 +918,71 @@ test('parallel walking at 11m advances and the first confirmed crossing of 15m r
   await expect.poll(() => calls.length).toBe(1);
   await page.clock.runFor(900);
   expect(calls).toHaveLength(1);
+  expect(calls[0].maxAlternatives).toBe(0);
 });
+
+test('walk recovers after 26m of weak GPS and keeps moving through lateral jitter', async ({ page }) => {
+  const calls = await recoveryTrip(page, { marker_snap_m: 10 });
+  const send = async (n, e, accuracy) => {
+    await page.clock.fastForward(900);
+    await page.evaluate(([n, e, a]) => window.sendWalkingGps(n, a, e), [n, e, accuracy]);
+    await page.clock.runFor(100);
+  };
+  const progress = page.getByTestId('step-diagnostic-progress');
+  for (let n = 0; n <= 20; n += 2) await send(n, 0, 3);
+  for (let n = 22; n <= 44; n += 2) await send(n, 0, 14);
+  await expect(progress).toHaveText('20.0');
+  for (let n = 46; n <= 50; n += 2) await send(n, 0, 3);
+  await expect(progress).toHaveText('50.0');
+  for (let n = 52; n <= 66; n += 2) await send(n, Math.min(11, n - 50), 4);
+  for (let i = 1; i <= 16; i++) {
+    await send(66 + i * 1.2, i % 2 ? 10.3 : 13, 4);
+    if (i > 5) await expect(progress).toHaveText((66 + i * 1.2).toFixed(1));
+  }
+  expect(calls).toHaveLength(0);
+});
+
+test('walking arrow rotates with compass while stationary and compensates for map bearing', async ({ page }) => {
+  await setup(page, 120, true, true, null, false, false, null, true);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  const marker = page.locator('[data-navigation-marker="active"] > svg');
+  for (const degrees of [0, 90, 180, 270, 350, 10]) {
+    await page.evaluate(b => window.compass(b), degrees);
+    await page.clock.runFor(250);
+    await expect.poll(() => marker.evaluate(el => (parseFloat(el.style.transform.slice(7)) + 720) % 360)).toBe(degrees);
+    expect(await page.evaluate(() => window.rngMap.getBearing())).toBeCloseTo(0);
+  }
+  await page.evaluate(() => window.rngMap.jumpTo({ bearing: 90 }));
+  await page.clock.runFor(200);
+  await expect.poll(() => marker.evaluate(el => (parseFloat(el.style.transform.slice(7)) + 720) % 360)).toBe(280);
+  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('0.0');
+});
+
+for (const retry of [false, true]) {
+  test('late walking response follows latest GPS with bounded retry=' + retry, async ({ page }) => {
+    let release;
+    const delay = new Promise(resolve => { release = resolve; });
+    const calls = await recoveryTrip(page, {}, delay);
+    const send = async (n, e) => {
+      await page.clock.fastForward(1450);
+      await page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+      await page.clock.runFor(100);
+    };
+    for (let n = 0; n <= 20; n += 2) await send(n, 12);
+    for (let n = 22; n <= 26; n += 2) await send(n, 16);
+    await expect.poll(() => calls.length).toBe(1);
+    for (let i = 1; i <= 4; i++) await send(26 + i * 2, retry ? 16 + i * 2 : 16);
+    expect(calls).toHaveLength(1);
+    release();
+    const origin = () => page.evaluate(() => JSON.parse(sessionStorage.origin));
+    await expect.poll(async () => (await origin()).source).toBe('gps');
+    expect((await origin()).coordinates[0]).toBeCloseTo(36.287 + 34 / 111195, 8);
+    expect(calls).toHaveLength(retry ? 2 : 1);
+    expect(calls.every(r => r.maxAlternatives === 0)).toBe(true);
+    if (retry) expect(calls[1].origin.lat).toBeCloseTo(36.287 + 34 / 111195, 8);
+    else expect(Number(await page.getByTestId('step-diagnostic-progress').textContent())).toBeGreaterThan(7);
+  });
+}
 
 test('manual origin with distant GPS walks beyond 6m, reroutes once and retains drift', async ({ page }) => {
   test.setTimeout(120000);

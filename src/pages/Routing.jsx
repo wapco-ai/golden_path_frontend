@@ -20,7 +20,7 @@ import NavigationDecision from '../components/map/NavigationDecision';
 import { matchesDestinationQr, originAnchor, validDestination, validPoint, WALK_FIX_MS } from '../utils/navigationDecisions';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import { RngCorrectionSheet, RngProgressBar, RngWalkPill, walkLabels } from '../components/map/RngWalkFeedback';
-import { stepUncertainty, isCurrentDeparture, sameWalkingDeparture } from '../utils/walkingRecovery';
+import { stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress } from '../utils/walkingRecovery';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
@@ -83,8 +83,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const resumeRequest = useRef(null);
   const walkingRerouteRequest = useRef(null);
   const lastDeparture = useRef(null);
-  const walkingRerouteAt = useRef(null);
-  const drRerouteAt = useRef(null);
   const [routeUpdate, setRouteUpdate] = useState(null);
   const [review, setReview] = useState(null);
   const [reviewed, setReviewed] = useState(Boolean(pausedNavigation?.dr?.reviewed));
@@ -733,7 +731,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     advancedDeadReckoningService.reset(geo, { timestamp, accuracy, mode: transportMode });
     if (source !== 'qr') setSnappedGeo(geo);
     clearReview();
-    drRerouteAt.current = null;
     lastDeparture.current = null;
 
     // The route-change effect stops ordinary navigation. This replacement continues it.
@@ -1596,7 +1593,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         const saved = gpsResumeAnchor.current;
         if (saved && timestamp < saved.resumedAt) return;
         // A rejected sample breaks a confirmation sequence without supplying a position.
-        walkingGpsRef.current = { ...fix, timestamp, floor: getSessionFloor() };
+        walkingGpsRef.current = { ...fix, timestamp, floor: getSessionFloor(),
+          course: Number.isFinite(position.coords.heading) && position.coords.speed > 0
+            ? position.coords.heading : null };
         setWalkingGpsTimestamp(timestamp);
         return;
       }
@@ -1698,19 +1697,17 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       }
     }
 
-    // A DR request must never change GPS quality, sample counts or cooldown.
+    // A change of source cannot create a duplicate in the same departure area.
     const pending = walkingRerouteRequest.current;
     if (pending && !isCurrentDeparture(tracker, pending.episode, pending.estimated)) {
-      if (pending.estimated) drRerouteAt.current = null;
       cancelReroute();
     }
     const departure = progress.rerouteFix ?? progress.drReroute;
     const estimated = Boolean(progress.drReroute);
-    const cooldown = estimated ? drRerouteAt : walkingRerouteAt;
     const cooldownMs = getNavigationOptions().reroute_cooldown_ms;
     if (lastDeparture.current && (progress.walkingFix || progress.estimate) && tracker.display?.matched
       && tracker.along > policy.route_window_m) lastDeparture.current = null;
-    const repeated = sameWalkingDeparture(lastDeparture.current, departure, estimated,
+    const repeated = sameWalkingDeparture(lastDeparture.current, departure,
       sessionFloor, policy.reroute_distance_m, cooldownMs);
     if (showStepDiagnostics && (gpsWalking || blindWalking)) {
       window.dispatchEvent(new CustomEvent('walking-decision', { detail: {
@@ -1726,49 +1723,66 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       } }));
     }
     if (!departure || walkingRerouteRequest.current || correctionRequest.current || document.hidden
-      || repeated || (cooldown.current !== null && departure.timestamp - cooldown.current < cooldownMs)) return;
+      || repeated) return;
     const controller = new AbortController();
     const episode = estimated ? tracker.drDeparture : tracker.walkDeparture.since;
     walkingRerouteRequest.current = { episode, estimated, abort: () => controller.abort() };
     lastDeparture.current = { ...departure, estimated, floor: sessionFloor };
-    cooldown.current = departure.timestamp;
     setRouteUpdate('rerouting');
-    const newOrigin = {
-      coordinates: [departure.lat, departure.lng], floor: sessionFloor,
-      source: estimated ? 'dead_reckoning' : 'gps', timestamp: departure.timestamp, accuracy: departure.accuracy
-    };
     const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
-    requestRouting({
-      origin: newOrigin, destination: { ...destination, floor: destinationFloor },
-      mode: transportMode, gender, lang: language, signal: controller.signal
-    }).then(result => {
+    const refresh = async (requested, retry) => {
+      const asOrigin = point => ({
+        coordinates: [point.lat, point.lng], floor: sessionFloor,
+        source: estimated ? 'dead_reckoning' : 'gps', timestamp: point.timestamp, accuracy: point.accuracy
+      });
+      const result = await requestRouting({
+        origin: asOrigin(requested), destination: { ...destination, floor: destinationFloor },
+        mode: transportMode, gender, lang: language, signal: controller.signal, maxAlternatives: 0
+      });
       const active = useRouteStore.getState();
       if (controller.signal.aborted || document.hidden || pauseRef.current || !isCurrentDeparture(tracker, episode, estimated)
         || active.routeGeo !== routeGeo || active.destination !== destination || active.transportMode !== transportMode
         || active.gender !== gender || getSessionFloor() !== sessionFloor) return;
       if (!getRouteCoordinates(result.geo).length || !result.steps.length
         || (result.geo?.properties?.nearbyDestination && !destination?.privateArea)) return;
+      const latest = estimated ? episode.latest : tracker.walkDeparture;
+      if (!isFresh(latest.timestamp)) return;
+      const coordinates = activeRouteCoordinates(result.geo, result.steps[0]);
+      const fraction = rerouteProgress(requested, latest, coordinates, result.steps, policy);
+      if (fraction === null) {
+        // One replacement request per episode while moving. Never install a
+        // stale result on top of a newer position, even after the retry.
+        if (retry) {
+          lastDeparture.current = { ...latest, estimated, floor: sessionFloor };
+          return refresh(latest, false);
+        }
+        return;
+      }
       previousRoute.current = result.geo;
       qrAnchorRef.current = null;
       if (!estimated) lastDrFix.current = null;
       escalatorClock.current = null;
-      const latest = estimated ? episode.latest : departure;
       const trusted = tracker.walkTrustedPosition;
       const lastGps = tracker.walkGpsTimestamp;
-      resetProgress(0, estimated ? dr.distanceSinceAnchor : 0, { lat: latest.lat, lng: latest.lng });
-      if (!estimated) tracker.walkTrustedPosition = departure;
+      resetProgress(fraction, estimated ? dr.distanceSinceAnchor : 0, { lat: latest.lat, lng: latest.lng });
+      tracker.walkStepAt = dr.stepTimestamp;
+      tracker.walkDistance = dr.walkedDistance;
       if (estimated) {
         tracker.walkTrustedPosition = trusted;
         tracker.walkGpsTimestamp = lastGps;
         tracker.walkEstimated = true;
         tracker.walkDrAt = latest.timestamp;
-        tracker.walkStepAt = dr.stepTimestamp;
-        tracker.walkDistance = dr.walkedDistance;
+      } else {
+        tracker.walkTrustedPosition = latest;
+        if (latest.accuracy <= policy.gps_progress_accuracy_m) {
+          tracker.walkFix = { ...latest, along: fraction * getLineDistanceMeters(coordinates) };
+        }
       }
       setRouteUpdate('updated');
       setCurrentStep(0);
-      persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, newOrigin);
-    }).catch(error => {
+      persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, asOrigin(latest));
+    };
+    refresh(departure, true).catch(error => {
       if (!controller.signal.aborted) console.warn('Walking route recalculation failed', error);
     }).finally(() => {
       if (walkingRerouteRequest.current?.episode === episode && !controller.signal.aborted) {
@@ -2096,7 +2110,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const destinationFloor = getPointFloor(destination, getPointFloor(routeSteps.at(-1), routeGeo?.properties?.floor));
       const result = await requestRouting({
         origin: newOrigin, destination: { ...destination, floor: destinationFloor },
-        mode: transportMode, gender, lang: language, signal: controller.signal
+        mode: transportMode, gender, lang: language, signal: controller.signal,
+        ...(gpsWalking && !fix.fromQr ? { maxAlternatives: 0 } : {})
       });
       const active = useRouteStore.getState();
       if (controller.signal.aborted || document.hidden || pauseRef.current !== paused
@@ -2181,8 +2196,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setIsInfoModalOpen(false);
     gpsResumeAnchor.current = null;
     cancelResume();
-    walkingRerouteAt.current = null;
-    drRerouteAt.current = null;
     lastDeparture.current = null;
     clearReview();
     updatePause(null);
@@ -2882,10 +2895,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             startPoint={confirmStart && validPoint(origin) ? origin.coordinates : null}
             selectingPosition={selectingPosition}
             recalculating={rerouting}
+            showReturnLine={walkActive && !rerouting && !reviewMode && navigationFrame.markerReason === 'outside'}
             departurePoint={rerouting ? progressTracker.current.drDeparture?.nearest : null}
             ref={routeMapRef}
             userLocation={navigationLocation}
             userHeading={navigationFrame.mapHeading ?? effectiveHeading}
+            markerHeading={walkActive ? navigationFrame.markerHeading : null}
             navigationControlled={true}
             lowerNavigationMarker={isRoutingActive && !isDemoMode && !reviewMode}
             navigationArrived={hasArrived}

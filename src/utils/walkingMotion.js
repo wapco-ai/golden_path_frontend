@@ -1,7 +1,7 @@
 import { getNavigationOptions } from '../services/navigationPolicy.js';
 import { isFresh } from './locationQuality.js';
 import { projectPointOnRoute } from './rngNavigation.js';
-import { getLineDistanceMeters } from './routeSegments.js';
+import { getLineDistanceMeters, haversineMeters } from './routeSegments.js';
 
 const delta = (a, b) => ((a - b + 540) % 360) - 180;
 export const headingDifference = (a, b) => Math.abs(delta(a, b));
@@ -43,4 +43,24 @@ export function ambiguousProjection(nearest, projection, allowance) {
     && p.lateralDistanceM <= projection.lateralDistanceM + allowance
     && p.lateralDistanceM <= (candidates[i - 1]?.lateralDistanceM ?? Infinity)
     && p.lateralDistanceM <= (candidates[i + 1]?.lateralDistanceM ?? Infinity));
+}
+
+// Use net movement over a few fresh observations. A lateral wobble can be
+// larger than one stride, but must not be interpreted as a change of course.
+export function gpsTrend(samples, fix, projection, policy) {
+  const prior = samples.filter(p => isFresh(p.timestamp, fix.timestamp, policy.heading_max_age_ms));
+  const size = Math.max(3, getNavigationOptions().gps_recovery_samples);
+  const recent = [...prior, { ...fix, along: projection.alongDistanceM, offset: projection.lateralDistanceM }]
+    .slice(-Math.max(5, size));
+  const first = recent[0], last = recent.at(-1);
+  const advance = last.along - first.along;
+  const distance = haversineMeters([first.lng, first.lat], [last.lng, last.lat]);
+  const moving = recent.length >= size && distance >= Math.max(2, fix.accuracy / 2)
+    && distance <= (last.timestamp - first.timestamp) * .003 + Math.min(first.accuracy, fix.accuracy);
+  const parallel = moving && Math.abs(advance) >= Math.max(2, distance * Math.cos(policy.heading_tolerance_deg * Math.PI / 180))
+    && recent.every((p, i) => !i || (p.along - recent[i - 1].along) * Math.sign(advance) >= -.5)
+    && Math.abs(last.offset - first.offset) <= Math.max(1, fix.accuracy);
+  const heading = moving ? projectPointOnRoute([last.lng, last.lat],
+    [[first.lng, first.lat], [last.lng, last.lat]])?.heading : null;
+  return { recent, moving, parallel, heading, timestamp: last.timestamp };
 }
