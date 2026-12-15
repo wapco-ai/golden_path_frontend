@@ -72,7 +72,7 @@ function useWalkingFraction(enabled, route, floor, segment, target) {
     ? motion.fraction : target;
 }
 
-const RouteMap = forwardRef(({ 
+const RouteMap = forwardRef(({
   userLocation,
   userHeading,
   origin,
@@ -480,8 +480,10 @@ const RouteMap = forwardRef(({
     if (startPoint && map) {
       map.stop();
       map.resize();
-      map.jumpTo({ center: [startPoint[1], startPoint[0]], bearing: 0, pitch: 0, zoom: 18.5,
-        padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+      map.jumpTo({
+        center: [startPoint[1], startPoint[0]], bearing: 0, pitch: 0, zoom: 18.5,
+        padding: { top: 0, bottom: 0, left: 0, right: 0 }
+      });
       return;
     }
     if (!navigationControlled || selectingPosition || isOverviewMode || !map || !isValidUserLocation) return;
@@ -514,7 +516,7 @@ const RouteMap = forwardRef(({
       if (map.getLayer(id)) map.moveLayer(id);
     }
   }, [routeGeo, alternativeRoutes, showAlternativeRoutes]);
-  
+
   // Expose a method to parent components for fitting bounds
   const fitRouteBounds = () => {
     if (mapRef.current && routeGeo) {
@@ -614,8 +616,10 @@ const RouteMap = forwardRef(({
       <GpsAccuracyCircle id="gps-live-accuracy" point={gpsFix} floor={routeFloor} />
       {/* User location marker */}
       {departurePoint && recalculating && isValidUserLocation && (
-        <Source id="rng-departure-gap" type="geojson" data={{ type: 'Feature', properties: {},
-          geometry: { type: 'LineString', coordinates: [[departurePoint.lng, departurePoint.lat], [markerLng, markerLat]] } }}>
+        <Source id="rng-departure-gap" type="geojson" data={{
+          type: 'Feature', properties: {},
+          geometry: { type: 'LineString', coordinates: [[departurePoint.lng, departurePoint.lat], [markerLng, markerLat]] }
+        }}>
           <Layer type="line" id="rng-departure-dots" layout={{ 'line-cap': 'round' }}
             paint={{ 'line-color': '#8073e3', 'line-width': 5, 'line-dasharray': [0.1, 2] }} />
         </Source>
@@ -701,25 +705,38 @@ const RouteMap = forwardRef(({
       {/* Remaining route with a white casing for contrast on the basemap. */}
       {remainingRouteGeo && (remainingRouteGeo.features?.length > 0 || remainingRouteGeo.geometry?.coordinates?.length >= 2) && (
         <Source id="remaining-route" type="geojson" data={remainingRouteGeo}>
+          {/* Outer border — PURPLE */}
           <Layer
             id="remaining-route-line"
             type="line"
             paint={{
-              'line-color': 'white',
-              'line-width': navigationControlled ? 14 : 8
+              'line-color': navigationControlled ? '#7436CC' : 'white',
+              'line-width': navigationControlled ? 18 : 8
             }}
-            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            layout={{
+              'line-cap': 'round',
+              'line-join': 'round'
+            }}
           />
+
+          {/* Inner line — RED */}
           <Layer
             id="remaining-route-border"
             type="line"
             paint={{
-              'line-color': recalculating ? '#bcb1e9' : navigationControlled ? GUIDANCE_ROUTE_COLOR : '#0F71EF',
+              'line-color': recalculating
+                ? '#bcb1e9'
+                : navigationControlled
+                  ? '#E53935'
+                  : '#0F71EF',
               ...(recalculating && { 'line-dasharray': [1.1, 1.4] }),
-              'line-width': navigationControlled ? 10 : 8,
+              'line-width': navigationControlled ? 8 : 8,
               ...(!navigationControlled && { 'line-dasharray': [0, 2] })
             }}
-            layout={{ 'line-cap': 'round', 'line-join': 'round' }}
+            layout={{
+              'line-cap': 'round',
+              'line-join': 'round'
+            }}
           />
         </Source>
       )}

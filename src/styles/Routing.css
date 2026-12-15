@@ -1278,7 +1278,7 @@
   height: 44px;
   border-radius: 12px;
   color: #0867ba;
-  background: #e8f4ff;
+  background: transparent;
 }
 .routing-page .rng-action { grid-area: action; line-height: 1.4; }
 .routing-page .rng-step-list { grid-area: steps; }
@@ -1304,8 +1304,8 @@
   border-radius: 10px;
   font: inherit;
   font-size: 13px;
-  color: #125d9f;
-  background: #edf5fa;
+  color: white;
+  background: #1E90FF;
   cursor: pointer;
 }
 .routing-page .rng-step-list dialog {
