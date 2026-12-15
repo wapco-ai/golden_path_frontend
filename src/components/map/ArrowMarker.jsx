@@ -137,7 +137,6 @@ const ArrowMarker = ({ arrived = false, label }) => {
           transform="translate(0 5)"
         />
 
-        {/* White outer shell with dark navy border */}
         <path
           d="
             M50 5
@@ -149,12 +148,11 @@ const ArrowMarker = ({ arrived = false, label }) => {
             L59 11
             C56 7 53 5 50 5 Z
           "
-          fill="#2868B2"
+          fill="white"
           stroke="navy"
           strokeWidth="3.8"
         />
 
-        {/* Blue inner surface */}
         <path
           d="
             M50 13
