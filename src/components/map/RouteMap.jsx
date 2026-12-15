@@ -516,17 +516,27 @@ const RouteMap = forwardRef(({
   }, [startPoint, navigationControlled, selectingPosition, lowerNavigationMarker, isOverviewMode, isInfoModalOpen, mapReady, mapRenderKey,
     mapHeight, currentStep, markerLat, markerLng, userHeading, is3DView, isValidUserLocation]);
 
-  // Ensure the main route layers stay above alternative routes
+  // MapLibre can finish the two sources in either order after a basemap switch.
+  // Restore the stack only when needed: moving layers also emits styledata.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    for (const id of ['traveled-route-line', 'remaining-route-line', 'remaining-route-border',
+    const order = ['traveled-route-line', 'remaining-route-line', 'remaining-route-border',
       'remaining-route-turn-outline', 'remaining-route-turn-head-outline', 'remaining-route-turn-arrow',
-      'remaining-route-turn-head']) {
-      if (map.getLayer(id)) map.moveLayer(id);
-    }
-  }, [routeGeo, alternativeRoutes, showAlternativeRoutes]);
+      'remaining-route-turn-head'];
+    const restoreOrder = () => {
+      if (!map.getLayer('remaining-route-border')) return;
+      const layers = map.getStyle().layers;
+      const active = order.filter(id => map.getLayer(id));
+      const start = layers.length - active.length;
+      if (active.every((id, i) => layers[start + i]?.id === id)) return;
+      for (const id of active) map.moveLayer(id);
+    };
+    restoreOrder();
+    map.on('styledata', restoreOrder);
+    return () => { map.off('styledata', restoreOrder); };
+  }, [mapReady, mapRenderKey, routeGeo, alternativeRoutes, showAlternativeRoutes]);
 
   // Expose a method to parent components for fitting bounds
   const fitRouteBounds = () => {

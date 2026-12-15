@@ -227,6 +227,18 @@ test('live navigation changes map only after crossing a covered area boundary', 
       return [map.getStyle()?.name, line && Math.round((line[0][1] - 36.287) * 111195 * 10) / 10];
     }), { message: `walking at ${meters} metres` }).toEqual([style, meters]);
     await expect.poll(() => visibleRouteArrows(page)).toContain('right');
+    if (meters === 8) {
+      // Reproduce the route source finishing after the turn source on remount.
+      await page.evaluate(() => {
+        window.rngMap.moveLayer('remaining-route-line');
+        window.rngMap.moveLayer('remaining-route-border');
+      });
+    }
+    await page.clock.runFor(250);
+    await expect.poll(() => page.evaluate(() => window.rngMap.getStyle().layers
+      .map(layer => layer.id).filter(id => id.startsWith('remaining-route-'))))
+      .toEqual(['remaining-route-line', 'remaining-route-border', 'remaining-route-turn-outline',
+        'remaining-route-turn-head-outline', 'remaining-route-turn-arrow', 'remaining-route-turn-head']);
   }
   expect(await page.evaluate(() => sessionStorage.getItem('selectedMapType'))).toBe('simple');
 });
