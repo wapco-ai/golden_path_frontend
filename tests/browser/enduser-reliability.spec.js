@@ -124,7 +124,7 @@ test('stale GPS is not sent as the incident location and DR stops on leaving nav
   expect(sent.location).toBeNull();
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
-  if (await presence.isVisible()) await presence.click();
+  await presence.click({ timeout: 8500 });
   expect(await page.evaluate(async () => (await import('/src/services/AdvancedDeadReckoningService.js')).default.isActive)).toBe(true);
   await page.evaluate(() => { window.location.hash = '#/mpb'; });
   await expect(page.locator('.routing-page')).toHaveCount(0, { timeout: 15000 });

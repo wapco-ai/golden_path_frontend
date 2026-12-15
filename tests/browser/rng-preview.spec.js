@@ -266,7 +266,7 @@ test('starting actual navigation resets the selected preview to the route start'
   });
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
-  if (await presence.isVisible()) await presence.click();
+  await presence.click({ timeout: 8500 });
   await expect(page.locator('.routing-page')).toHaveAttribute('data-current-step', '0');
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   expect(await page.evaluate(() => window.__navigationStart)).toEqual({ lat: 36.287, lng: 59.615 });

@@ -163,6 +163,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   }
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  // A silent GPS watch has the full start window before the manual prompt.
+  if (gpsEnabled && !entrance && !(await presence.isVisible())) await page.clock.fastForward(5000);
+  await expect(presence.or(page.locator('.routing-page[data-navigation-mode="live"]'))).toBeVisible();
   if (await presence.isVisible()) await presence.click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
 }
