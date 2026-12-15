@@ -243,7 +243,8 @@ async function mockCurrentLocation(page, longitude) {
     window.mockLocationLongitude = lon;
     Object.defineProperty(navigator, 'geolocation', { value: {
       watchPosition(success) {
-        success({ coords:{latitude:36.287, longitude:window.mockLocationLongitude, accuracy:5}, timestamp:Date.now() });
+        for (const age of [1000,500,0]) success({
+          coords:{latitude:36.287, longitude:window.mockLocationLongitude, accuracy:5}, timestamp:Date.now()-age });
         return 1;
       },
       clearWatch() {},

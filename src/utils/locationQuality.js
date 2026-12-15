@@ -1,4 +1,5 @@
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
+import { collectFixes, accurateLimit } from './startFix.js';
 export const ANCHOR_MAX_AGE_MS = 1_000_000;
 export const GPS_OPTIONS = { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 };
 
@@ -46,7 +47,7 @@ const ENDPOINT_GPS_TIMEOUT = 30000;
 const locationDisabled = error =>
   /\b(?:location (?:services|provider)|gps)\s+(?:(?:is|are)\s+)?(?:disabled|turned off|off)\b/i.test(error?.message || '');
 
-export function acquireGpsEndpoint(geolocation, { signal, onSample, onFix, onFailure }) {
+export function acquireGpsEndpoint(geolocation, { signal, onSample, onFix, onFailure, originSelection = false }) {
   if (signal.aborted) return;
   let active = true;
   let watchId;
@@ -63,7 +64,16 @@ export function acquireGpsEndpoint(geolocation, { signal, onSample, onFix, onFai
     cleanup();
     onFailure(reason, bestAccuracy);
   };
-  const timer = setTimeout(() => fail(bestAccuracy === null ? 'unavailable' : 'inaccurate'), ENDPOINT_GPS_TIMEOUT);
+  const buffer = collectFixes();
+  const accept = fix => {
+    cleanup();
+    onFix(fix);
+  };
+  const timer = setTimeout(() => {
+    const best = originSelection && buffer.read(Date.now(), true).best;
+    if (best) accept(best);
+    else fail(bestAccuracy === null ? 'unavailable' : 'inaccurate');
+  }, ENDPOINT_GPS_TIMEOUT);
   signal.addEventListener('abort', cleanup, { once: true });
 
   const onPosition = position => {
@@ -71,15 +81,21 @@ export function acquireGpsEndpoint(geolocation, { signal, onSample, onFix, onFai
     const point = { lat: position.coords.latitude, lng: position.coords.longitude };
     const { accuracy } = position.coords;
     if (!validGeo(point) || !Number.isFinite(accuracy) || accuracy < 0 || !isFresh(position.timestamp)) return;
-    if (accuracy <= getNavigationPolicy().gps_max_accuracy_m) {
-      cleanup();
-      onFix({ ...point, accuracy, timestamp: position.timestamp, source: 'gps' });
-    } else if (bestAccuracy === null || accuracy < bestAccuracy) {
+    const fix = { ...point, accuracy, timestamp: position.timestamp, source: 'gps' };
+    const policy = getNavigationPolicy();
+    if (originSelection) {
+      buffer.push(fix);
+      const { best, precise, latest } = buffer.read(Date.now(), true);
+      // When warming from a coarse to a precise fix, let the new accuracy settle.
+      if (best && (precise || latest.accuracy > accurateLimit(policy))) return accept(best);
+    } else if (accuracy <= policy.gps_max_accuracy_m) return accept(fix);
+    if (bestAccuracy === null || accuracy < bestAccuracy) {
       bestAccuracy = accuracy;
       onSample({ ...point, accuracy, source: 'gps' });
     }
   };
   const onError = error => {
+    buffer.reset();
     if (locationDisabled(error)) fail('disabled');
     else if (error.code === 1) fail('permission');
   };

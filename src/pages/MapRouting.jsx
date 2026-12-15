@@ -20,10 +20,12 @@ import { useSearchStore } from '../store/searchStore';
 import { toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import '../styles/MapRouting.css';
-import { closestSelectableMapPoint, loadGeoJsonData } from '../utils/loadGeoJsonData.js';
+import { closestSelectableMapPoint, HARAM_BOUNDS, loadGeoJsonData } from '../utils/loadGeoJsonData.js';
 import { normalizeGroupMetadata, normalizeSubGroupMetadata } from '../utils/groupMetadata';
 import { fetchGroupMetadata, fetchSubGroups } from '../services/groupService';
-import { fetchAreaDoors } from '../services/areaDoorsService';
+import { fetchAreaDoors, gpsOriginCovered } from '../services/areaDoorsService';
+import { rememberSelection, warmOrigin } from '../services/originSelection';
+import { getNavigationPolicy } from '../services/navigationPolicy';
 import { doorEndpoint, routeMode } from '../utils/doorRouteEndpoint';
 import { getSessionFloor, setSessionFloor } from '../utils/sessionFloor';
 import { fetchLandmarkPlaces, localizedPlaceAddress } from '../services/landmarkService';
@@ -45,6 +47,7 @@ const getEntryDestinationName = (entry, area) => {
 };
 
 const MapRoutingPage = () => {
+  useEffect(warmOrigin, []);
   const navigate = useNavigate();
   const intl = useIntl();
   const mapFloor = useMapFloor();
@@ -1374,6 +1377,7 @@ const MapRoutingPage = () => {
       setShowEntryModal(false);
       setTempDestination(null);
     } else {
+      rememberSelection(fix ? point : null);
       if (fix) clearQrLocation();
       setUserLocation(point);
       sessionStorage.setItem('currentOrigin', JSON.stringify(point));
@@ -1420,9 +1424,20 @@ const MapRoutingPage = () => {
     };
 
     acquireGpsEndpoint(navigator.geolocation, {
+      originSelection: target !== 'destination' && getNavigationPolicy().gps_enabled,
       signal: request.signal,
       onSample: sample => setGpsSample({ ...sample, floor }),
-      onFix: fix => {
+      onFix: async fix => {
+        if (target !== 'destination') {
+          const covered = await gpsOriginCovered(fix, floor, HARAM_BOUNDS, request.signal);
+          if (request.signal.aborted || endpointSelectionRequest.current !== request) return;
+          if (!covered) {
+            finish();
+            if (replacing) setGpsDialog('failure');
+            else notify('noRouteFound');
+            return;
+          }
+        }
         finish();
         if (gpsToast.current) toast.dismiss(gpsToast.current);
         gpsToast.current = null;

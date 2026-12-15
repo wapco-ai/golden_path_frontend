@@ -4,6 +4,7 @@ import { useIntl } from 'react-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouteStore } from '../store/routeStore.js';
 import { requestRouting } from '../services/routingService.js';
+import { rememberSelection } from '../services/originSelection.js';
 import {
   fetchRouteHistory,
   historyModeMessageId,
@@ -102,7 +103,10 @@ export const useRouteHistoryActions = ({ navigate, locale = 'fa-IR', onRepeatErr
     const transportMode = historyModeToTransportMode(item.mode);
     const gender = item.gender || 'both';
 
-    setOrigin(item.origin);
+    rememberSelection(null);
+    const origin = { ...item.origin };
+    for (const key of ['source','verified','timestamp','accuracy']) delete origin[key];
+    setOrigin(origin);
     setDestination(item.destination);
     setRouteGeo(normalizedRoute.geo);
     setRouteSteps(normalizedRoute.steps);
@@ -111,7 +115,7 @@ export const useRouteHistoryActions = ({ navigate, locale = 'fa-IR', onRepeatErr
     setGender(gender);
 
     persistSessionRoute({
-      origin: item.origin,
+      origin,
       destination: item.destination,
       route: normalizedRoute,
       transportMode,

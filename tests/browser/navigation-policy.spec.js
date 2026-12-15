@@ -163,6 +163,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   }
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  // A silent GPS watch has the full start window before the manual prompt.
+  if (gpsEnabled && !entrance && !(await presence.isVisible())) await page.clock.fastForward(5000);
+  await expect(presence.or(page.locator('.routing-page[data-navigation-mode="live"]'))).toBeVisible();
   if (await presence.isVisible()) await presence.click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
 }
@@ -246,7 +249,7 @@ test('live navigation changes map only after crossing a covered area boundary', 
 test('an indoor start without GPS uses engineering tiles and keeps them during pause', async ({ page }) => {
   await mockEngineeringAreas(page, [[-15, 20, true]]);
   await setup(page, 40, true);
-  const style = () => page.evaluate(() => window.rngMap?.getStyle()?.name);
+  const style = () => page.evaluate(() => window.rngMap?.isStyleLoaded() && window.rngMap.getStyle().name);
   await expect.poll(style).toBe('engineering-map');
   await expect.poll(() => page.evaluate(() => window.rngMap.getStyle().sources['engineering-areas']?.tiles[0]))
     .toContain('p_floor=0');
@@ -297,8 +300,43 @@ test('matched walking marker follows the purple line during motion and a bend, t
   console.log('Marker alignment, frames and maximum CSS pixels', samples.length, Math.max(...samples));
   await page.clock.runFor(2000);
   await gps(27, 12);
+  await page.clock.runFor(90);
+  const detaching = (await offset()).px;
   await page.clock.runFor(500);
-  expect((await offset()).px).toBeGreaterThan(3);
+  const midway = (await offset()).px;
+  expect(midway).toBeGreaterThan(3);
+  await page.clock.runFor(1300);
+  const detached = (await offset()).px;
+  expect(detaching).toBeLessThan(midway);
+  expect(midway).toBeLessThan(detached);
+  // The existing recovery policy requires three coherent fixes.
+  for (let i = 0; i < 2; i++) {
+    await gps(20, 12);
+    await page.clock.runFor(600);
+    expect((await offset()).px).toBeCloseTo(detached, 0);
+  }
+  await gps(20, 12);
+  await page.clock.runFor(150);
+  const returning = (await offset()).px;
+  expect(returning).toBeGreaterThan(3);
+  expect(returning).toBeLessThan(detached);
+  await page.clock.runFor(1800);
+  expect((await offset()).px).toBeLessThanOrEqual(3);
+});
+
+test('a 5km GPS discrepancy and modest compass drift offer confirmation at the end of a manual walk', async ({ page }) => {
+  test.setTimeout(120000);
+  await setup(page, 60, false, true, null, false, false, null, true, null, null, {
+    warning_uncertainty_m: 100, arrival_radius_m: 5, route_window_m: 6,
+    reroute_distance_m: 15, gps_progress_accuracy_m: 10, step_length_m: .7
+  });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  for (let i = 0; i < 17; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3, 5000));
+    await walk(page, 5, 7);
+  }
+  await walk(page, 2, 7);
+  await confirmEstimatedArrival(page);
 });
 
 test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {
@@ -638,7 +676,7 @@ for (const count of [3, 16]) {
   test(`changing a same-floor step preserves the blind marker after ${count} lateral steps`, async ({ page }) => {
     await setup(page, 100, true);
     await walk(page, count, 90);
-    await page.clock.runFor(380);
+    await page.clock.runFor(2600);
     const mapCenter = () => page.evaluate(() => window.rngMap?.getCenter().toArray());
     const before = await mapCenter();
     const state = page.locator('.routing-page');
@@ -650,7 +688,7 @@ for (const count of [3, 16]) {
     expect(after[0]).toBeCloseTo(before[0], 8);
     expect(after[1]).toBeCloseTo(before[1], 8);
     await walk(page, 1, 90);
-    await page.clock.runFor(380);
+    await page.clock.runFor(800);
     const advanced = await mapCenter();
     // Inside the corridor, do not move. Outside it, the raw DR marker
     // follows exactly one new lateral step without advancing along the line.
@@ -715,7 +753,7 @@ for (const [scenario, heading] of [['three-degree bias', 3], ['five-degree bias'
     await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
     await expect(qrButton).toBeVisible();
     await walk(page, 1, heading);
-    if (heading === null || heading === 5) {
+    if (heading === null) {
       await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
       if (heading === null) await expect(routing).toHaveAttribute('data-current-step', '0');
       await expect(page.locator('.nav-decision')).toHaveCount(0);

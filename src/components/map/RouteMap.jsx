@@ -51,6 +51,46 @@ function guidancePadding(height, lowerMarker) {
   return { top, bottom: 0, left: 0, right: 0 };
 }
 
+// Only the map consumes these frames. On-line movement still follows the
+// actual polyline, including bends, through useWalkingFraction below.
+function useLateralMotion(enabled, route, floor, segment, matched, [lng, lat]) {
+  const previous = useRef(null);
+  const [frame, setFrame] = useState(null);
+  useLayoutEffect(() => {
+    const last = previous.current;
+    if (!enabled && !last) return;
+    const point = [lng, lat];
+    const current = { route, floor, segment, matched, point, moving: false };
+    previous.current = enabled ? current : null;
+    if (!enabled || !last || last.route !== route || last.floor !== floor || last.segment !== segment
+      || (last.matched && matched && !last.moving)
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setFrame(null);
+      return;
+    }
+    const from = last.point;
+    const meters = haversineMeters(from, point);
+    if (meters < .02) {
+      setFrame(null);
+      return;
+    }
+    const duration = Math.min(2500, 300 + 170 * meters);
+    const start = performance.now();
+    let id;
+    const advance = now => {
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
+      const k = t * (2 - t);
+      current.point = [from[0] + (lng - from[0]) * k, from[1] + (lat - from[1]) * k];
+      current.moving = t < 1;
+      setFrame(current.moving ? current.point : null);
+      if (current.moving) id = requestAnimationFrame(advance);
+    };
+    advance(start);
+    return () => cancelAnimationFrame(id);
+  }, [enabled, route, floor, segment, matched, lng, lat]);
+  return enabled ? frame : null;
+}
+
 // The marker and purple line use the same fractional distance, including
 // intermediate frames on bends. A new route, transfer, pause or raw fix cancels it.
 function useWalkingFraction(enabled, route, floor, segment, target) {
@@ -58,6 +98,9 @@ function useWalkingFraction(enabled, route, floor, segment, target) {
   const [motion, setMotion] = useState(null);
   useLayoutEffect(() => {
     const last = previous.current;
+    // While detached, raw steps continue changing the route fraction. Clear
+    // the on-line animation once, without scheduling updates on every step.
+    if (!enabled && !last) return;
     const current = { route, floor, segment, fraction: target };
     previous.current = enabled ? current : null;
     if (!enabled || !last || last.route !== route || last.floor !== floor || last.segment !== segment
@@ -106,6 +149,7 @@ const RouteMap = forwardRef(({
   departurePoint = null,
   showReturnLine = false,
   navigationArrived = false,
+  liveWalking = false,
   smoothNavigationPosition = false,
   arrivalLabel,
   isOverviewMode = false,
@@ -233,7 +277,12 @@ const RouteMap = forwardRef(({
   const activeRemainingLine = isMultifloor(routeGeo)
     ? remainingRouteGeo?.features?.find(feature => feature.properties.segmentId === activeStep?.segmentId)?.geometry?.coordinates
     : remainingRouteGeo?.geometry?.coordinates;
-  const markerPoint = smoothNavigationPosition && activeRemainingLine?.length ? activeRemainingLine[0] : [markerLng, markerLat];
+  const targetPoint = smoothNavigationPosition && activeRemainingLine?.length ? activeRemainingLine[0] : [markerLng, markerLat];
+  const lateralFrame = useLateralMotion(liveWalking && isValidUserLocation && !selectingPosition
+    && !isOverviewMode && activeStep?.type !== 'stepChangeFloor', routeGeo, routeFloor,
+    activeStep?.segmentId, Boolean(smoothNavigationPosition), targetPoint);
+  const markerPoint = lateralFrame ?? targetPoint;
+  const [cameraLng, cameraLat] = lateralFrame ?? [markerLng, markerLat];
   const returnLine = React.useMemo(() => showReturnLine && !isOverviewMode && !selectingPosition
     ? walkingReturnLine([markerLng, markerLat], activeRemainingLine, alternativeRoutes, routeFloor) : null,
     [showReturnLine, isOverviewMode, selectingPosition, markerLng, markerLat, activeRemainingLine, alternativeRoutes, routeFloor]);
@@ -506,15 +555,15 @@ const RouteMap = forwardRef(({
     // screen position down through padding, with clearance on short maps.
     map.stop();
     map.easeTo({
-      center: [markerLng, markerLat],
+      center: [cameraLng, cameraLat],
       padding: guidancePadding(height, lowerNavigationMarker && !isInfoModalOpen),
       ...(Number.isFinite(userHeading) ? { bearing: userHeading } : {}),
       zoom: RNG_GUIDANCE_ZOOM,
       pitch: is3DView ? 60 : 0,
-      duration: 300
+      duration: lateralFrame ? 0 : 300
     });
   }, [startPoint, navigationControlled, selectingPosition, lowerNavigationMarker, isOverviewMode, isInfoModalOpen, mapReady, mapRenderKey,
-    mapHeight, currentStep, markerLat, markerLng, userHeading, is3DView, isValidUserLocation]);
+    mapHeight, currentStep, cameraLat, cameraLng, lateralFrame, userHeading, is3DView, isValidUserLocation]);
 
   // MapLibre can finish the two sources in either order after a basemap switch.
   // Restore the stack only when needed: moving layers also emits styledata.
@@ -615,6 +664,7 @@ const RouteMap = forwardRef(({
         pitch: 0,
         // A basemap change remounts MapLibre. Start in the live camera pose.
         ...(autoIndoorMap && !isOverviewMode && !selectingPosition && isValidUserLocation && {
+          longitude: cameraLng, latitude: cameraLat,
           pitch: is3DView ? 60 : 0,
           bearing: Number.isFinite(userHeading) ? userHeading : bearing,
           padding: guidancePadding(mapHeight, lowerNavigationMarker && !isInfoModalOpen)

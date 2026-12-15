@@ -194,7 +194,7 @@ class AdvancedDeadReckoningService {
     this._motionMode = null;
 
     this.isActive = true;
-    await this._startSensors(requestId);
+    await this._startSensors(requestId, quality.permissions);
     if (requestId === this._sensorRequestId) this._emit('serviceStateChanged');
   }
 
@@ -262,14 +262,8 @@ class AdvancedDeadReckoningService {
     this._lastGpsFix = null;
   }
 
-  async _startSensors(requestId) {
-    if (typeof window === 'undefined') { this.isActive = false; return; }
-    if (typeof DeviceMotionEvent === 'undefined') {
-      this.isActive = false;
-      this._emit('sensorsUnsupported');
-      return;
-    }
-
+  requestStartPermissions() {
+    if (typeof DeviceMotionEvent === 'undefined') return;
     // Both requests must start synchronously within the same user gesture on iOS.
     const requestPermission = (EventType, ...args) => {
       if (!EventType || typeof EventType.requestPermission !== 'function') {
@@ -284,9 +278,18 @@ class AdvancedDeadReckoningService {
     const hasOrientation = typeof DeviceOrientationEvent !== 'undefined';
     const motionPermission = requestPermission(DeviceMotionEvent);
     const orientationPermission = requestPermission(hasOrientation ? DeviceOrientationEvent : null, true);
-    const [motionResult, orientationResult] = await Promise.allSettled([
-      motionPermission, orientationPermission
-    ]);
+    return Promise.allSettled([motionPermission, orientationPermission]);
+  }
+
+  async _startSensors(requestId, permissions) {
+    if (typeof window === 'undefined') { this.isActive = false; return; }
+    if (typeof DeviceMotionEvent === 'undefined') {
+      this.isActive = false;
+      this._emit('sensorsUnsupported');
+      return;
+    }
+    const hasOrientation = typeof DeviceOrientationEvent !== 'undefined';
+    const [motionResult, orientationResult] = await (permissions ?? this.requestStartPermissions());
 
     // A stopped or superseded session must never attach new listeners.
     if (!this.isActive || requestId !== this._sensorRequestId) return;

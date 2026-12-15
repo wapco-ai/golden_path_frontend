@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { originAnchor, matchesDestinationQr, validDestination } from '../src/utils/navigationDecisions.js';
+import { collectFixes, canKeepFirstLeg, consistentFix } from '../src/utils/startFix.js';
+import { zeroTrip } from '../src/utils/navigationDecisions.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { gpsMeasurement, acquireGpsEndpoint } from '../src/utils/locationQuality.js';
 import { normalizeRouteSnapshot } from '../src/services/routingService.js';
 import { withPreviewArrivalInstruction } from '../src/utils/rngMessages.js';
+import { gpsOriginCovered } from '../src/services/areaDoorsService.js';
 
 test('a shared courtyard requires matching access areas, segment, floor and server courtyard metadata', () => {
   const door = { type: 'stepPassDoor', floor: 0, segmentId: 1, coord: { lat: 36.287, lon: 59.615 } };
@@ -30,6 +33,45 @@ const origin={coordinates:[0,0],floor:0};
 const coords=[[0,0],[0,60/111195]];
 const steps=[{fromM:0,floor:0,segmentId:1},{fromM:1,floor:0,segmentId:1,type:'stepArriveDestination'}];
 test.beforeEach(()=>assert.ok(setNavigationPolicy(policy)));
+test('a late sample must be consistent both with the manual point and with the checked GPS fix',()=>{
+  const first={...point(5),accuracy:3,timestamp:now,floor:0};
+  const latest={...first,timestamp:now+1000};
+  assert.equal(consistentFix(first,latest,point(),policy),latest);
+  assert.equal(consistentFix(first,{...latest,...point(6)},point(),policy),first);
+  for(const sample of [null,{...latest,floor:-1},{...latest,...point(13)},{...latest,...point(9)}])
+    assert.equal(consistentFix(first,sample,point(),policy),null);
+  assert.equal(consistentFix({...first,...point(9)},{...latest,...point(11)},point(),policy),null);
+  const old={...first,timestamp:now-6001};
+  assert.equal(originAnchor(origin,null,consistentFix(old,{...latest,...point(6)},point(),policy),policy,now),null);
+});
+test('a sub-accuracy adjustment keeps only an existing first leg inside the route window',()=>{
+  const step={lat:0,lon:0},gps=m=>({...point(m),accuracy:3});
+  for(const m of [.1,1])assert.equal(canKeepFirstLeg(point(),gps(m),step,policy),true);
+  for(const m of [3,5,9])assert.equal(canKeepFirstLeg(point(),gps(m),step,policy),false);
+  assert.equal(canKeepFirstLeg(point(),gps(1),null,policy),false);
+  assert.equal(canKeepFirstLeg(point(),gps(1),{lat:1,lon:1},policy),false);
+  assert.equal(canKeepFirstLeg(point(),gps(1),step,{...policy,route_window_m:3}),false);
+});
+test('startup requires distinct fresh fixes and recovers after a jump or rejected fix',()=>{
+  const buffer=collectFixes();
+  const add=(ms,m=0,accuracy=3,floor=0)=>buffer.push({...point(m),accuracy,floor,timestamp:now+ms});
+  add(0);add(0);add(1);
+  assert.equal(buffer.read(now+1).precise,false);
+  add(2,50);add(3);add(4);
+  assert.equal(buffer.read(now+4).precise,false);
+  add(5);
+  assert.equal(buffer.read(now+5).precise,true);
+  add(6,0,31);add(7);add(8);
+  assert.equal(buffer.read(now+8).precise,false);
+  add(9,0,3,-1);
+  assert.equal(buffer.read(now+9).precise,false);
+  assert.equal(buffer.read(now+6010).latest,undefined);
+});
+test('coincident endpoints block a start only with known matching floors',()=>{
+  assert.equal(zeroTrip(origin,origin),true);
+  assert.equal(zeroTrip(origin,{...origin,floor:-1}),false);
+  assert.equal(zeroTrip(origin,{...origin,floor:null}),false);
+});
 function fixture(line=coords, initial=0) {
   const tracker=new NavigationProgressTracker();
   tracker.reset(initial);
@@ -44,21 +86,49 @@ function fixture(line=coords, initial=0) {
   }
   return {tracker,send};
 }
-test('QR is bound to the exact start, floor and 1000 second validity',()=>{
-  const qr={geo:point(),timestamp:now-1000000,floor:0};
+test('QR is bound to the exact start, floor and 120 second start validity',()=>{
+  const qr={geo:point(),timestamp:now-120000,floor:0};
   const start={...origin,source:'qr'};
   assert.equal(originAnchor(start,qr,null,policy,now).accuracy,3);
   assert.equal(originAnchor(start,qr,null,policy,now+1),null);
+  assert.equal(originAnchor(start,{...qr,linked:true},null,policy,now),null);
   assert.equal(originAnchor(start,{...qr,floor:-1},null,policy,now),null);
   assert.equal(originAnchor(start,{...qr,geo:point(1)},null,policy,now),null);
   assert.equal(originAnchor(origin,null,null,policy,now,true).accuracy,10);
 });
 test('GPS origin eligibility is tighter than selection, including age, distance and floor',()=>{
-  const fix={...point(9),accuracy:10,timestamp:now-6000,floor:0};
+  const fix={...point(9),accuracy:6,timestamp:now-6000,floor:0};
   assert.equal(originAnchor(origin,null,fix,policy,now).source,'gps');
-  for(const override of [{lat:point(11).lat},{accuracy:10.01},{timestamp:now-6001},{floor:-1},{accuracy:-1}])
+  for(const override of [{lat:point(11).lat},{accuracy:6.01},{timestamp:now-6001},{floor:-1},{accuracy:-1}])
     assert.equal(originAnchor(origin,null,{...fix,...override},policy,now),null);
   assert.equal(originAnchor({...origin,source:'gps',accuracy:25,timestamp:now},null,null,policy,now),null);
+});
+test('GPS button intent is required for direct use of a saved fix', () => {
+  const selected = { ...origin, source: 'gps', timestamp: now, accuracy: 3 };
+  const fix = { ...point(), floor: 0, timestamp: now, accuracy: 3 };
+  assert.equal(originAnchor(selected, null, null, policy, now, false, true).source, 'gps');
+  assert.equal(originAnchor(selected, null, null, policy, now), null);
+  assert.equal(originAnchor(selected, null, fix, policy, now, true).source, 'manual');
+  assert.equal(originAnchor(selected, null, null, policy, now+15001, false, true),null);
+  assert.equal(originAnchor({...selected,accuracy:30}, null, null, policy, now, false, true).source,'gps');
+  for (const distance of [175, 1200, 5000, 20000]) {
+    const far = { ...fix, ...point(0, distance) };
+    assert.deepEqual(originAnchor(origin, null, far, policy, now, true).geo, point());
+  }
+});
+test('only an explicit unmapped area excludes a distant GPS origin and cancellation wins', async () => {
+  const bounds = { minLat: -.01, maxLat: .01, minLng: -.01, maxLng: .01 };
+  const controller = new AbortController();
+  const check = (distance, lookup) => gpsOriginCovered({ ...point(0, distance), accuracy: 3 },
+    0, bounds, controller.signal, lookup);
+  let queries = 0;
+  const missing = async () => { queries++; throw { status: 404, areaStatus: 'not_found' }; };
+  assert.equal(await check(175, missing), true);
+  assert.equal(queries, 0);
+  for (const distance of [1200, 20000]) assert.equal(await check(distance, missing), false);
+  assert.equal(await check(1200, async () => ({})), true);
+  assert.equal(await check(1200, async () => { throw new Error('offline'); }), true);
+  assert.equal(await check(1200, async () => controller.abort()), false);
 });
 test('general fix accepts 30m at 15s, discards 30.01m and stale samples',()=>{
   const position=(accuracy,age)=>({timestamp:now-age,coords:{accuracy,latitude:0,longitude:0}});
