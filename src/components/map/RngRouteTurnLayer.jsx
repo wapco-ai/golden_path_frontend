@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useState } from 'react';
 import { Layer, Source, useMap } from 'react-map-gl';
+import { haversineMeters } from '../../utils/routeSegments.js';
 
 const TIP_DISTANCE_PX = 19;
 const APPROACH_DISTANCE_PX = 12;
@@ -29,10 +30,29 @@ function takeLine(points, limit) {
   return { path, distance };
 }
 
-function* projectExit(map, coordinates) {
-  for (const coordinate of coordinates) {
-    const { x, y } = map.project(coordinate);
-    yield [x, y];
+function projectLeg(map, start, from, to, limit) {
+  const end = map.project(to);
+  if (!map.getPitch()) return end;
+
+  // A vertex behind the camera projects onto the opposite ray. Check the
+  // direction within the first metre, keeping the actual endpoint for short legs.
+  const meters = haversineMeters(from, to);
+  if (meters <= 1) return end;
+  const near = map.project([from[0] + (to[0] - from[0]) / meters, from[1] + (to[1] - from[1]) / meters]);
+  const dx = near.x - start.x, dy = near.y - start.y;
+  if (Number.isFinite(end.x) && Number.isFinite(end.y)
+    && dx * (end.x - start.x) + dy * (end.y - start.y) >= 0) return end;
+
+  const ratio = limit / Math.hypot(dx, dy);
+  return { x: start.x + dx * ratio, y: start.y + dy * ratio };
+}
+
+function* projectExit(map, coordinates, center) {
+  let point = center;
+  yield [point.x, point.y];
+  for (let i = 1; i < coordinates.length; i++) {
+    point = projectLeg(map, point, coordinates[i - 1], coordinates[i], TIP_DISTANCE_PX);
+    yield [point.x, point.y];
   }
 }
 
@@ -42,7 +62,7 @@ function turnFeatures(map, turn, scale) {
   if (center.x < -TIP_DISTANCE_PX || center.x > canvas.clientWidth + TIP_DISTANCE_PX
     || center.y < -TIP_DISTANCE_PX || center.y > canvas.clientHeight + TIP_DISTANCE_PX) return empty;
 
-  const { path, distance } = takeLine(projectExit(map, turn.exit), TIP_DISTANCE_PX * scale);
+  const { path, distance } = takeLine(projectExit(map, turn.exit, center), TIP_DISTANCE_PX * scale);
   if (distance < 2) return empty;
 
   const baseDistance = distance - Math.min(10.5 * scale, distance * 0.75);
@@ -63,7 +83,7 @@ function turnFeatures(map, turn, scale) {
   const outline = [wing(-1, OUTLINE_PX), tip.map((value, i) => value + OUTLINE_PX * 1.5 * tangent[i]),
     wing(1, OUTLINE_PX)];
 
-  const incoming = map.project(turn.previous);
+  const incoming = projectLeg(map, center, turn.at, turn.previous, APPROACH_DISTANCE_PX);
   const incomingLength = Math.hypot(center.x - incoming.x, center.y - incoming.y);
   const ratio = incomingLength > 0 ? Math.min(1, APPROACH_DISTANCE_PX * scale / incomingLength) : 0;
   const start = [center.x + (incoming.x - center.x) * ratio, center.y + (incoming.y - center.y) * ratio];

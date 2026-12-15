@@ -2902,6 +2902,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             userHeading={navigationFrame.mapHeading ?? effectiveHeading}
             markerHeading={walkActive ? navigationFrame.markerHeading : null}
             navigationControlled={true}
+            autoIndoorMap={navigationFrame.mode === 'live' || navigationFrame.mode === 'arrived'}
             lowerNavigationMarker={isRoutingActive && !isDemoMode && !reviewMode}
             navigationArrived={hasArrived}
             arrivalLabel={hasArrived ? guideInstruction : undefined}

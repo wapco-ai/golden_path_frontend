@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import geojsonvt from 'geojson-vt';
+import vtpbf from 'vt-pbf';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationOptions.js';
@@ -45,8 +47,10 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
       state.routeSteps = [state.routeSteps[0], { type: 'stepGoStraight', coord: { lon: lng, lat: lat + meters(6) },
         routeM: 0.1, instruction: '۶ متر به سمت ورودی حرکت کنید.' }, state.routeSteps.at(-1)];
     }
-    if (['gradual', 'close-bends', 'first-bend', 'short-exit'].includes(visualRoute)) {
-      const curve = visualRoute === 'gradual' ? [[0, 10], [22, 10], [44, 10], [66, 10]]
+    if (['gradual', 'close-bends', 'first-bend', 'short-exit', 'long-left', 'long-right'].includes(visualRoute)) {
+      const curve = visualRoute === 'long-left' ? [[49, 107], [26, 110]]
+        : visualRoute === 'long-right' ? [[0, 107], [90, 110]]
+        : visualRoute === 'gradual' ? [[0, 10], [22, 10], [44, 10], [66, 10]]
         : visualRoute === 'short-exit' ? [[0, 9], [24, 0.5], [24, 20.5]]
         : visualRoute === 'first-bend' ? [[0, 9], [24, 21]] : [[0, 10], [90, 1], [0, 25]];
       const points = [[lng, lat]];
@@ -136,7 +140,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
     policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled, ...limits }, version: 1, walk_speed_mps: 1.2
   } }));
-  await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
+  await page.context().route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
   if (observeMap) {
     await page.goto(stepTest ? '/?step-test=1#/' : '/#/');
@@ -179,6 +183,66 @@ async function walk(page, count, bearing = 0) {
     await page.clock.runFor(20);
   }
 }
+
+async function mockEngineeringAreas(page, ranges) {
+  const area = (from, to, covered) => ({
+    type: 'Feature', properties: { is_covered: covered, appearance_class: 'public' },
+    geometry: { type: 'Polygon', coordinates: [[
+      [59.6149, 36.287 + from / 111195], [59.6151, 36.287 + from / 111195],
+      [59.6151, 36.287 + to / 111195], [59.6149, 36.287 + to / 111195],
+      [59.6149, 36.287 + from / 111195]
+    ]] }
+  });
+  const tiles = geojsonvt({ type: 'FeatureCollection', features: ranges.map(range => area(...range)) }, { maxZoom: 22 });
+  await page.route('**/tiles/public.fn_public_engineering_map_mvt/**', route => {
+    const url = new URL(route.request().url());
+    const [z, x, y] = url.pathname.slice(0, -4).split('/').slice(-3).map(Number);
+    const tile = url.searchParams.get('p_floor') === '0' && tiles.getTile(z, x, y);
+    return tile ? route.fulfill({ contentType: 'application/x-protobuf',
+      body: Buffer.from(vtpbf.fromGeojsonVt({ engineering_areas: tile }, { version: 2 })) })
+      : route.fulfill({ status: 204 });
+  });
+}
+
+test('live navigation changes map only after crossing a covered area boundary', async ({ page }) => {
+  await mockEngineeringAreas(page, [[-10, 5, false], [5, 9, true], [11, 13, true], [13, 30, false]]);
+  await page.addInitScript(() => sessionStorage.setItem('selectedMapType', 'simple'));
+  await setup(page, 60, true, true, null, false, true, null, true, null, 'final-bends',
+    { route_window_m: 6, gps_progress_accuracy_m: 10, reroute_distance_m: 15 });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+  const satellite = 'mbtiles-satellite', engineering = 'engineering-map';
+  // Establish a stable GPS track before checking the first doorway.
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3));
+    await page.clock.runFor(1000);
+  }
+  for (const [meters, style] of [[0, satellite], [5.3, satellite], [8, engineering], [10, engineering],
+    [13.3, engineering], [16, satellite]]) {
+    await page.clock.runFor(1900);
+    await page.evaluate(n => window.sendWalkingGps(n, 3), meters);
+    await page.clock.runFor(650);
+    await expect.poll(() => page.evaluate(() => {
+      const map = window.rngMap;
+      const line = map.getSource('remaining-route')?.serialize().data.geometry.coordinates;
+      return [map.getStyle()?.name, line && Math.round((line[0][1] - 36.287) * 111195 * 10) / 10];
+    }), { message: `walking at ${meters} metres` }).toEqual([style, meters]);
+    await expect.poll(() => visibleRouteArrows(page)).toContain('right');
+  }
+  expect(await page.evaluate(() => sessionStorage.getItem('selectedMapType'))).toBe('simple');
+});
+
+test('an indoor start without GPS uses engineering tiles and keeps them during pause', async ({ page }) => {
+  await mockEngineeringAreas(page, [[-15, 20, true]]);
+  await setup(page, 40, true);
+  const style = () => page.evaluate(() => window.rngMap?.getStyle()?.name);
+  await expect.poll(style).toBe('engineering-map');
+  await expect.poll(() => page.evaluate(() => window.rngMap.getStyle().sources['engineering-areas']?.tiles[0]))
+    .toContain('p_floor=0');
+  await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'ادامه مسیر', exact: true })).toBeVisible();
+  await page.clock.runFor(500);
+  expect(await style()).toBe('engineering-map');
+});
 
 test('matched walking marker follows the purple line during motion and a bend, then releases a lateral fix', async ({ page }) => {
   test.setTimeout(120000);
@@ -1420,6 +1484,38 @@ async function arrowAlignment(page, direction, vertex) {
       width: Math.abs((shoulder.x - at.x) * dy - (shoulder.y - at.y) * dx) / length > 4
     };
   }, { direction, vertex });
+}
+
+for (const [route, incoming, outgoing] of [['long-left', 49, 26], ['long-right', 0, 90]]) {
+  test(`turn arrow follows both long legs when the camera rotates past them (${route})`, async ({ page }) => {
+    await setup(page, 217, true, false, null, false, false, null, false, null, route);
+    await page.clock.runFor(600);
+    const line = await page.evaluate(() => window.rngMap.getSource('remaining-route').serialize().data.geometry.coordinates);
+    const [before, bend, after] = line;
+    const approach = bend.map((v, i) => v + (before[i] - v) * 19 / 107);
+    for (const [pitch, bearing, center] of [
+      [60, incoming, approach], [60, outgoing + 180, bend], [45, incoming + 20, bend], [0, incoming, bend]
+    ]) {
+      await page.evaluate(view => window.rngMap.jumpTo(view), { pitch, bearing, center, zoom: 20 });
+      await expect.poll(() => page.evaluate(({ before, bend, after }) => {
+        const map = window.rngMap;
+        const features = map.getSource('remaining-route-turns')?.serialize().data.features ?? [];
+        const part = name => features.find(f => f.properties.part === name)?.geometry.coordinates;
+        if (!part('shaft') || !part('head')) return null;
+        const [start, anchor] = part('shaft');
+        const [left, tip, right] = part('head')[0];
+        // Check the side of the bend on the ground. A distant endpoint can project
+        // onto the opposite ray even though a screen collinearity check passes.
+        const follows = (point, end) => (point[0] - bend[0]) * (end[0] - bend[0])
+          + (point[1] - bend[1]) * (end[1] - bend[1]) > 0;
+        const pixels = (a, b) => Math.round(map.project(a).dist(map.project(b)) * 10) / 10;
+        return { incoming: follows(start, before), outgoing: follows(tip, after),
+          anchor: pixels(anchor, bend), tail: pixels(start, bend), tip: pixels(bend, tip), width: pixels(left, right) };
+      }, { before, bend, after }), { message: `pitch ${pitch}, bearing ${bearing}` })
+        .toEqual({ incoming: true, outgoing: true, anchor: 0, tail: 12, tip: 19, width: 14 });
+    }
+    expect(await page.evaluate(() => window.rngMap.getSource('remaining-route').serialize().data.geometry.coordinates)).toEqual(line);
+  });
 }
 
 test('final walk shows the next bend and clears passed turns without announcing arrival', async ({ page }) => {

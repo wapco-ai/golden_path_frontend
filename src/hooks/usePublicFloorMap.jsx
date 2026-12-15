@@ -23,9 +23,13 @@ const appearance = {
   areaCovered: ['get', 'is_covered']
 };
 
-export const createEngineeringMapStyle = (language, floor = -1) => {
+export const engineeringTileUrl = (language, floor, z = '{z}', x = '{x}', y = '{y}') => {
   const params = new URLSearchParams({ p_floor: String(normalizeFloor(floor)), p_lang: language });
-  const tile = `${appConfig.tileBaseUrl}/${TILE_FUNCTION}/{z}/{x}/{y}.pbf?${params}`;
+  return `${appConfig.tileBaseUrl}/${TILE_FUNCTION}/${z}/${x}/${y}.pbf?${params}`;
+};
+
+export const createEngineeringMapStyle = (language, floor = -1) => {
+  const tile = engineeringTileUrl(language, floor);
   return {
     version: 8,
     name: 'engineering-map',

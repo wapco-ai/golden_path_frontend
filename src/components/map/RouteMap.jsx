@@ -8,6 +8,7 @@ import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import useOfflineMapStyle from '../../hooks/useOfflineMapStyle';
 import usePublicFloorMap from '../../hooks/usePublicFloorMap';
+import useNavigationCoverage from '../../hooks/useNavigationCoverage';
 import advancedDeadReckoningService from '../../services/AdvancedDeadReckoningService';
 import RngRouteTurnLayer from './RngRouteTurnLayer';
 import ArrowMarker from './ArrowMarker';
@@ -42,6 +43,13 @@ const HIDDEN_VECTOR_LAYER_IDS = new Set([
 ]);
 
 const GUIDANCE_ROUTE_COLOR = '#7436CC';
+
+function guidancePadding(height, lowerMarker) {
+  const top = lowerMarker
+    ? Math.round(Math.max(0, Math.min(height * RNG_MARKER_TOP_PADDING_RATIO, height - 2 * RNG_MARKER_BOTTOM_CLEARANCE)))
+    : 0;
+  return { top, bottom: 0, left: 0, right: 0 };
+}
 
 // The marker and purple line use the same fractional distance, including
 // intermediate frames on bends. A new route, transfer, pause or raw fix cancels it.
@@ -90,6 +98,7 @@ const RouteMap = forwardRef(({
   onSelectAlternativeRoute,
   showAlternativeRoutes = false,
   navigationControlled = false,
+  autoIndoorMap = false,
   lowerNavigationMarker = false,
   selectingPosition = false,
   startPoint = null,
@@ -120,9 +129,9 @@ const RouteMap = forwardRef(({
   const baseMapStyle = voyagerBaseMapStyle;
   const { handleMapError, styleKey } = useOfflineMapStyle(baseMapStyle);
   const regularMapKey = `mbtiles-satellite-${styleKey}-${isRtl ? 'rtl' : 'en'}`;
-  // Keep regular navigation floors satellite; the hook still handles basement maps.
+  const indoors = useNavigationCoverage(autoIndoorMap, routeFloor, language, markerLng, markerLat);
   const { mapStyle, mapRenderKey, isEngineeringMap, onMapError } = usePublicFloorMap(
-    routeFloor, language, MBTILES_SATELLITE_STYLE, regularMapKey, handleMapError, 'satellite'
+    routeFloor, language, MBTILES_SATELLITE_STYLE, regularMapKey, handleMapError, indoors ? 'base' : 'satellite'
   );
 
   const center = isValidUserLocation
@@ -391,7 +400,7 @@ const RouteMap = forwardRef(({
       canvas.removeEventListener('webglcontextlost', handleContextLost, false);
       canvas.removeEventListener('webglcontextrestored', handleContextRestored, false);
     };
-  }, []);
+  }, [mapRenderKey]);
 
   // Rotate map based on user heading with smoothing to avoid sudden jumps
   useEffect(() => {
@@ -495,13 +504,10 @@ const RouteMap = forwardRef(({
     const height = mapHeight || map.getContainer().clientHeight;
     // Keep the user's geographic position as the camera center and move its
     // screen position down through padding, with clearance on short maps.
-    const top = lowerNavigationMarker && !isInfoModalOpen
-      ? Math.round(Math.max(0, Math.min(height * RNG_MARKER_TOP_PADDING_RATIO, height - 2 * RNG_MARKER_BOTTOM_CLEARANCE)))
-      : 0;
     map.stop();
     map.easeTo({
       center: [markerLng, markerLat],
-      padding: { top, bottom: 0, left: 0, right: 0 },
+      padding: guidancePadding(height, lowerNavigationMarker && !isInfoModalOpen),
       ...(Number.isFinite(userHeading) ? { bearing: userHeading } : {}),
       zoom: RNG_GUIDANCE_ZOOM,
       pitch: is3DView ? 60 : 0,
@@ -596,7 +602,13 @@ const RouteMap = forwardRef(({
         longitude: center[1],
         latitude: center[0],
         zoom: navigationControlled ? RNG_GUIDANCE_ZOOM : is3DView ? 17 : 18,
-        pitch: 0
+        pitch: 0,
+        // A basemap change remounts MapLibre. Start in the live camera pose.
+        ...(autoIndoorMap && !isOverviewMode && !selectingPosition && isValidUserLocation && {
+          pitch: is3DView ? 60 : 0,
+          bearing: Number.isFinite(userHeading) ? userHeading : bearing,
+          padding: guidancePadding(mapHeight, lowerNavigationMarker && !isInfoModalOpen)
+        })
       }}
       attributionControl={false}
       terrain={!isEngineeringMap && is3DView && terrainAvailable ? { source: 'terrain', exaggeration: 1.5 } : undefined}

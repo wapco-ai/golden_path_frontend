@@ -35,12 +35,12 @@ const toFloorValue = (floor) => {
   return FALLBACK_FLOOR;
 };
 
-const lngToTileX = (lng, zoom) => {
+export const lngToTileX = (lng, zoom) => {
   const normalizedLng = ((lng + 180) / 360) * 2 ** zoom;
   return Math.floor(normalizedLng);
 };
 
-const latToTileY = (lat, zoom) => {
+export const latToTileY = (lat, zoom) => {
   const latRad = (lat * Math.PI) / 180;
   const normalizedLat =
     (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
@@ -69,7 +69,7 @@ const buildTileUrl = ({ z, x, y, floor }) => {
   return query ? `${base}?${query}` : base;
 };
 
-const decodeTileFeatures = (arrayBuffer, layerId, tileCoords) => {
+export const decodeTileFeatures = (arrayBuffer, layerId, tileCoords) => {
   if (!arrayBuffer) {
     return [];
   }
