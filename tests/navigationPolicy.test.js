@@ -289,6 +289,31 @@ test('missing heading freezes progress and preserves the last known discrepancy'
   assert.equal(tracker.routeDistance, distance);
 });
 
+test('bounded sideways drift permits a single prompt only for trusted, aligned steps', () => {
+  for (const [extra, expected] of [
+    [{ offset: 4, trusted: true }, true],
+    [{ offset: 7, trusted: true }, false],
+    [{ offset: 4, trusted: true, bridged: true }, false],
+    [{ offset: 4, trusted: true, heading: 40 }, false],
+    [{ offset: 4 }, false],
+  ]) {
+    const tracker = new NavigationProgressTracker();
+    let currentStep = 0, prompt = false;
+    for (let m = 1; m <= 51; m++) {
+      const progress = feed(tracker, m, { currentStep, ...extra });
+      currentStep = progress.nextStep;
+      assert.equal(progress.arrived, false);
+      if (progress.askArrival) {
+        assert.ok(m >= 49);
+        assert.equal(prompt, false);
+        prompt = true;
+        tracker.dismissArrival();
+      }
+    }
+    assert.equal(prompt, expected, JSON.stringify(extra));
+  }
+});
+
 test('estimated arrival requires the final segment and destination floor', () => {
   for (const floor of [0, 1]) {
     const tracker = new NavigationProgressTracker();

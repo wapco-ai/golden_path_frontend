@@ -116,12 +116,25 @@ export class NavigationProgressTracker {
     if (estimated) {
       const remaining = total - this.along;
       const direct = haversineMeters([estimated.lng, estimated.lat], coordinates.at(-1));
-      const radius = getNavigationPolicy().arrival_radius_m;
+      const policy = getNavigationPolicy();
+      const radius = policy.arrival_radius_m;
+      // Drift can leave the raw pedestrian estimate beside the endpoint even
+      // when the last directed steps complete the line. Offer confirmation
+      // only. Never promote a projected point to a fix or an automatic arrival.
+      const nearBySteps = remaining <= Math.min(radius, 2 * policy.step_length_m)
+        && direct <= Math.min(2 * radius, policy.reroute_distance_m)
+        && estimated.trusted === true && !estimated.bridged && !this.walkIssue
+        && !this.drDeparture && !this.walkDeparture && !this.lateralFix
+        && progress.nextStep === steps.length - 1
+        && before !== null && (this.along > before || (this.estimatedNear && this.along === before))
+        && this.displayCourse?.samples >= Math.max(3, getNavigationOptions().heading_recovery_samples)
+        && headingDifference(this.displayCourse.heading, bearingAtRouteM(coordinates, 1))
+          <= Math.min(30, policy.heading_tolerance_deg);
       this.estimatedNear = end?.type === 'stepArriveDestination'
         && end.segmentId === steps[currentStep]?.segmentId && !steps.slice(currentStep).some(s => s.type === 'stepChangeFloor')
         && normalizeFloor(floor) !== null && (normalizeFloor(end.floor) ?? normalizeFloor(floor)) === normalizeFloor(floor)
-        && remaining <= radius && direct <= radius;
-      if (direct > radius + 1 || remaining > radius + 1) this.nearDismissed = false;
+        && ((remaining <= radius && direct <= radius) || nearBySteps);
+      if (remaining > radius + 1) this.nearDismissed = false;
     } else if (this.walkIssue || progress.walkingFix || progress.lateralFix || progress.rerouteFix || progress.drReroute || arrived) {
       this.estimatedNear = false;
     }

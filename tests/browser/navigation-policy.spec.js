@@ -297,8 +297,43 @@ test('matched walking marker follows the purple line during motion and a bend, t
   console.log('Marker alignment, frames and maximum CSS pixels', samples.length, Math.max(...samples));
   await page.clock.runFor(2000);
   await gps(27, 12);
+  await page.clock.runFor(90);
+  const detaching = (await offset()).px;
   await page.clock.runFor(500);
-  expect((await offset()).px).toBeGreaterThan(3);
+  const midway = (await offset()).px;
+  expect(midway).toBeGreaterThan(3);
+  await page.clock.runFor(1300);
+  const detached = (await offset()).px;
+  expect(detaching).toBeLessThan(midway);
+  expect(midway).toBeLessThan(detached);
+  // The existing recovery policy requires three coherent fixes.
+  for (let i = 0; i < 2; i++) {
+    await gps(20, 12);
+    await page.clock.runFor(600);
+    expect((await offset()).px).toBeCloseTo(detached, 0);
+  }
+  await gps(20, 12);
+  await page.clock.runFor(150);
+  const returning = (await offset()).px;
+  expect(returning).toBeGreaterThan(3);
+  expect(returning).toBeLessThan(detached);
+  await page.clock.runFor(1800);
+  expect((await offset()).px).toBeLessThanOrEqual(3);
+});
+
+test('a 5km GPS discrepancy and modest compass drift offer confirmation at the end of a manual walk', async ({ page }) => {
+  test.setTimeout(120000);
+  await setup(page, 60, false, true, null, false, false, null, true, null, null, {
+    warning_uncertainty_m: 100, arrival_radius_m: 5, route_window_m: 6,
+    reroute_distance_m: 15, gps_progress_accuracy_m: 10, step_length_m: .7
+  });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  for (let i = 0; i < 17; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3, 5000));
+    await walk(page, 5, 7);
+  }
+  await walk(page, 2, 7);
+  await confirmEstimatedArrival(page);
 });
 
 test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {

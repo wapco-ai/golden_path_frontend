@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>آزمایش مسیریابی | گلدن‌پث</title>
+  <link rel="stylesheet" href="/lab/lab.css">
+</head>
+<body>
+<main>
+  <header>
+    <div><small>گلدن‌پث / محیط محلی</small><h1>آزمایش مسیریابی</h1></div>
+    <div class="actions"><button id="indoor">تست زیر ساختمان · ۵ کیلومتر</button><button id="restart">شروع دوباره</button><button id="export">دریافت گزارش</button></div>
+  </header>
+  <div class="layout">
+    <article>
+      <section>
+        <div class="bar"><h2>۱ · انتخاب سفر</h2><output id="policy">دریافت تنظیمات…</output></div>
+        <div class="fields">
+          <label>نوع مسیر<select id="route">
+            <option value="straight">مستقیم آزمایشی</option><option value="bend">دو پیچ آزمایشی</option>
+            <option value="server">مسیر سرور لوکال</option><option value="app">انتخاب داخل برنامه</option>
+          </select></label>
+          <label id="lengthGroup">طول مسیر (متر)<input type="number" id="length" min="10" max="1000" value="60"></label>
+          <label id="originGroup">مبدأ<select id="source"><option value="manual">نقطهٔ دستی</option><option value="gps">GPS روی مبدأ</option><option value="qr">QR آزمایشی</option></select></label>
+          <button id="load">بارگذاری سفر</button>
+        </div>
+        <div id="custom" hidden>
+          <p>مختصات همکف را به ترتیب عرض و طول جغرافیایی وارد کنید.</p>
+          <div class="fields">
+            <label>عرض مبدأ<input id="aLat" type="number" step="any" value="36.288858535"></label>
+            <label>طول مبدأ<input id="aLng" type="number" step="any" value="59.612625308"></label>
+            <label>عرض مقصد<input id="bLat" type="number" step="any" value="36.289251892"></label>
+            <label>طول مقصد<input id="bLng" type="number" step="any" value="59.612562730"></label>
+          </div>
+        </div>
+        <p id="status" role="status">در حال بارگذاری…</p>
+        <div class="actions"><button id="begin">شروع مسیریابی در برنامه</button><button id="accept">تأیید مبدأ</button></div>
+      </section>
+      <section>
+        <div class="bar"><h2>۲ · حرکت فرد</h2><output id="walkStatus">توقف</output></div>
+        <div class="fields">
+          <label>جهت حرکت<select id="direction"><option value="path">روی مسیر</option><option value="reverse">برگشت</option><option value="free">زاویهٔ دلخواه</option></select></label>
+          <label>سرعت (متر بر ثانیه)<input id="speed" type="number" value="1.2" step="0.1" min="0.1" max="3"></label>
+          <label>گام فرد (متر)<input id="stride" type="number" value="0.7" step="0.05" min="0.35" max="1.1"></label>
+          <label>زاویه از شمال (درجه)<input id="angle" type="number" value="0" min="0" max="359"></label>
+          <label>خطای قطب‌نما (درجه)<input id="bias" type="number" value="0" min="-180" max="180"></label>
+          <label>حسگرها<select id="sensor"><option value="both">قدم و جهت</option><option value="noHeading">بدون جهت</option><option value="noSteps">بدون قدم</option><option value="none">هر دو قطع</option></select></label>
+        </div>
+        <div class="actions"><button class="primary" id="play">حرکت خودکار</button><button id="step">یک قدم</button>
+          <div class="arrows" dir="ltr"><button data-angle="270" aria-label="غرب">←</button><button data-angle="0" aria-label="شمال">↑</button><button data-angle="180" aria-label="جنوب">↓</button><button data-angle="90" aria-label="شرق">→</button></div>
+        </div>
+        <p>با کلیدهای جهت یا دکمه‌ها یک قدم بردارید. فاصلهٔ زمانی قدم‌ها از سرعت و طول گام محاسبه می‌شود.</p>
+      </section>
+      <section>
+        <div class="bar"><h2>۳ · کنترل زندهٔ GPS</h2><output id="quality"></output></div>
+        <div class="fields">
+          <label>منبع GPS<select id="mode">
+            <option value="follow">همراه فرد</option><option value="fixed">نقطهٔ ثابت</option>
+            <option value="drift">حرکت مستقل روی خط</option><option value="lost">قطع سیگنال</option>
+            <option value="denied">رد مجوز</option><option value="stale">نمونهٔ قدیمی</option>
+          </select></label>
+          <label>خطای اعلامی (متر)<input id="accuracy" type="number" step="0.1" min="0" max="5000" value="3"></label>
+          <label>جابجایی شرق (متر)<input id="east" type="number" step="any" value="0"></label>
+          <label>جابجایی شمال (متر)<input id="north" type="number" step="any" value="0"></label>
+          <label>فاصله نمونه‌ها (ثانیه)<input id="interval" type="number" step="0.1" value="1" min="0.2" max="60"></label>
+          <label>نوسان مکانی (متر)<input id="jitter" type="number" step="any" min="0" value="0"></label>
+        </div>
+        <input aria-label="تغییر سریع دقت GPS" id="precision" type="range" min="0" max="60" step="0.5" value="3">
+        <div class="actions presets">
+          <button data-preset="reset">GPS سالم</button><button data-preset="lost">قطع GPS</button>
+          <button data-preset="fixed">ثابت در محل</button><button data-preset="drift">حرکت بدون قدم</button>
+          <button data-offset="6">۶ متر</button><button data-offset="11">۱۱ متر</button><button data-offset="16">۱۶ متر</button>
+          <button data-offset="175">۱۷۵ متر</button><button data-offset="1200">۱٫۲ کیلومتر</button>
+          <button data-offset="5000">۵ کیلومتر</button><button data-offset="20000">۲۰ کیلومتر</button>
+        </div>
+        <p>اعداد فاصله، جابه‌جایی به شرق‌اند. در حالت ثابت، موقعیت فرد مستقل می‌ماند. برای آزمایش مبدأ دور «انتخاب داخل برنامه» را بارگذاری کنید و بعد GPS را انتخاب کنید.</p>
+        <div class="fields">
+          <label>عرض GPS<input id="gpsLat" type="number" step="any"></label>
+          <label>طول GPS<input id="gpsLng" type="number" step="any"></label>
+          <button id="setFix">تثبیت مختصات</button><button id="send">ارسال یک نمونه</button>
+        </div>
+        <p id="fixText" dir="ltr"></p>
+      </section>
+    </article>
+    <aside>
+      <section class="device">
+        <div class="bar"><h2>نمای زندهٔ برنامه</h2><output id="phase">آماده‌سازی</output></div>
+        <div id="screen"></div>
+      </section>
+    </aside>
+    <article class="monitor">
+      <section>
+        <div class="bar"><h2>موقعیت و تصمیم‌ها</h2><button id="fit">نمای کامل</button></div>
+        <div class="legend"><span>مسیر</span><span>فرد</span><span>GPS</span></div>
+        <svg id="diagram" viewBox="0 0 320 245" aria-label="نقشهٔ شماتیک مسیر، شمال بالا" role="img"></svg>
+        <p>روی نمودار بزنید یا نقطه را بکشید تا GPS همان‌جا ثابت شود. شمال بالاست.</p>
+        <div class="fields"><button id="moveUser">کلیک برای جابه‌جایی فرد</button><button id="focus">تمرکز روی مسیر</button></div>
+        <dl id="readings">
+          <div><dt>قدم ثبت‌شده</dt><dd id="steps">۰</dd></div><div><dt>پیشروی برنامه (متر)</dt><dd id="along">۰</dd></div>
+          <div><dt>طول مسیر</dt><dd id="total">—</dd></div><div><dt>اختلاف GPS و فرد</dt><dd id="gap">—</dd></div>
+          <div><dt>منبع راهنما</dt><dd id="tracking">—</dd></div><div><dt>محاسبهٔ مجدد</dt><dd id="requests">۰</dd></div>
+        </dl>
+        <p id="userText" dir="ltr"></p>
+      </section>
+      <section><div class="bar"><h2>رویدادها</h2><button id="clear">پاک کردن</button></div><ol id="events"></ol></section>
+      <p>کنترل‌ها فقط روی این پیش‌نمایش اثر دارند. برای تکرار آزمون، شروع دوباره را بزنید. فایل گزارش شامل مختصات شبیه‌سازی است.</p>
+    </article>
+  </div>
+</main>
+<script type="module" src="/lab/lab.js"></script>
+</body></html>

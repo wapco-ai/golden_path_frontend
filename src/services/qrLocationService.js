@@ -75,6 +75,7 @@ export async function resolveScannedQrPoint(value, language, signal) {
 }
 
 export function clearQrLocation() {
+  sessionStorage.removeItem('qrEntry');
   for (const key of ['qrLat', 'qrLng', 'qrId', 'qrFloor', 'qrName', 'qrFloorApplied', 'qrVerified', 'qrCapturedAt', 'locationEntrySource']) {
     sessionStorage.removeItem(key);
   }
@@ -94,6 +95,9 @@ export function readQrPoint() {
 export function captureQrLocation(params) {
   if (!params.has('lat') && !params.has('lng') && !params.has('id')) return;
   clearQrLocation();
+  if (params.get('source') === 'link' || params.has('share') || params.get('source') === 'share') {
+    sessionStorage.setItem('qrEntry', 'link');
+  }
   const lat = params.get('lat');
   const lng = params.get('lng');
   const id = params.get('id');
@@ -154,6 +158,7 @@ export async function acceptLinkedQrPoint(id, language, signal) {
   const [lat, lng] = Array.isArray(record?.coordinates) ? record.coordinates : [];
   if (signal.aborted || !validCoordinates(lat ?? null, lng ?? null)) return null;
   clearQrLocation();
+  sessionStorage.setItem('qrEntry', 'link');
   sessionStorage.setItem('qrId', id);
   sessionStorage.setItem('qrCapturedAt', String(Date.now()));
   // Location preserves QR coordinates only for an explicitly confirmed QR visit.
