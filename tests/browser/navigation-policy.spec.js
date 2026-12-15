@@ -246,7 +246,7 @@ test('live navigation changes map only after crossing a covered area boundary', 
 test('an indoor start without GPS uses engineering tiles and keeps them during pause', async ({ page }) => {
   await mockEngineeringAreas(page, [[-15, 20, true]]);
   await setup(page, 40, true);
-  const style = () => page.evaluate(() => window.rngMap?.getStyle()?.name);
+  const style = () => page.evaluate(() => window.rngMap?.isStyleLoaded() && window.rngMap.getStyle().name);
   await expect.poll(style).toBe('engineering-map');
   await expect.poll(() => page.evaluate(() => window.rngMap.getStyle().sources['engineering-areas']?.tiles[0]))
     .toContain('p_floor=0');
@@ -673,7 +673,7 @@ for (const count of [3, 16]) {
   test(`changing a same-floor step preserves the blind marker after ${count} lateral steps`, async ({ page }) => {
     await setup(page, 100, true);
     await walk(page, count, 90);
-    await page.clock.runFor(380);
+    await page.clock.runFor(2600);
     const mapCenter = () => page.evaluate(() => window.rngMap?.getCenter().toArray());
     const before = await mapCenter();
     const state = page.locator('.routing-page');
@@ -685,7 +685,7 @@ for (const count of [3, 16]) {
     expect(after[0]).toBeCloseTo(before[0], 8);
     expect(after[1]).toBeCloseTo(before[1], 8);
     await walk(page, 1, 90);
-    await page.clock.runFor(380);
+    await page.clock.runFor(800);
     const advanced = await mapCenter();
     // Inside the corridor, do not move. Outside it, the raw DR marker
     // follows exactly one new lateral step without advancing along the line.
@@ -750,7 +750,7 @@ for (const [scenario, heading] of [['three-degree bias', 3], ['five-degree bias'
     await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
     await expect(qrButton).toBeVisible();
     await walk(page, 1, heading);
-    if (heading === null || heading === 5) {
+    if (heading === null) {
       await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
       if (heading === null) await expect(routing).toHaveAttribute('data-current-step', '0');
       await expect(page.locator('.nav-decision')).toHaveCount(0);

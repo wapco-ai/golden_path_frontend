@@ -62,7 +62,13 @@ async function setup(page,scenario){
     if(path.endsWith('/navigation-settings'))json={policy:{...v19,gps_enabled:enabled},version:19,walk_speed_mps:1.2};
     else if(path.endsWith('/floors'))json=[{floor:0,label:'همکف',sort_order:0},{floor:-1,label:'منفی ۱',sort_order:-1}];
     else if(path.endsWith('/groups/subgroups'))json={subGroups:{}};
-    else if(path.endsWith('/landmark-places'))json={places:{landmarkPlaces:url.searchParams.get('search')?[{id:'333',title:'مکان آزمون',floor:scenario==='qr-search'?-1:0,coordinates:[36.2877,59.615],address:'حرم',subGroupValue:'poi-333'}]:[]}};
+    else if(path.endsWith('/landmark-places')){
+      const query=url.searchParams.get('search');
+      const from=query?.includes('مبدأ');
+      const id=from?'332':'333';
+      json={places:{landmarkPlaces:query?[{id,title:from?'مبدأ آزمون':'مکان آزمون',floor:scenario==='qr-search'?-1:0,
+        coordinates:[from?36.287:36.2877,59.615],address:'حرم',subGroupValue:'poi-'+id}]:[]}};
+    }
     else if(path.includes('/qrcodes/'))json={id:'985',title:'ورودی باب الرضا (ع)',coordinates:[36.287,59.615],floor:0};
     else if(path.endsWith('/incoming'))json={items:[{id:12,sender:{displayName:'آزمون'},location:{lat:36.288,lng:59.615,floor:0},expiresAt:'2035-01-01T00:00:00Z'}]};
     else if(path.endsWith('/route-history'))json={data:[{id:1,mode:'walk',gender:'both',timestamp:'2026-10-10T00:00:00Z',origin:{name:'مبدأ',coordinates:[36.287,59.615],floor:0},destination:{name:'مقصد',coordinates:[36.288,59.615],floor:0},route:walkingRoute({lat:36.287,lon:59.615,floor:0},{floor:0})}]};
@@ -84,15 +90,21 @@ async function setup(page,scenario){
   await page.route(/\/(tiles|tms)\//,r=>r.fulfill({status:204}));
   return {requests,errors,enabled};
 }
+async function stableGps(page) {
+  for (let i=0;i<3;i++) {
+    await page.clock.runFor(250);
+    await page.evaluate(limit => window.sample(limit), v19.gps_max_accuracy_m);
+  }
+}
 async function pick(page,type,origin) {
   if(type==='search'){
-    await page.locator('.map-search-modal input').fill('مکان');
+    await page.locator('.map-search-modal input').fill(origin?'مبدأ':'مکان');
     await page.locator('.map-destination-list li').first().click();
   } else if(type==='gps'){
     await page.locator('.map-option-item').last().click();
     await page.evaluate(limit => window.sample(limit + 1), v19.gps_max_accuracy_m);
     await expect(page.locator('.map-search-modal')).toBeVisible();
-    await page.evaluate(limit => window.sample(limit), v19.gps_max_accuracy_m);
+    await stableGps(page);
   } else {
     await page.locator('.map-option-item').first().click();
     const canvas=page.locator('.map-routing-container .maplibregl-canvas');
@@ -150,7 +162,9 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
   }
   await page.locator('.start-routing-button').click();
   const validQR=qr&&!['qrReplace','qrGps','qrOld'].includes(from);
-  if(!validQR){
+  const explicitGps = enabled && ['gps','qrGps'].includes(from);
+  if(!validQR && !explicitGps){
+    if (enabled) await page.clock.runFor(5000);
     await expect(page.locator('.nav-decision')).toHaveAttribute('data-kind','start');
     await page.locator('.nav-primary').click();
   }
@@ -252,7 +266,7 @@ test('QR replacement preserves the previous point across cancel, timeout, denial
   await expect(current).toHaveValue(/باب الرضا/);
   await replace.click();
   await dialog.locator('.nav-primary').click();
-  await page.evaluate(limit => window.sample(limit), v19.gps_max_accuracy_m);
+  await stableGps(page);
   await expect(dialog).toHaveCount(0);
   await expect(current).toHaveValue(/محل فعلی شما/);
   expect(await page.evaluate(()=>sessionStorage.getItem('qrId'))).toBeNull();

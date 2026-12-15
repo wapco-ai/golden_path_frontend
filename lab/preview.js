@@ -72,6 +72,22 @@ window.injectStep = (heading, steps) => {
 window.addEventListener('walking-decision', e => lab.decision(e.detail));
 
 // Only local proxy requests, with no account cookies or write operations.
+// Axios sends the routing request through XHR in the browser.
+const xhrOpen = XMLHttpRequest.prototype.open;
+const xhrSend = XMLHttpRequest.prototype.send;
+const routeRequests = new WeakSet();
+XMLHttpRequest.prototype.open = function(method, url, ...args) {
+  const target = new URL(url, location.href);
+  routeRequests.delete(this);
+  if (target.origin !== location.origin) throw Error('Local requests only');
+  if (method.toUpperCase() === 'POST' && target.pathname === '/api/v1/routing/route') routeRequests.add(this);
+  else if (!['GET', 'HEAD'].includes(method.toUpperCase())) throw Error('Read-only lab');
+  return xhrOpen.call(this, method, url, ...args);
+};
+XMLHttpRequest.prototype.send = function(...args) {
+  if (routeRequests.has(this)) lab.routeRequested();
+  return xhrSend.apply(this, args);
+};
 const request = window.fetch.bind(window);
 window.fetch = (input, options) => {
   const path = new URL(input.url ?? input, location.href).pathname;

@@ -8,6 +8,7 @@ import { routeMode } from '../utils/doorRouteEndpoint.js';
 const buffer = collectFixes();
 const observers = new Set();
 let selection = null;
+let unavailable = false;
 
 export function rememberSelection(point) {
   selection = point;
@@ -21,7 +22,8 @@ export function isCurrentSelection(point) {
 }
 
 export function recordStartPosition(position, floor = getSessionFloor()) {
-  if (!position || !getNavigationPolicy().gps_enabled) buffer.reset();
+  unavailable = !position || !getNavigationPolicy().gps_enabled;
+  if (unavailable) buffer.reset();
   else if (isFresh(position.timestamp)) {
     buffer.push({ ...gpsMeasurement(position), timestamp: position.timestamp, floor });
   }
@@ -60,7 +62,8 @@ export function waitForStartFix(signal) {
     const cancel = () => finish(null);
     const check = () => {
       const {latest, precise} = buffer.read();
-      if (signal.aborted || !latest) cancel();
+      // An empty history can still warm up within the caller's single deadline.
+      if (signal.aborted || unavailable || !navigator.geolocation || !getNavigationPolicy().gps_enabled) cancel();
       else if (precise) finish(latest);
     };
     signal.addEventListener('abort', cancel);
