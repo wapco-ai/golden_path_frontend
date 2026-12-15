@@ -183,7 +183,7 @@ const ArrowMarker = ({ arrived = false, label, angle = null }) => {
             L56 18
             C54 15 52 13 50 13 Z
           "
-          fill={`url(#${id}-face)`}
+          fill={arrived ? '#15803D' : `url(#${id}-face)`}
         />
 
         {/* Glossy upper reflection */}
@@ -207,12 +207,14 @@ const ArrowMarker = ({ arrived = false, label, angle = null }) => {
         {arrived ? (
           /* Arrival checkmark */
           <g
+            transform="translate(24 18) scale(2.25)"
+            fill="none"
             stroke="#FFFFFF"
-            strokeWidth="5"
+            strokeWidth="2.25"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <path d="M35 44 L46 55 L66 33" />
+            <path d="m5 12 4 4L19 6" />
           </g>
         ) : (
           <g clipPath={`url(#${id}-face-clip)`}>
