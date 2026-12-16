@@ -202,8 +202,8 @@ for (const screen of ['fs', 'rop']) {
   });
 }
 
-// RNG has a fixed satellite basemap on regular floors. A saved selection belongs
-// to the browsing/result pages and must not override navigation's satellite map.
+// Before live tracking starts, regular floors use satellite regardless of the
+// saved selection for browsing/result pages.
 async function observeNavigationMap(page) {
   await page.goto('/#/');
   await page.evaluate(async () => {
@@ -330,6 +330,7 @@ for (const [screen, next, instruction] of [
 
 test('live navigation keeps the basement basemap until the user confirms the transfer', async ({ page, context }) => {
   await setup(page, routeFixture(-1, 0));
+  await page.clock.install();
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ longitude: a[0], latitude: a[1], accuracy: 5 });
   const engineeringTile = waitForEngineeringTile(page);
@@ -340,10 +341,18 @@ test('live navigation keeps the basement basemap until the user confirms the tra
     service.start = async () => {};
   });
   await page.locator('.start-routing-button').click();
+  // GPS may start navigation directly or prompt after the sampling window.
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  await expect(presence.or(page.locator('.routing-page[data-navigation-mode="live"]'))).toBeVisible({ timeout: 10000 });
   if (await presence.isVisible()) await presence.click();
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
-  await context.setGeolocation({ longitude: b[0], latitude: b[1], accuracy: 5 });
+  // Walk the first leg with successive fixes rather than jumping to the
+  // landing immediately after accepting the origin.
+  for (const fraction of [0, 0.33, 0.67, 1]) {
+    await page.clock.fastForward(1200);
+    await context.setGeolocation({ longitude: a[0] + (b[0] - a[0]) * fraction,
+      latitude: a[1] + (b[1] - a[1]) * fraction, accuracy: 3 });
+  }
   const confirm = page.getByRole('button', { name: 'تأیید رسیدن به طبقه مقصد' });
   await expect(confirm).toBeVisible();
   await expectRouteFloor(page, -1);

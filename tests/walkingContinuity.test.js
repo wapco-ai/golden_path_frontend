@@ -4,8 +4,9 @@ import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { resumeStepAt } from '../src/utils/rngPause.js';
 
-import { walkingDisplay } from '../src/utils/walkingDisplay.js';
-import { sameWalkingDeparture } from '../src/utils/walkingRecovery.js';
+import { OPTION_DEFAULTS } from '../src/services/navigationOptions.js';
+import { walkingDisplay, walkingReturnLine } from '../src/utils/walkingDisplay.js';
+import { sameWalkingDeparture, rerouteProgress } from '../src/utils/walkingRecovery.js';
 
 const v19 = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10, qr_accuracy_m: 3,
   gps_progress_accuracy_m: 10, gps_max_accuracy_m: 30, reroute_gps_accuracy_m: 10,
@@ -135,11 +136,11 @@ test('extended tolerance requires an identified courtyard, clear approach and fr
 test('a change of departure source inside the same cooldown does not issue another request', () => {
   const last = { ...point(0, 16), estimated: true, floor: 0, timestamp: 1000 };
   const gps = { ...point(1, 17), timestamp: 4100 };
-  assert.equal(sameWalkingDeparture(last, gps, false, 0, 15, 8000), true);
-  assert.equal(sameWalkingDeparture(last, gps, false, -1, 15, 8000), false);
-  assert.equal(sameWalkingDeparture(last, { ...gps, timestamp: 9000 }, false, 0, 15, 8000), false);
-  assert.equal(sameWalkingDeparture(null, gps, false, 0, 15, 8000), false);
-  assert.equal(sameWalkingDeparture(last, { ...gps, ...point(50, 16) }, false, 0, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(last, gps, 0, 15, 8000), true);
+  assert.equal(sameWalkingDeparture(last, gps, -1, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(last, { ...gps, timestamp: 9000 }, 0, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(null, gps, 0, 15, 8000), false);
+  assert.equal(sameWalkingDeparture(last, { ...gps, ...point(50, 16) }, 0, 15, 8000), false);
 });
 
 for (const policy of [DEFAULT_NAVIGATION_POLICY, v19]) {
@@ -217,7 +218,8 @@ test('a repeating GPS coordinate yields to confirmed steps and recovers on real 
   for (let i = 1; i <= 20; i++) {
     t.gps(0, 0, 3, 10);
     t.step(.7 * i);
-    if (i <= 5) close(t.tracker.along, 0);
+    if (i <= 3) close(t.tracker.along, 0);
+    if (i === 4) close(t.tracker.along, 2.8);
   }
   assert.equal(t.source(), 'dr');
   assert.ok(t.tracker.along > 7);
@@ -427,4 +429,88 @@ test('a stale heading cannot take a bend or start a reroute on gyro alone', () =
       90, line([[0], [10], [10, 70]]), v19, 110000 + i * 500), null);
   }
   close(t.tracker.along, 9.8);
+});
+
+test('a forward GPS track recovers after a gap larger than 21 m, without crossing doors or return legs', () => {
+  for (const kind of ['straight', 'door', 'parallel', 'turn']) {
+    const shape = kind === 'parallel' ? [[0], [100], [100, 2], [0, 2]]
+      : kind === 'turn' ? [[0], [30], [30, 70]] : [[0], [100]];
+    const steps = kind === 'door' ? [route[0], { ...route[0], type: 'stepPassDoor', fromM: .32 }, end] : route;
+    const t = walk(v19, shape, steps);
+    for (let n = 0; n <= 20; n += 2) t.gps(n, 0, 1, 1000);
+    for (let n = 22; n <= 44; n += 2) t.gps(n, 0, 14, 1000);
+    for (let n = 46; n <= 50; n += 2) {
+      const reading = kind === 'turn' ? t.gps(30, n - 30, 3, 1000) : t.gps(n, 0, 3, 1000);
+      assert.equal(Boolean(reading.walkingFix), kind === 'straight' && n === 50, kind);
+    }
+    close(t.tracker.along, kind === 'straight' ? 50 : 20);
+  }
+});
+
+test('parallel walking with 10.3–13 m lateral GPS oscillation does not freeze or jump', () => {
+  const t = walk({ ...v19, marker_snap_m: 10 });
+  for (let i = 0; i <= 20; i++) {
+    const p = t.gps(i * 1.2, i < 8 ? 11 : i % 2 ? 10.3 : 13, 4, 1000);
+    if (i >= 7) close(t.tracker.along, i * 1.2);
+    assert.equal(p.rerouteFix, undefined);
+  }
+  assert.equal(t.tracker.display.matched, false);
+});
+
+test('stable GPS can match a clear straight without steps but cannot move the raw fix or force a match near a gate', () => {
+  const t = walk({ ...v19, marker_snap_m: 10 }, [[0], [60]]);
+  for (let i = 0; i <= 30; i += 2) t.gps(i, 7, 3, 1000);
+  assert.equal(t.tracker.display.reason, 'parallel');
+  close(east(t.tracker.display.geo), 0);
+  close(east(t.tracker.snappedGeo), 7);
+  const display = (steps, wasMatched = true, offset = 11) => walkingDisplay({
+    coordinates: line([[0], [60]]), routeM: .5, raw: { ...point(30, offset), accuracy: 3 },
+    now: 10000, trend: { timestamp: 10000, heading: 0, parallel: true, recent: [{offset: 10}, {offset}] },
+    segmentId: 1, wasMatched, steps
+  });
+  const yard = [{ routeM: 0, courtyardUntilM: 1, segmentId: 1 }];
+  assert.equal(display(yard).matched, true);
+  assert.equal(display(yard, false).matched, false);
+  assert.equal(display(yard, true, 14).matched, false);
+  assert.equal(display([]).matched, false);
+  assert.equal(display([{type: 'stepPassDoor', routeM: .6, segmentId: 1}], true, 9).matched, false);
+});
+
+test('two-sample departure respects dwell, outward trend, quality and return to the corridor', () => {
+  const t = walk();
+  assert.ok(setNavigationPolicy(v19, 1.2, { options_version: 1, options: {
+    ...OPTION_DEFAULTS, reroute_samples: 2, reroute_dwell_ms: 1500
+  }}));
+  t.gps(0, 10);
+  assert.equal(t.gps(0, 16, 3).rerouteFix, undefined);
+  assert.equal(t.gps(0, 17, 3, 1400).rerouteFix, undefined);
+  t.gps(0, 14);
+  assert.equal(t.gps(0, 16, 8).rerouteFix, undefined);
+  assert.equal(t.gps(0, 17, 8, 1500).rerouteFix, undefined);
+  t.gps(0, 14);
+  assert.equal(t.gps(0, 16, 3).rerouteFix, undefined);
+  assert.ok(t.gps(0, 18, 3, 1500).rerouteFix);
+});
+
+test('late route responses preserve ongoing progress and refuse a stale sideways origin', () => {
+  const origin = { ...point(0), timestamp: 1000, accuracy: 3 };
+  const latest = { ...point(4.8), timestamp: 5000, accuracy: 3 };
+  const coords = line([[0], [100]]);
+  close(rerouteProgress(origin, latest, coords, route, v19) * 100, 4.8);
+  assert.equal(rerouteProgress(origin, { ...latest, ...point(0, 4.8) }, coords, route, v19), null);
+  assert.equal(rerouteProgress(origin, latest, coords,
+    [route[0], { ...route[0], type: 'stepPassDoor', routeM: .03 }], v19), null);
+});
+
+test('dotted return uses a directed alternative on the same floor, preserving its bends', () => {
+  setNavigationPolicy(v19);
+  const marker = line([[0, 11]])[0], remaining = line([[0], [50]]);
+  const link = line([[0, 11], [4, 11], [4], [15], [50]]);
+  const alt = coordinates => ({ geo: { properties: { floor: 0 }, geometry: { type: 'LineString', coordinates } } });
+  assert.equal(walkingReturnLine(marker, remaining, [], 0), null);
+  assert.equal(walkingReturnLine(marker, remaining, [alt(link)], -1), null);
+  assert.equal(walkingReturnLine(marker, remaining, [alt([...link].reverse())], 0), null);
+  const path = walkingReturnLine(marker, remaining, [alt(link)], 0);
+  assert.ok(path && path.length >= 3);
+  assert.deepEqual(path[1], link[1]);
 });

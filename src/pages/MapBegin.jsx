@@ -5,6 +5,7 @@ import useMapFloor from '../hooks/useMapFloor';
 import { getPointFloor } from '../utils/floors';
 import { setSessionFloor } from '../utils/sessionFloor';
 import { readQrPoint } from '../services/qrLocationService';
+import { warmOrigin } from '../services/originSelection';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { toast } from 'react-toastify';
 import { useIntl } from 'react-intl';
@@ -74,6 +75,7 @@ const MapBeginPage = () => {
     if (finishedTrip !== undefined) setSessionFloor(finishedTrip?.floor ?? 0);
   }, [finishedTrip]);
   const [isTracking, setIsTracking] = useState(false);
+  useEffect(() => isTracking ? undefined : warmOrigin(), [isTracking]);
   const stopTracking = useCallback(() => setIsTracking(false), []);
   const [mapSelectedLocation, setMapSelectedLocation] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);

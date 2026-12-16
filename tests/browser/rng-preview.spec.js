@@ -64,7 +64,8 @@ async function setup(page, raw = realRoute, waitForMap = true) {
 async function readMap(page) {
   return page.evaluate(() => {
     const map = window.__rngMap;
-    const marker = [...window.__rngMarkers].find(m => m.getElement().querySelector('#soft-shadow'));
+    const marker = [...window.__rngMarkers].find(m => m.getElement().isConnected &&
+      m.getElement().querySelector('[data-navigation-marker]'));
     const end = source => {
       const data = map.getSource(source)?._data;
       return data?.geometry?.coordinates?.at(-1);
@@ -172,7 +173,7 @@ test('server door steps use nearby bends and the map shows a purple route with w
       map.getLayer('remaining-route-turn-outline') ? map.getPaintProperty('remaining-route-turn-outline', 'line-color') : null,
       map.getLayer('remaining-route-turn-head') ? map.getPaintProperty('remaining-route-turn-head', 'fill-color') : null,
     ];
-  })).toEqual(['#7436CC', 10, 14, '#172235', ['case', ['get', 'primary'], 'white', '#d2eeff']]);
+  })).toEqual(['#7436CC', 18, 14, '#172235', ['case', ['get', 'primary'], 'white', '#d2eeff']]);
 
   const instruction = await page.locator('.instruction-text').textContent();
   await page.getByRole('button', { name: 'گام‌های مسیر', exact: true }).click();
@@ -265,7 +266,7 @@ test('starting actual navigation resets the selected preview to the route start'
   });
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
-  if (await presence.isVisible()) await presence.click();
+  await presence.click({ timeout: 8500 });
   await expect(page.locator('.routing-page')).toHaveAttribute('data-current-step', '0');
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   expect(await page.evaluate(() => window.__navigationStart)).toEqual({ lat: 36.287, lng: 59.615 });

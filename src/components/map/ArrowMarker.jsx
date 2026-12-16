@@ -1,7 +1,25 @@
 
 import React from 'react';
 
-const ArrowMarker = ({ arrived = false, label }) => {
+const ArrowMarker = ({ arrived = false, label, angle = null }) => {
+  const arrow = React.useRef(null);
+  const previous = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const element = arrow.current;
+    if (arrived || !Number.isFinite(angle)) {
+      previous.current = null;
+      element.style.removeProperty('transform');
+      element.style.removeProperty('transition');
+      return;
+    }
+    // Unwrap across north. The marker container remains centred by MapLibre.
+    const last = previous.current;
+    const next = last === null ? angle : last + ((angle - last % 360 + 900) % 360) - 180;
+    element.style.transition = last === null || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? 'none' : 'transform 130ms linear';
+    element.style.transform = `rotate(${next}deg)`;
+    previous.current = next;
+  }, [angle, arrived]);
   const id = React.useId().replace(/:/g, '');
 
   const animation = `
@@ -43,6 +61,7 @@ const ArrowMarker = ({ arrived = false, label }) => {
       }}
     >
       <svg
+        ref={arrow}
         width="72"
         height="72"
         viewBox="0 0 100 110"
@@ -164,7 +183,7 @@ const ArrowMarker = ({ arrived = false, label }) => {
             L56 18
             C54 15 52 13 50 13 Z
           "
-          fill={`url(#${id}-face)`}
+          fill={arrived ? '#15803D' : `url(#${id}-face)`}
         />
 
         {/* Glossy upper reflection */}
@@ -188,12 +207,14 @@ const ArrowMarker = ({ arrived = false, label }) => {
         {arrived ? (
           /* Arrival checkmark */
           <g
+            transform="translate(24 18) scale(2.25)"
+            fill="none"
             stroke="#FFFFFF"
-            strokeWidth="5"
+            strokeWidth="2.25"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            <path d="M35 44 L46 55 L66 33" />
+            <path d="m5 12 4 4L19 6" />
           </g>
         ) : (
           <g clipPath={`url(#${id}-face-clip)`}>

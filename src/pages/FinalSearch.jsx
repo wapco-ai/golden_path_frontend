@@ -31,6 +31,8 @@ import { toast } from 'react-toastify';
 import { initHaramVectorLayers } from '../utils/initVectorLayers';
 import { createHaramVectorTileConfig } from '../config/vectorTiles';
 import { requestRouting } from '../services/routingService';
+import { warmOrigin, rememberSelection } from '../services/originSelection';
+import { zeroTrip } from '../utils/navigationDecisions';
 import { doorEndpoint, doorRouteErrorMessage, replaceDoorEndpoint } from '../utils/doorRouteEndpoint';
 import appConfig from '../config/appConfig';
 import { USER_ACCESS_TOKEN_KEY, useUserAuthStore } from '../auth/user/userAuthStore';
@@ -60,6 +62,7 @@ const FinalSearch = () => {
 };
 
 const FinalSearchContent = () => {
+  useEffect(warmOrigin, []);
   const isValidLngLat = (coords) => {
     if (!Array.isArray(coords) || coords.length < 2) return false;
     const [lat, lng] = coords;
@@ -278,6 +281,13 @@ const FinalSearchContent = () => {
     let isMounted = true;
     const controller = new AbortController();
 
+    const qr = origin?.source === 'qr' && readQrPoint();
+    if (qr?.verified && qr.floor !== null && qr.floor !== getPointFloor(origin)
+        && (!origin.qrCode || String(origin.qrCode) === qr.qrCode)
+        && qr.coordinates.every((v,i) => origin.coordinates[i] === v)) {
+      setOrigin({ ...origin, floor: qr.floor });
+      return;
+    }
     if (getPointFloor(origin) === null) { askFloor(origin, 'origin', setOrigin); return undefined; }
     if (getPointFloor(destination) === null) { askFloor(destination, 'destination', setDestination); return undefined; }
     clearFloorRequest();
@@ -325,13 +335,16 @@ const FinalSearchContent = () => {
       sessionStorage.getItem('transportMode') === transportMode &&
       sessionStorage.getItem('gender') === selectedGender;
 
-    if (hasStoredSelection && !hasUserSelectedRoute) {
-      return undefined;
-    }
-
     if (attemptKey === lastFailedKey) {
       return undefined;
     }
+    if (zeroTrip(origin, destination)) {
+      clearPersistedRouteData();
+      setLastFailedKey(attemptKey);
+      toast.error(intl.formatMessage({ id: 'noRouteFound' }));
+      return;
+    }
+    if (hasStoredSelection && !hasUserSelectedRoute) return;
 
     const runRouting = async () => {
       if (hasUserSelectedRoute && hasStoredRoute) {
@@ -530,7 +543,9 @@ const FinalSearchContent = () => {
   const swapLocations = () => {
     setIsSwapping(true); // This will trigger the rotation
     setSwapButton(!isSwapButton);
-    const newOrigin = destination;
+    rememberSelection(null);
+    const newOrigin = { ...destination };
+    for (const key of ['source','verified','timestamp','accuracy']) delete newOrigin[key];
     const newDestination = origin;
     setOrigin(newOrigin);
     setDestination(newDestination);

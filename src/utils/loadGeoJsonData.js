@@ -13,7 +13,7 @@ const FALLBACK_FLOOR =
 const DEFAULT_VECTOR_TILE_ZOOM = 16;
 const FEATURE_SOURCE_LAYER = 'areas';
 const TILE_FUNCTION = 'public.fn_areas_mvt';
-const HARAM_BOUNDS = {
+export const HARAM_BOUNDS = {
   minLng: 59.61013495098894,
   minLat: 36.28169290965149,
   maxLng: 59.62097859479816,
@@ -35,12 +35,12 @@ const toFloorValue = (floor) => {
   return FALLBACK_FLOOR;
 };
 
-const lngToTileX = (lng, zoom) => {
+export const lngToTileX = (lng, zoom) => {
   const normalizedLng = ((lng + 180) / 360) * 2 ** zoom;
   return Math.floor(normalizedLng);
 };
 
-const latToTileY = (lat, zoom) => {
+export const latToTileY = (lat, zoom) => {
   const latRad = (lat * Math.PI) / 180;
   const normalizedLat =
     (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2;
@@ -69,7 +69,7 @@ const buildTileUrl = ({ z, x, y, floor }) => {
   return query ? `${base}?${query}` : base;
 };
 
-const decodeTileFeatures = (arrayBuffer, layerId, tileCoords) => {
+export const decodeTileFeatures = (arrayBuffer, layerId, tileCoords) => {
   if (!arrayBuffer) {
     return [];
   }

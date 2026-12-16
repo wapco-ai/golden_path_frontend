@@ -90,7 +90,7 @@ test('persisted user login and QR still allow fresh 20m GPS in an emergency', as
   await page.evaluate(() => window.__sendGps(36.289, 59.617));
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
-  if (await presence.isVisible()) await presence.click();
+  await presence.click({timeout: 8500});
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   // Live guidance starts collapsed. Open the bottom controls as a walker would.
   await page.locator('.info-modal.closed .info-toggle').click();
@@ -124,7 +124,7 @@ test('stale GPS is not sent as the incident location and DR stops on leaving nav
   expect(sent.location).toBeNull();
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
-  if (await presence.isVisible()) await presence.click();
+  await presence.click({ timeout: 8500 });
   expect(await page.evaluate(async () => (await import('/src/services/AdvancedDeadReckoningService.js')).default.isActive)).toBe(true);
   await page.evaluate(() => { window.location.hash = '#/mpb'; });
   await expect(page.locator('.routing-page')).toHaveCount(0, { timeout: 15000 });

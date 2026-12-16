@@ -184,6 +184,8 @@ export const resolveNavigationFrame = ({
     ...(marker && { markerGeo: marker.geo, markerMatched: marker.matched, markerReason: marker.reason }),
     heading: live && step?.type !== 'stepChangeFloor'
       ? bearingAtRouteM(routeCoordinates, routeM) ?? heading : heading,
+    ...(following && { markerHeading: Number.isFinite(liveHeading) ? liveHeading
+      : marker?.course ?? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) }),
     mapHeading: following ? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) ?? heading
       : live && Number.isFinite(liveHeading) ? liveHeading : heading,
     floor: floor === undefined ? 0 : Number(floor),

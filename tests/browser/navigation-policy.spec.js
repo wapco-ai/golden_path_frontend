@@ -1,4 +1,6 @@
 import { test, expect } from '@playwright/test';
+import geojsonvt from 'geojson-vt';
+import vtpbf from 'vt-pbf';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationOptions.js';
@@ -45,8 +47,10 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
       state.routeSteps = [state.routeSteps[0], { type: 'stepGoStraight', coord: { lon: lng, lat: lat + meters(6) },
         routeM: 0.1, instruction: '۶ متر به سمت ورودی حرکت کنید.' }, state.routeSteps.at(-1)];
     }
-    if (['gradual', 'close-bends', 'first-bend', 'short-exit'].includes(visualRoute)) {
-      const curve = visualRoute === 'gradual' ? [[0, 10], [22, 10], [44, 10], [66, 10]]
+    if (['gradual', 'close-bends', 'first-bend', 'short-exit', 'long-left', 'long-right'].includes(visualRoute)) {
+      const curve = visualRoute === 'long-left' ? [[49, 107], [26, 110]]
+        : visualRoute === 'long-right' ? [[0, 107], [90, 110]]
+        : visualRoute === 'gradual' ? [[0, 10], [22, 10], [44, 10], [66, 10]]
         : visualRoute === 'short-exit' ? [[0, 9], [24, 0.5], [24, 20.5]]
         : visualRoute === 'first-bend' ? [[0, 9], [24, 21]] : [[0, 10], [90, 1], [0, 25]];
       const points = [[lng, lat]];
@@ -136,7 +140,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
     policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled, ...limits }, version: 1, walk_speed_mps: 1.2
   } }));
-  await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
+  await page.context().route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
   if (observeMap) {
     await page.goto(stepTest ? '/?step-test=1#/' : '/#/');
@@ -159,6 +163,9 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   }
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+  // A silent GPS watch has the full start window before the manual prompt.
+  if (gpsEnabled && !entrance && !(await presence.isVisible())) await page.clock.fastForward(5000);
+  await expect(presence.or(page.locator('.routing-page[data-navigation-mode="live"]'))).toBeVisible();
   if (await presence.isVisible()) await presence.click();
   await expect(page.getByRole('button', { name: 'توقف موقت', exact: true })).toBeVisible();
 }
@@ -179,6 +186,78 @@ async function walk(page, count, bearing = 0) {
     await page.clock.runFor(20);
   }
 }
+
+async function mockEngineeringAreas(page, ranges) {
+  const area = (from, to, covered) => ({
+    type: 'Feature', properties: { is_covered: covered, appearance_class: 'public' },
+    geometry: { type: 'Polygon', coordinates: [[
+      [59.6149, 36.287 + from / 111195], [59.6151, 36.287 + from / 111195],
+      [59.6151, 36.287 + to / 111195], [59.6149, 36.287 + to / 111195],
+      [59.6149, 36.287 + from / 111195]
+    ]] }
+  });
+  const tiles = geojsonvt({ type: 'FeatureCollection', features: ranges.map(range => area(...range)) }, { maxZoom: 22 });
+  await page.route('**/tiles/public.fn_public_engineering_map_mvt/**', route => {
+    const url = new URL(route.request().url());
+    const [z, x, y] = url.pathname.slice(0, -4).split('/').slice(-3).map(Number);
+    const tile = url.searchParams.get('p_floor') === '0' && tiles.getTile(z, x, y);
+    return tile ? route.fulfill({ contentType: 'application/x-protobuf',
+      body: Buffer.from(vtpbf.fromGeojsonVt({ engineering_areas: tile }, { version: 2 })) })
+      : route.fulfill({ status: 204 });
+  });
+}
+
+test('live navigation changes map only after crossing a covered area boundary', async ({ page }) => {
+  await mockEngineeringAreas(page, [[-10, 5, false], [5, 9, true], [11, 13, true], [13, 30, false]]);
+  await page.addInitScript(() => sessionStorage.setItem('selectedMapType', 'simple'));
+  await setup(page, 60, true, true, null, false, true, null, true, null, 'final-bends',
+    { route_window_m: 6, gps_progress_accuracy_m: 10, reroute_distance_m: 15 });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+  const satellite = 'mbtiles-satellite', engineering = 'engineering-map';
+  // Establish a stable GPS track before checking the first doorway.
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3));
+    await page.clock.runFor(1000);
+  }
+  for (const [meters, style] of [[0, satellite], [5.3, satellite], [8, engineering], [10, engineering],
+    [13.3, engineering], [16, satellite]]) {
+    await page.clock.runFor(1900);
+    await page.evaluate(n => window.sendWalkingGps(n, 3), meters);
+    await page.clock.runFor(650);
+    await expect.poll(() => page.evaluate(() => {
+      const map = window.rngMap;
+      const line = map.getSource('remaining-route')?.serialize().data.geometry.coordinates;
+      return [map.getStyle()?.name, line && Math.round((line[0][1] - 36.287) * 111195 * 10) / 10];
+    }), { message: `walking at ${meters} metres` }).toEqual([style, meters]);
+    await expect.poll(() => visibleRouteArrows(page)).toContain('right');
+    if (meters === 8) {
+      // Reproduce the route source finishing after the turn source on remount.
+      await page.evaluate(() => {
+        window.rngMap.moveLayer('remaining-route-line');
+        window.rngMap.moveLayer('remaining-route-border');
+      });
+    }
+    await page.clock.runFor(250);
+    await expect.poll(() => page.evaluate(() => window.rngMap.getStyle().layers
+      .map(layer => layer.id).filter(id => id.startsWith('remaining-route-'))))
+      .toEqual(['remaining-route-line', 'remaining-route-border', 'remaining-route-turn-outline',
+        'remaining-route-turn-head-outline', 'remaining-route-turn-arrow', 'remaining-route-turn-head']);
+  }
+  expect(await page.evaluate(() => sessionStorage.getItem('selectedMapType'))).toBe('simple');
+});
+
+test('an indoor start without GPS uses engineering tiles and keeps them during pause', async ({ page }) => {
+  await mockEngineeringAreas(page, [[-15, 20, true]]);
+  await setup(page, 40, true);
+  const style = () => page.evaluate(() => window.rngMap?.isStyleLoaded() && window.rngMap.getStyle().name);
+  await expect.poll(style).toBe('engineering-map');
+  await expect.poll(() => page.evaluate(() => window.rngMap.getStyle().sources['engineering-areas']?.tiles[0]))
+    .toContain('p_floor=0');
+  await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'ادامه مسیر', exact: true })).toBeVisible();
+  await page.clock.runFor(500);
+  expect(await style()).toBe('engineering-map');
+});
 
 test('matched walking marker follows the purple line during motion and a bend, then releases a lateral fix', async ({ page }) => {
   test.setTimeout(120000);
@@ -221,8 +300,43 @@ test('matched walking marker follows the purple line during motion and a bend, t
   console.log('Marker alignment, frames and maximum CSS pixels', samples.length, Math.max(...samples));
   await page.clock.runFor(2000);
   await gps(27, 12);
+  await page.clock.runFor(90);
+  const detaching = (await offset()).px;
   await page.clock.runFor(500);
-  expect((await offset()).px).toBeGreaterThan(3);
+  const midway = (await offset()).px;
+  expect(midway).toBeGreaterThan(3);
+  await page.clock.runFor(1300);
+  const detached = (await offset()).px;
+  expect(detaching).toBeLessThan(midway);
+  expect(midway).toBeLessThan(detached);
+  // The existing recovery policy requires three coherent fixes.
+  for (let i = 0; i < 2; i++) {
+    await gps(20, 12);
+    await page.clock.runFor(600);
+    expect((await offset()).px).toBeCloseTo(detached, 0);
+  }
+  await gps(20, 12);
+  await page.clock.runFor(150);
+  const returning = (await offset()).px;
+  expect(returning).toBeGreaterThan(3);
+  expect(returning).toBeLessThan(detached);
+  await page.clock.runFor(1800);
+  expect((await offset()).px).toBeLessThanOrEqual(3);
+});
+
+test('a 5km GPS discrepancy and modest compass drift offer confirmation at the end of a manual walk', async ({ page }) => {
+  test.setTimeout(120000);
+  await setup(page, 60, false, true, null, false, false, null, true, null, null, {
+    warning_uncertainty_m: 100, arrival_radius_m: 5, route_window_m: 6,
+    reroute_distance_m: 15, gps_progress_accuracy_m: 10, step_length_m: .7
+  });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  for (let i = 0; i < 17; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3, 5000));
+    await walk(page, 5, 7);
+  }
+  await walk(page, 2, 7);
+  await confirmEstimatedArrival(page);
 });
 
 test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {
@@ -358,7 +472,7 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await expect.poll(() => requests.length).toBe(1);
   expect(requests[0].origin.lat).toBeCloseTo(lat + 2 / 111195, 8);
   expect(requests[0].origin.lon).toBeGreaterThan(lng);
-  expect(requests[0].maxAlternatives).toBe(2);
+  expect(requests[0].maxAlternatives).toBe(0);
   expect(requests[0].origin.floor).toBe(0);
   expect(requests[0].destination).toMatchObject({ lat: lat + 40 / 111195, lon: lng, floor: 0 });
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin)?.source)).toBe('gps');
@@ -562,7 +676,7 @@ for (const count of [3, 16]) {
   test(`changing a same-floor step preserves the blind marker after ${count} lateral steps`, async ({ page }) => {
     await setup(page, 100, true);
     await walk(page, count, 90);
-    await page.clock.runFor(380);
+    await page.clock.runFor(2600);
     const mapCenter = () => page.evaluate(() => window.rngMap?.getCenter().toArray());
     const before = await mapCenter();
     const state = page.locator('.routing-page');
@@ -574,7 +688,7 @@ for (const count of [3, 16]) {
     expect(after[0]).toBeCloseTo(before[0], 8);
     expect(after[1]).toBeCloseTo(before[1], 8);
     await walk(page, 1, 90);
-    await page.clock.runFor(380);
+    await page.clock.runFor(800);
     const advanced = await mapCenter();
     // Inside the corridor, do not move. Outside it, the raw DR marker
     // follows exactly one new lateral step without advancing along the line.
@@ -639,7 +753,7 @@ for (const [scenario, heading] of [['three-degree bias', 3], ['five-degree bias'
     await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
     await expect(qrButton).toBeVisible();
     await walk(page, 1, heading);
-    if (heading === null || heading === 5) {
+    if (heading === null) {
       await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
       if (heading === null) await expect(routing).toHaveAttribute('data-current-step', '0');
       await expect(page.locator('.nav-decision')).toHaveCount(0);
@@ -876,7 +990,7 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}) {
+async function recoveryTrip(page, limits = {}, delayFirst = null) {
   const calls = [];
   await setup(page, 120, false, true, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
@@ -887,6 +1001,7 @@ async function recoveryTrip(page, limits = {}) {
   await page.route('**/api/v1/routing/route', async route => {
     const body = route.request().postDataJSON();
     calls.push(body);
+    if (calls.length === 1 && delayFirst) await delayFirst;
     const coordinates = [body.origin, body.destination].map(p => [p.lon, p.lat]);
     await route.fulfill({ json: {
       geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
@@ -917,7 +1032,71 @@ test('parallel walking at 11m advances and the first confirmed crossing of 15m r
   await expect.poll(() => calls.length).toBe(1);
   await page.clock.runFor(900);
   expect(calls).toHaveLength(1);
+  expect(calls[0].maxAlternatives).toBe(0);
 });
+
+test('walk recovers after 26m of weak GPS and keeps moving through lateral jitter', async ({ page }) => {
+  const calls = await recoveryTrip(page, { marker_snap_m: 10 });
+  const send = async (n, e, accuracy) => {
+    await page.clock.fastForward(900);
+    await page.evaluate(([n, e, a]) => window.sendWalkingGps(n, a, e), [n, e, accuracy]);
+    await page.clock.runFor(100);
+  };
+  const progress = page.getByTestId('step-diagnostic-progress');
+  for (let n = 0; n <= 20; n += 2) await send(n, 0, 3);
+  for (let n = 22; n <= 44; n += 2) await send(n, 0, 14);
+  await expect(progress).toHaveText('20.0');
+  for (let n = 46; n <= 50; n += 2) await send(n, 0, 3);
+  await expect(progress).toHaveText('50.0');
+  for (let n = 52; n <= 66; n += 2) await send(n, Math.min(11, n - 50), 4);
+  for (let i = 1; i <= 16; i++) {
+    await send(66 + i * 1.2, i % 2 ? 10.3 : 13, 4);
+    if (i > 5) await expect(progress).toHaveText((66 + i * 1.2).toFixed(1));
+  }
+  expect(calls).toHaveLength(0);
+});
+
+test('walking arrow rotates with compass while stationary and compensates for map bearing', async ({ page }) => {
+  await setup(page, 120, true, true, null, false, false, null, true);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  const marker = page.locator('[data-navigation-marker="active"] > svg');
+  for (const degrees of [0, 90, 180, 270, 350, 10]) {
+    await page.evaluate(b => window.compass(b), degrees);
+    await page.clock.runFor(250);
+    await expect.poll(() => marker.evaluate(el => (parseFloat(el.style.transform.slice(7)) + 720) % 360)).toBe(degrees);
+    expect(await page.evaluate(() => window.rngMap.getBearing())).toBeCloseTo(0);
+  }
+  await page.evaluate(() => window.rngMap.jumpTo({ bearing: 90 }));
+  await page.clock.runFor(200);
+  await expect.poll(() => marker.evaluate(el => (parseFloat(el.style.transform.slice(7)) + 720) % 360)).toBe(280);
+  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('0.0');
+});
+
+for (const retry of [false, true]) {
+  test('late walking response follows latest GPS with bounded retry=' + retry, async ({ page }) => {
+    let release;
+    const delay = new Promise(resolve => { release = resolve; });
+    const calls = await recoveryTrip(page, {}, delay);
+    const send = async (n, e) => {
+      await page.clock.fastForward(1450);
+      await page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+      await page.clock.runFor(100);
+    };
+    for (let n = 0; n <= 20; n += 2) await send(n, 12);
+    for (let n = 22; n <= 26; n += 2) await send(n, 16);
+    await expect.poll(() => calls.length).toBe(1);
+    for (let i = 1; i <= 4; i++) await send(26 + i * 2, retry ? 16 + i * 2 : 16);
+    expect(calls).toHaveLength(1);
+    release();
+    const origin = () => page.evaluate(() => JSON.parse(sessionStorage.origin));
+    await expect.poll(async () => (await origin()).source).toBe('gps');
+    expect((await origin()).coordinates[0]).toBeCloseTo(36.287 + 34 / 111195, 8);
+    expect(calls).toHaveLength(retry ? 2 : 1);
+    expect(calls.every(r => r.maxAlternatives === 0)).toBe(true);
+    if (retry) expect(calls[1].origin.lat).toBeCloseTo(36.287 + 34 / 111195, 8);
+    else expect(Number(await page.getByTestId('step-diagnostic-progress').textContent())).toBeGreaterThan(7);
+  });
+}
 
 test('manual origin with distant GPS walks beyond 6m, reroutes once and retains drift', async ({ page }) => {
   test.setTimeout(120000);
@@ -1355,6 +1534,38 @@ async function arrowAlignment(page, direction, vertex) {
       width: Math.abs((shoulder.x - at.x) * dy - (shoulder.y - at.y) * dx) / length > 4
     };
   }, { direction, vertex });
+}
+
+for (const [route, incoming, outgoing] of [['long-left', 49, 26], ['long-right', 0, 90]]) {
+  test(`turn arrow follows both long legs when the camera rotates past them (${route})`, async ({ page }) => {
+    await setup(page, 217, true, false, null, false, false, null, false, null, route);
+    await page.clock.runFor(600);
+    const line = await page.evaluate(() => window.rngMap.getSource('remaining-route').serialize().data.geometry.coordinates);
+    const [before, bend, after] = line;
+    const approach = bend.map((v, i) => v + (before[i] - v) * 19 / 107);
+    for (const [pitch, bearing, center] of [
+      [60, incoming, approach], [60, outgoing + 180, bend], [45, incoming + 20, bend], [0, incoming, bend]
+    ]) {
+      await page.evaluate(view => window.rngMap.jumpTo(view), { pitch, bearing, center, zoom: 20 });
+      await expect.poll(() => page.evaluate(({ before, bend, after }) => {
+        const map = window.rngMap;
+        const features = map.getSource('remaining-route-turns')?.serialize().data.features ?? [];
+        const part = name => features.find(f => f.properties.part === name)?.geometry.coordinates;
+        if (!part('shaft') || !part('head')) return null;
+        const [start, anchor] = part('shaft');
+        const [left, tip, right] = part('head')[0];
+        // Check the side of the bend on the ground. A distant endpoint can project
+        // onto the opposite ray even though a screen collinearity check passes.
+        const follows = (point, end) => (point[0] - bend[0]) * (end[0] - bend[0])
+          + (point[1] - bend[1]) * (end[1] - bend[1]) > 0;
+        const pixels = (a, b) => Math.round(map.project(a).dist(map.project(b)) * 10) / 10;
+        return { incoming: follows(start, before), outgoing: follows(tip, after),
+          anchor: pixels(anchor, bend), tail: pixels(start, bend), tip: pixels(bend, tip), width: pixels(left, right) };
+      }, { before, bend, after }), { message: `pitch ${pitch}, bearing ${bearing}` })
+        .toEqual({ incoming: true, outgoing: true, anchor: 0, tail: 12, tip: 19, width: 14 });
+    }
+    expect(await page.evaluate(() => window.rngMap.getSource('remaining-route').serialize().data.geometry.coordinates)).toEqual(line);
+  });
 }
 
 test('final walk shows the next bend and clears passed turns without announcing arrival', async ({ page }) => {
