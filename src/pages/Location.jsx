@@ -326,8 +326,8 @@ const Location = () => {
 
     let current = null;
     if (mapLat != null && mapLng != null &&
-        Number.isFinite(parseFloat(mapLat)) &&
-        Number.isFinite(parseFloat(mapLng))) {
+      Number.isFinite(parseFloat(mapLat)) &&
+      Number.isFinite(parseFloat(mapLng))) {
       current = { lat: parseFloat(mapLat), lng: parseFloat(mapLng), id: mapId || null };
     } else if (isQrVisit) {
       current = { lat: parseFloat(qrLat), lng: parseFloat(qrLng), id: qrId || null };
@@ -644,7 +644,9 @@ const Location = () => {
     }
   };
 
-  // DEBUG effect preserved but harmless; it now reflects the consolidated state.
+  // Keep the QR-entry diagnostics independent from the route-selection UI.
+  // The From and To buttons are always available and no longer depend on
+  // QR/GPS/deep-link detection.
   useEffect(() => {
     console.log('=== DEBUG Location Component ===');
     console.log('initialQrLocation:', initialQrLocation);
@@ -661,93 +663,56 @@ const Location = () => {
     );
     console.log('locationEntrySource:', sessionStorage.getItem('locationEntrySource'));
     console.log('entrySource (state):', entrySource);
-    console.log('isAtInitialLocation result:', isAtInitialLocation());
     console.log('===============================');
   }, [initialQrLocation, currentUserLocation, entrySource]);
 
+  // Store the currently displayed POI so MPR can use it as either the
+  // origin or destination, depending on which independent button was clicked.
+  const saveCurrentLocationForRouting = () => {
+    if (!locationData) return false;
 
-  const isAtInitialLocation = () => {
-    // Only meaningful for genuine QR visits.
-    if (!isQrCodeEntry) return false;
-    if (!initialQrLocation || !currentUserLocation) return false;
+    sessionStorage.setItem('locationFromPage', JSON.stringify({
+      floor: getPointFloor(locationData),
+      name: locationData.title || locationData.name || locationData.label,
+      coordinates: locationData.coordinates,
+      location: locationData.location || '',
+      id: locationData.id || locationData.value
+    }));
 
-    const normalizeId = (id) => {
-      if (!id) return '';
-      return id.toString().replace(/\/+$/, '').trim();
-    };
-
-    const initialId = normalizeId(initialQrLocation.id);
-    const currentId = normalizeId(currentUserLocation.id);
-
-    if (initialId && currentId) {
-      return initialId === currentId;
-    }
-
-    const latDiff = Math.abs(initialQrLocation.lat - currentUserLocation.lat);
-    const lngDiff = Math.abs(initialQrLocation.lng - currentUserLocation.lng);
-    const coordinateTolerance = 0.0001;
-
-    return latDiff < coordinateTolerance && lngDiff < coordinateTolerance;
+    return true;
   };
 
-  // ---------------------------------------------------------------------------
-  // Bottom route button visibility.
-  //
-  // New policy:
-  //   A. QR visit            -> show (label toggles from/to as before).
-  //   B. Deep link / web URL -> ALWAYS show, label is ALWAYS "to this place".
-  //   C. GPS known in shrine -> show, label "to this place".
-  //   D. MapBegin cultural   -> DO NOT show (this is the case we just fixed;
-  //                              entrySource === 'map', not link, not qr).
-  // ---------------------------------------------------------------------------
-  const isSamePlaceAsQrOrigin = (() => {
-    if (!isQrCodeEntry || !initialQrLocation || !locationData) return false;
+  // From button: this POI is always selected as the route origin.
+  const handleSetAsOrigin = () => {
+    if (!saveCurrentLocationForRouting()) return;
 
-    const norm = (v) => (v == null ? '' : String(v).replace(/\/+$/, '').trim());
+    sessionStorage.setItem('locationSelectionType', 'origin');
+    // Prevent an old GPS origin from overriding the explicitly selected POI.
+    sessionStorage.removeItem('gpsOrigin');
+    navigate('/mpr');
+  };
 
-    // Prefer id comparison.
-    const locId = norm(locationData.id ?? locationData.value);
-    const qrIdNorm = norm(initialQrLocation.id);
-    if (locId && qrIdNorm && locId === qrIdNorm) return true;
+  // To button: this POI is always selected as the route destination.
+  const handleSetAsDestination = () => {
+    if (!saveCurrentLocationForRouting()) return;
 
-    // Fall back to coordinates.
-    const coords = locationData.coordinates;
-    if (Array.isArray(coords) && coords.length >= 2 &&
-        Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
-      const latDiff = Math.abs(coords[0] - initialQrLocation.lat);
-      const lngDiff = Math.abs(coords[1] - initialQrLocation.lng);
-      return latDiff < 0.0001 && lngDiff < 0.0001;
+    sessionStorage.setItem('locationSelectionType', 'destination');
+
+    // Preserve a known GPS/map position as the starting point when available.
+    // If no valid fix exists, clear any stale GPS origin from an earlier visit.
+    const gpsOrigin = liveUserLocation || currentUserLocation;
+    if (gpsOrigin && Number.isFinite(gpsOrigin.lat) && Number.isFinite(gpsOrigin.lng)) {
+      sessionStorage.setItem('gpsOrigin', JSON.stringify({
+        lat: gpsOrigin.lat,
+        lng: gpsOrigin.lng,
+        floor: gpsOrigin.floor ?? null
+      }));
+    } else {
+      sessionStorage.removeItem('gpsOrigin');
     }
-    return false;
-  })();
 
-  // A. QR case — exactly what worked before the deep-link change.
-  const isQrCase =
-    isQrCodeEntry &&
-    isSamePlaceAsQrOrigin &&
-    currentUserLocation != null &&
-    Number.isFinite(currentUserLocation.lat) &&
-    Number.isFinite(currentUserLocation.lng);
-
-  // B. Deep-link / shared-URL case — always show "route to this place".
-  //    We intentionally do NOT require any user location; the whole point of
-  //    a shared link is that someone opens it from anywhere.
-  const isLinkCase = entrySource === 'link';
-
-  // C. GPS case — only when the live fix is known. No shrine-bounds check so
-  //    it works anywhere; if you want to restrict to inside the shrine later,
-  //    add `&& isInsideShrine(liveUserLocation)` here.
-  const isGpsCase =
-    !isLinkCase &&
-    entrySource !== 'map' &&
-    liveUserLocation != null &&
-    Number.isFinite(liveUserLocation.lat) &&
-    Number.isFinite(liveUserLocation.lng);
-
-  const canShowNavigateButton = isQrCase || isLinkCase || isGpsCase;
-
-  // "from here" ONLY for the QR-origin case. Everything else reads "to".
-  const navigateButtonMode = isQrCase && isAtInitialLocation() ? 'from' : 'to';
+    navigate('/mpr');
+  };
 
   // Video and PDF handlers
   const handleVideoClick = (videoContent) => {
@@ -1253,22 +1218,22 @@ const Location = () => {
               <div className="comment-header">
                 <div className="comment-author-section">
                   <div className="profile-avatar2">
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        width="24"
-                        height="24"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className="icon icon-tabler icons-tabler-outline icon-tabler-user"
-                      >
-                        <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                        <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
-                        <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
-                      </svg>
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="icon icon-tabler icons-tabler-outline icon-tabler-user"
+                    >
+                      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                      <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
+                      <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+                    </svg>
                   </div>
                   <span className="comment-author">{item.author}</span>
                 </div>
@@ -1382,60 +1347,32 @@ const Location = () => {
         </>
       )}
 
-      {/* Fixed bottom route button.
-          Visibility:
-            A. QR visit (page is QR origin)  -> label "from here" / "to this place"
-            B. Deep link / shared URL        -> ALWAYS show, label "to this place"
-            C. Live GPS fix (non-map entry)  -> show, label "to this place"
-            D. MapBegin cultural info        -> hidden */}
-      {canShowNavigateButton && (
-        <div className="fixed-bottom-button-container">
-          <button
-            className="fixed-bottom-button"
-            onClick={() => {
-              if (navigateButtonMode === 'from') {
-                // QR origin: page is the starting point.
-                sessionStorage.setItem('locationSelectionType', 'origin');
-              } else {
-                // Destination (QR-to, deep link, or GPS-to).
-                sessionStorage.setItem('locationSelectionType', 'destination');
+      {/* Fixed bottom route actions: both buttons are always displayed. */}
+      <div className="fixed-bottom-button-container">
+        <button
+          type="button"
+          className="fixed-bottom-button fixed-bottom-button--from"
+          onClick={handleSetAsOrigin}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M11.092 2.581a1 1 0 0 1 1.754 -.116l.062 .116l8.005 17.365c.198 .566 .05 1.196 -.378 1.615a1.53 1.53 0 0 1 -1.459 .393l-7.077 -2.398l-6.899 2.338a1.535 1.535 0 0 1 -1.52 -.231l-.112 -.1c-.398 -.386 -.556 -.954 -.393 -1.556l.047 -.15l7.97 -17.276z" />
+          </svg>
+          <FormattedMessage id="navigateFromMpr" />
+        </button>
 
-                // Provide an origin for the deep-link/GPS cases if we have one,
-                // so MPR can route from a sensible starting point instead of
-                // showing an empty origin.
-                const gpsOrigin = liveUserLocation || currentUserLocation;
-                if (gpsOrigin && Number.isFinite(gpsOrigin.lat) && Number.isFinite(gpsOrigin.lng)) {
-                  sessionStorage.setItem('gpsOrigin', JSON.stringify({
-                    lat: gpsOrigin.lat,
-                    lng: gpsOrigin.lng,
-                    floor: gpsOrigin.floor ?? null
-                  }));
-                }
-              }
-
-              if (locationData) {
-                sessionStorage.setItem('locationFromPage', JSON.stringify({
-                  floor: getPointFloor(locationData),
-                  name: locationData.title || locationData.name || locationData.label,
-                  coordinates: locationData.coordinates,
-                  location: locationData.location || '',
-                  id: locationData.id || locationData.value
-                }));
-              }
-
-              navigate('/mpr');
-            }}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF">
-              <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-              <path d="M11.092 2.581a1 1 0 0 1 1.754 -.116l.062 .116l8.005 17.365c.198 .566 .05 1.196 -.378 1.615a1.53 1.53 0 0 1 -1.459 .393l-7.077 -2.398l-6.899 2.338a1.535 1.535 0 0 1 -1.52 -.231l-.112 -.1c-.398 -.386 -.556 -.954 -.393 -1.556l.047 -.15l7.97 -17.276z" />
-            </svg>
-            <FormattedMessage
-              id={navigateButtonMode === 'from' ? "navigateFromMpr" : "navigateToMpr"}
-            />
-          </button>
-        </div>
-      )}
+        <button
+          type="button"
+          className="fixed-bottom-button fixed-bottom-button--to"
+          onClick={handleSetAsDestination}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
+            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+            <path d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5a2.5 2.5 0 0 1 0 5z" />
+          </svg>
+          <FormattedMessage id="navigateToMpr" />
+        </button>
+      </div>
 
       {/* Video Modal */}
       {selectedVideo && (
@@ -1499,22 +1436,22 @@ const Location = () => {
                   <div className="all-comments-header">
                     <div className="all-comments-author-section">
                       <div className="profile-avatar2">
-                          <svg
-                            xmlns="http://www.w3.org/2000/svg"
-                            width="24"
-                            height="24"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            className="icon icon-tabler icons-tabler-outline icon-tabler-user"
-                          >
-                            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
-                            <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
-                            <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
-                          </svg>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="24"
+                          height="24"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          className="icon icon-tabler icons-tabler-outline icon-tabler-user"
+                        >
+                          <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                          <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />
+                          <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />
+                        </svg>
                       </div>
                       <span className="all-comments-author">{item.author}</span>
                     </div>
