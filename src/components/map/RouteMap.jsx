@@ -811,7 +811,7 @@ const RouteMap = forwardRef(({
             paint={{
               'line-color': recalculating ? '#bcb1e9' : navigationControlled ? GUIDANCE_ROUTE_COLOR : '#0F71EF',
               ...(recalculating && { 'line-dasharray': [1.1, 1.4] }),
-              'line-width': navigationControlled ? 18 : 8,
+              'line-width': navigationControlled ? 12 : 8,
               ...(!navigationControlled && { 'line-dasharray': [0, 2] })
             }}
             layout={{ 'line-cap': 'round', 'line-join': 'round' }}

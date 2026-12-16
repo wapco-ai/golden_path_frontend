@@ -1154,44 +1154,53 @@
   }
 }
 
-/* Fixed bottom button */
+/* Fixed bottom route actions */
 .fixed-bottom-button-container {
   position: fixed;
-  bottom: -4px;
+  bottom: 0;
   left: 0;
   right: 0;
-  padding: 15px;
-  background: white;
-  z-index: 1000;
-  display: flex;
-  justify-content: center;
-  border: 1px solid white;
-  box-shadow: 0px 0px 24px 0px rgba(0, 0, 0, 0.08);
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 15px calc(12px + env(safe-area-inset-bottom));
+  background: #FFFFFF;
   z-index: 1001;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px solid #FFFFFF;
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.08);
 }
 
 .fixed-bottom-button {
-  width: 100%;
+  flex: 1 1 0;
+  width: 50%;
+  min-width: 0;
   max-width: 327px;
-  height: 40px;
+  height: 44px;
+  padding: 0 12px;
   background: linear-gradient(135deg, #05543E 0%, #08775B 100%);
-  color: white;
-  border: 2px solid #bb9311;
+  color: #FFFFFF;
+  border: 2px solid #BB9311;
   box-sizing: border-box;
   border-radius: 40px;
   font-size: 14px;
   font-weight: 600;
   font-family: 'Vazir', Tahoma, sans-serif;
-  transition: all 0.3s ease;
+  transition: background 0.3s ease, box-shadow 0.3s ease, transform 0.2s ease;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 7px;
+  white-space: nowrap;
   box-shadow: 0 4px 12px rgba(5, 84, 62, 0.16);
+  cursor: pointer;
 }
 
 .fixed-bottom-button:hover {
-  background: linear-gradient(135deg, #044632 0%, #06664e 100%);
+  background: linear-gradient(135deg, #044632 0%, #06664E 100%);
   box-shadow: 0 6px 16px rgba(5, 84, 62, 0.22);
   transform: translateY(-2px);
 }
@@ -1200,19 +1209,38 @@
   transform: translateY(0);
 }
 
+.fixed-bottom-button:focus-visible {
+  outline: 3px solid rgba(8, 119, 91, 0.3);
+  outline-offset: 3px;
+}
+
+.fixed-bottom-button svg {
+  flex: 0 0 auto;
+}
+
 /* For RTL languages */
-:root:lang(fa),
-:root:lang(ar),
-:root:lang(ur) {
-  .fixed-bottom-button {
-    font-family: 'Vazir', Tahoma, sans-serif;
-  }
+:root:lang(fa) .fixed-bottom-button,
+:root:lang(ar) .fixed-bottom-button,
+:root:lang(ur) .fixed-bottom-button {
+  font-family: 'Vazir', Tahoma, sans-serif;
 }
 
 /* For English */
-:root:lang(en) {
+:root:lang(en) .fixed-bottom-button {
+  font-family: Arial, sans-serif;
+}
+
+@media (max-width: 360px) {
+  .fixed-bottom-button-container {
+    gap: 8px;
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
   .fixed-bottom-button {
-    font-family: Arial, sans-serif;
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 13px;
   }
 }
 
