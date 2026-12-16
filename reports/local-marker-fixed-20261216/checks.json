@@ -1,0 +1,17 @@
+{
+  "sameSession": true,
+  "liveSamples": 458,
+  "continuousMotionSamplesDuringRequestAnd2500msAfter": 190,
+  "routeResponseMs": 20800,
+  "steps": [
+    46,
+    80,
+    86
+  ],
+  "stepCountDrops": 0,
+  "markerAlongAtChangeM": 21.85693387512988,
+  "markerGapAtChangeM": 1.0583705611741177,
+  "peakGapBeforeTurnM": 2.1000040162509572,
+  "peakGapAfterChangeM": 1.1840935693470853,
+  "lastMarkerGapM": 0
+}

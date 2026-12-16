@@ -1,0 +1,5525 @@
+{
+  "journey": {
+    "route": "straight",
+    "source": "manual",
+    "seed": {
+      "origin": {
+        "name": "مبدأ",
+        "coordinates": [
+          36.287,
+          59.615
+        ],
+        "floor": 0
+      },
+      "destination": {
+        "name": "مقصد",
+        "coordinates": [
+          36.28753959260758,
+          59.615
+        ],
+        "floor": 0
+      },
+      "routeGeo": {
+        "type": "Feature",
+        "geometry": {
+          "type": "LineString",
+          "coordinates": [
+            [
+              59.615,
+              36.287
+            ],
+            [
+              59.615,
+              36.28753959260758
+            ]
+          ]
+        },
+        "properties": {
+          "floor": 0,
+          "distanceMeters": 60,
+          "durationSeconds": 50
+        }
+      },
+      "routeSteps": [
+        {
+          "type": "stepStart",
+          "instruction": "شروع حرکت",
+          "floor": 0,
+          "coord": {
+            "lon": 59.615,
+            "lat": 36.287
+          },
+          "routeM": 0
+        },
+        {
+          "type": "stepArriveDestination",
+          "instruction": "رسیدن به مقصد",
+          "floor": 0,
+          "coord": {
+            "lon": 59.615,
+            "lat": 36.28753959260758
+          },
+          "routeM": 1
+        }
+      ],
+      "alternativeRoutes": [],
+      "transportMode": "walk",
+      "gender": "both"
+    }
+  },
+  "policy": {
+    "gps_enabled": true,
+    "warning_uncertainty_m": 100,
+    "snap_distance_m": 50,
+    "arrival_radius_m": 5,
+    "qr_accuracy_m": 3,
+    "manual_accuracy_m": 10,
+    "step_length_m": 0.7,
+    "drift_per_meter": 0.3,
+    "heading_max_age_ms": 5000,
+    "measurement_max_age_ms": 15000,
+    "marker_snap_m": 10,
+    "route_window_m": 6,
+    "heading_tolerance_deg": 60,
+    "arrival_samples": 2,
+    "arrival_dwell_ms": 500,
+    "gps_max_accuracy_m": 30,
+    "gps_progress_accuracy_m": 10,
+    "gps_arrival_accuracy_m": 4,
+    "reroute_gps_accuracy_m": 10,
+    "reroute_distance_m": 15
+  },
+  "samples": [
+    {
+      "time": 1797335365649,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335365642
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335366679,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335366678
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335367702,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335367702
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335369076,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335369076
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335370760,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335370760
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335371790,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335371789
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335372263,
+      "decision": {
+        "time": 6622.5999999940395,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 469,
+        "accuracy": 3,
+        "stepAge": null,
+        "courseAge": null,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335372336,
+      "decision": {
+        "time": 6696.5999999940395,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 547,
+        "accuracy": 3,
+        "stepAge": null,
+        "courseAge": null,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335372559,
+      "decision": {
+        "time": 6918.9000000059605,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 769,
+        "accuracy": 3,
+        "stepAge": null,
+        "courseAge": null,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335372801,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335372801
+      },
+      "person": [
+        59.615,
+        36.287
+      ]
+    },
+    {
+      "time": 1797335372863,
+      "decision": {
+        "time": 7223.5999999940395,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 61,
+        "accuracy": 3,
+        "stepAge": null,
+        "courseAge": null,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335372979,
+      "person": [
+        59.615,
+        36.28700629525124
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335373025,
+      "decision": {
+        "time": 7385.4000000059605,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 222,
+        "accuracy": 3,
+        "stepAge": 45,
+        "courseAge": 45,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335373461,
+      "person": [
+        59.615,
+        36.28701259050248
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335373507,
+      "decision": {
+        "time": 7867.4000000059605,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 706,
+        "accuracy": 3,
+        "stepAge": 46,
+        "courseAge": 46,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335373546,
+      "decision": {
+        "time": 7906.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 745,
+        "accuracy": 3,
+        "stepAge": 85,
+        "courseAge": 85,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335373804,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335373803
+      },
+      "person": [
+        59.615,
+        36.28701259050248
+      ]
+    },
+    {
+      "time": 1797335373867,
+      "decision": {
+        "time": 8227.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 0,
+        "confirmed": 0,
+        "source": "waiting",
+        "gpsAge": 64,
+        "accuracy": 3,
+        "stepAge": 406,
+        "courseAge": 406,
+        "position": "matched",
+        "offset": 0,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335373962,
+      "person": [
+        59.615,
+        36.28701888575372
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335374023,
+      "decision": {
+        "time": 8383.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 2.0859213113260373,
+        "confirmed": 0.03476537812356006,
+        "source": "dr",
+        "gpsAge": 219,
+        "accuracy": 3,
+        "stepAge": 61,
+        "courseAge": 61,
+        "position": "matched",
+        "offset": 0.25611889140262833,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335374434,
+      "person": [
+        59.615,
+        36.28702518100496
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335374616,
+      "decision": {
+        "time": 8975.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 2.7812284151013826,
+        "confirmed": 0.046353837498080065,
+        "source": "dr",
+        "gpsAge": 812,
+        "accuracy": 3,
+        "stepAge": 181,
+        "courseAge": 181,
+        "position": "matched",
+        "offset": 0.3414918414259341,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335374902,
+      "person": [
+        59.615,
+        36.287031476256196
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335374903,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335374903
+      },
+      "person": [
+        59.615,
+        36.287031476256196
+      ]
+    },
+    {
+      "time": 1797335374909,
+      "decision": {
+        "time": 9269.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 2.7812284151013826,
+        "confirmed": 0.046353837498080065,
+        "source": "dr",
+        "gpsAge": 6,
+        "accuracy": 3,
+        "stepAge": 475,
+        "courseAge": 475,
+        "position": "matched",
+        "offset": 0.3414918414259341,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335374960,
+      "decision": {
+        "time": 9320,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 3.476535518876729,
+        "confirmed": 0.057942296872600094,
+        "source": "dr",
+        "gpsAge": 56,
+        "accuracy": 3,
+        "stepAge": 58,
+        "courseAge": 58,
+        "position": "matched",
+        "offset": 0.4268647847727336,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335375439,
+      "person": [
+        59.615,
+        36.287037771507435
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335375515,
+      "decision": {
+        "time": 9875.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 4.171842622652075,
+        "confirmed": 0.06953075624712012,
+        "source": "dr",
+        "gpsAge": 612,
+        "accuracy": 3,
+        "stepAge": 76,
+        "courseAge": 76,
+        "position": "matched",
+        "offset": 0.5122377208061623,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335375681,
+      "decision": {
+        "time": 10041.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 4.171842622652075,
+        "confirmed": 0.06953075624712012,
+        "source": "dr",
+        "gpsAge": 778,
+        "accuracy": 3,
+        "stepAge": 242,
+        "courseAge": 242,
+        "position": "matched",
+        "offset": 0.5122377208061623,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335376012,
+      "person": [
+        59.615,
+        36.287044066758675
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335376013,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335376013
+      },
+      "person": [
+        59.615,
+        36.287044066758675
+      ]
+    },
+    {
+      "time": 1797335376062,
+      "decision": {
+        "time": 10422.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 4.86714972642742,
+        "confirmed": 0.08111921562164012,
+        "source": "dr",
+        "gpsAge": 49,
+        "accuracy": 3,
+        "stepAge": 50,
+        "courseAge": 50,
+        "position": "matched",
+        "offset": 0.5976106501630752,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335376515,
+      "person": [
+        59.615,
+        36.287050362009914
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335376605,
+      "decision": {
+        "time": 10964.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 5.562456830202765,
+        "confirmed": 0.09270767499616013,
+        "source": "dr",
+        "gpsAge": 591,
+        "accuracy": 3,
+        "stepAge": 89,
+        "courseAge": 89,
+        "position": "matched",
+        "offset": 0.6829835728434677,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335376995,
+      "person": [
+        59.615,
+        36.287056657261154
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335377069,
+      "decision": {
+        "time": 11429.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 6.257763933978112,
+        "confirmed": 0.10429613437068017,
+        "source": "dr",
+        "gpsAge": 1055,
+        "accuracy": 3,
+        "stepAge": 73,
+        "courseAge": 73,
+        "position": "matched",
+        "offset": 0.768356488847335,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335377101,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335377101
+      },
+      "person": [
+        59.615,
+        36.287056657261154
+      ]
+    },
+    {
+      "time": 1797335377147,
+      "decision": {
+        "time": 11507.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 6.257763933978112,
+        "confirmed": 0.10429613437068017,
+        "source": "dr",
+        "gpsAge": 46,
+        "accuracy": 3,
+        "stepAge": 152,
+        "courseAge": 152,
+        "position": "matched",
+        "offset": 0.768356488847335,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335377511,
+      "person": [
+        59.615,
+        36.28706295251239
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335377596,
+      "decision": {
+        "time": 11956.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 6.953071037753458,
+        "confirmed": 0.11588459374520019,
+        "source": "dr",
+        "gpsAge": 495,
+        "accuracy": 3,
+        "stepAge": 85,
+        "courseAge": 85,
+        "position": "matched",
+        "offset": 0.8537293975378129,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335378015,
+      "person": [
+        59.615,
+        36.28706924776363
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335378113,
+      "decision": {
+        "time": 12473.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 7.648378141528804,
+        "confirmed": 0.1274730531197202,
+        "source": "dr",
+        "gpsAge": 1012,
+        "accuracy": 3,
+        "stepAge": 98,
+        "courseAge": 98,
+        "position": "matched",
+        "offset": 0.9391022995517557,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335378114,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335378114
+      },
+      "person": [
+        59.615,
+        36.28706924776363
+      ]
+    },
+    {
+      "time": 1797335378189,
+      "decision": {
+        "time": 12549.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 7.648378141528804,
+        "confirmed": 0.1274730531197202,
+        "source": "dr",
+        "gpsAge": 75,
+        "accuracy": 3,
+        "stepAge": 174,
+        "courseAge": 174,
+        "position": "matched",
+        "offset": 0.9391022995517557,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335378524,
+      "person": [
+        59.615,
+        36.28707554301487
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335378639,
+      "decision": {
+        "time": 12998.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 8.34368524530415,
+        "confirmed": 0.13906151249424023,
+        "source": "dr",
+        "gpsAge": 524,
+        "accuracy": 3,
+        "stepAge": 114,
+        "courseAge": 114,
+        "position": "matched",
+        "offset": 1.0244751948891597,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335379027,
+      "person": [
+        59.615,
+        36.28708183826611
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335379130,
+      "decision": {
+        "time": 13489.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 9.038992349079495,
+        "confirmed": 0.15064997186876022,
+        "source": "dr",
+        "gpsAge": 1015,
+        "accuracy": 3,
+        "stepAge": 103,
+        "courseAge": 103,
+        "position": "matched",
+        "offset": 1.1098480835500195,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335379143,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335379143
+      },
+      "person": [
+        59.615,
+        36.28708183826611
+      ]
+    },
+    {
+      "time": 1797335379247,
+      "decision": {
+        "time": 13607.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 9.038992349079495,
+        "confirmed": 0.15064997186876022,
+        "source": "dr",
+        "gpsAge": 104,
+        "accuracy": 3,
+        "stepAge": 221,
+        "courseAge": 221,
+        "position": "matched",
+        "offset": 1.1098480835500195,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335379586,
+      "person": [
+        59.615,
+        36.28708813351735
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335379620,
+      "decision": {
+        "time": 13979.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 9.73429945285484,
+        "confirmed": 0.16223843124328025,
+        "source": "dr",
+        "gpsAge": 476,
+        "accuracy": 3,
+        "stepAge": 33,
+        "courseAge": 33,
+        "position": "matched",
+        "offset": 1.1952209648974712,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335380098,
+      "person": [
+        59.615,
+        36.28709442876859
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335380157,
+      "decision": {
+        "time": 14517.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 10.429606556630187,
+        "confirmed": 0.17382689061780027,
+        "source": "dr",
+        "gpsAge": 1014,
+        "accuracy": 3,
+        "stepAge": 59,
+        "courseAge": 59,
+        "position": "matched",
+        "offset": 1.28059383956837,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335380205,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335380204
+      },
+      "person": [
+        59.615,
+        36.28709442876859
+      ]
+    },
+    {
+      "time": 1797335380239,
+      "decision": {
+        "time": 14599.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 10.429606556630187,
+        "confirmed": 0.17382689061780027,
+        "source": "dr",
+        "gpsAge": 35,
+        "accuracy": 3,
+        "stepAge": 141,
+        "courseAge": 141,
+        "position": "matched",
+        "offset": 1.28059383956837,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335380567,
+      "decision": {
+        "time": 14926.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 10.429606556630187,
+        "confirmed": 0.17382689061780027,
+        "source": "dr",
+        "gpsAge": 362,
+        "accuracy": 3,
+        "stepAge": 468,
+        "courseAge": 468,
+        "position": "matched",
+        "offset": 1.28059383956837,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335380573,
+      "person": [
+        59.615,
+        36.28710072401983
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335380659,
+      "decision": {
+        "time": 15019.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 11.12491366040553,
+        "confirmed": 0.18541534999232026,
+        "source": "dr",
+        "gpsAge": 455,
+        "accuracy": 3,
+        "stepAge": 86,
+        "courseAge": 86,
+        "position": "matched",
+        "offset": 1.36596670756271,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335381042,
+      "person": [
+        59.615,
+        36.28710701927107
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335381078,
+      "decision": {
+        "time": 15438.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 11.820220764180876,
+        "confirmed": 0.19700380936684028,
+        "source": "dr",
+        "gpsAge": 874,
+        "accuracy": 3,
+        "stepAge": 36,
+        "courseAge": 36,
+        "position": "matched",
+        "offset": 1.4513395688804873,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335381287,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335381287
+      },
+      "person": [
+        59.615,
+        36.28710701927107
+      ]
+    },
+    {
+      "time": 1797335381325,
+      "decision": {
+        "time": 15685.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 11.820220764180876,
+        "confirmed": 0.19700380936684028,
+        "source": "dr",
+        "gpsAge": 38,
+        "accuracy": 3,
+        "stepAge": 283,
+        "courseAge": 283,
+        "position": "matched",
+        "offset": 1.4513395688804873,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335381517,
+      "person": [
+        59.615,
+        36.28711331452231
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335381594,
+      "decision": {
+        "time": 15954.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 12.515527867956225,
+        "confirmed": 0.20859226874136033,
+        "source": "dr",
+        "gpsAge": 307,
+        "accuracy": 3,
+        "stepAge": 77,
+        "courseAge": 77,
+        "position": "matched",
+        "offset": 1.5367124228848377,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335381691,
+      "decision": {
+        "time": 16050.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 12.515527867956225,
+        "confirmed": 0.20859226874136033,
+        "source": "dr",
+        "gpsAge": 403,
+        "accuracy": 3,
+        "stepAge": 173,
+        "courseAge": 173,
+        "position": "matched",
+        "offset": 1.5367124228848377,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335382054,
+      "person": [
+        59.615,
+        36.28711960977355
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335382147,
+      "decision": {
+        "time": 16507.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 13.21083497173157,
+        "confirmed": 0.22018072811588035,
+        "source": "dr",
+        "gpsAge": 860,
+        "accuracy": 3,
+        "stepAge": 94,
+        "courseAge": 94,
+        "position": "matched",
+        "offset": 1.6220852702126158,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335382390,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335382390
+      },
+      "person": [
+        59.615,
+        36.28711960977355
+      ]
+    },
+    {
+      "time": 1797335382533,
+      "decision": {
+        "time": 16892.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 13.21083497173157,
+        "confirmed": 0.22018072811588035,
+        "source": "dr",
+        "gpsAge": 142,
+        "accuracy": 3,
+        "stepAge": 479,
+        "courseAge": 479,
+        "position": "matched",
+        "offset": 1.6220852702126158,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335382539,
+      "person": [
+        59.615,
+        36.28712590502479
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335382646,
+      "decision": {
+        "time": 17005.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 13.906142075506915,
+        "confirmed": 0.23176918749040037,
+        "source": "dr",
+        "gpsAge": 255,
+        "accuracy": 3,
+        "stepAge": 106,
+        "courseAge": 106,
+        "position": "matched",
+        "offset": 1.7074581108638172,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335383063,
+      "person": [
+        59.615,
+        36.28713220027603
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335383099,
+      "decision": {
+        "time": 17458.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 14.601449179282262,
+        "confirmed": 0.2433576468649204,
+        "source": "dr",
+        "gpsAge": 707,
+        "accuracy": 3,
+        "stepAge": 34,
+        "courseAge": 34,
+        "position": "matched",
+        "offset": 1.7928309448384365,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335383391,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335383391
+      },
+      "person": [
+        59.615,
+        36.28713220027603
+      ]
+    },
+    {
+      "time": 1797335383426,
+      "decision": {
+        "time": 17786.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 14.601449179282262,
+        "confirmed": 0.2433576468649204,
+        "source": "dr",
+        "gpsAge": 35,
+        "accuracy": 3,
+        "stepAge": 363,
+        "courseAge": 363,
+        "position": "matched",
+        "offset": 1.7928309448384365,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335383539,
+      "person": [
+        59.615,
+        36.287138495527266
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335383696,
+      "decision": {
+        "time": 18056.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 15.296756283057608,
+        "confirmed": 0.2549461062394404,
+        "source": "dr",
+        "gpsAge": 305,
+        "accuracy": 3,
+        "stepAge": 157,
+        "courseAge": 157,
+        "position": "matched",
+        "offset": 1.878203771499611,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335384116,
+      "person": [
+        59.615,
+        36.287144790778505
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335384225,
+      "decision": {
+        "time": 18584.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 15.992063386832953,
+        "confirmed": 0.26653456561396044,
+        "source": "dr",
+        "gpsAge": 833,
+        "accuracy": 3,
+        "stepAge": 108,
+        "courseAge": 108,
+        "position": "matched",
+        "offset": 1.9635765914841938,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335384495,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335384494
+      },
+      "person": [
+        59.615,
+        36.287144790778505
+      ]
+    },
+    {
+      "time": 1797335384604,
+      "decision": {
+        "time": 18964.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 15.992063386832953,
+        "confirmed": 0.26653456561396044,
+        "source": "dr",
+        "gpsAge": 110,
+        "accuracy": 3,
+        "stepAge": 488,
+        "courseAge": 488,
+        "position": "matched",
+        "offset": 1.9635765914841938,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335384607,
+      "person": [
+        59.615,
+        36.287151086029745
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335384743,
+      "decision": {
+        "time": 19102.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 16.6873704906083,
+        "confirmed": 0.27812302498848046,
+        "source": "dr",
+        "gpsAge": 248,
+        "accuracy": 3,
+        "stepAge": 135,
+        "courseAge": 135,
+        "position": "matched",
+        "offset": 2.0489494047921815,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335385130,
+      "person": [
+        59.615,
+        36.287157381280984
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335385244,
+      "decision": {
+        "time": 19604.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 17.382677594383644,
+        "confirmed": 0.2897114843630004,
+        "source": "dr",
+        "gpsAge": 750,
+        "accuracy": 3,
+        "stepAge": 114,
+        "courseAge": 114,
+        "position": "matched",
+        "offset": 2.1343222114235676,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335385508,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335385508
+      },
+      "person": [
+        59.615,
+        36.287157381280984
+      ]
+    },
+    {
+      "time": 1797335385613,
+      "decision": {
+        "time": 19973.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 17.382677594383644,
+        "confirmed": 0.2897114843630004,
+        "source": "dr",
+        "gpsAge": 105,
+        "accuracy": 3,
+        "stepAge": 483,
+        "courseAge": 483,
+        "position": "matched",
+        "offset": 2.1343222114235676,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335385674,
+      "person": [
+        59.615,
+        36.287163676532224
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335385745,
+      "decision": {
+        "time": 20105.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 18.07798469815899,
+        "confirmed": 0.30129994373752045,
+        "source": "dr",
+        "gpsAge": 237,
+        "accuracy": 3,
+        "stepAge": 71,
+        "courseAge": 71,
+        "position": "matched",
+        "offset": 2.21969501074149,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335386243,
+      "person": [
+        59.615,
+        36.28716997178346
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335386319,
+      "decision": {
+        "time": 20679.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 18.773291801934334,
+        "confirmed": 0.31288840311204047,
+        "source": "dr",
+        "gpsAge": 810,
+        "accuracy": 3,
+        "stepAge": 75,
+        "courseAge": 75,
+        "position": "matched",
+        "offset": 2.305067803382803,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335386516,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335386516
+      },
+      "person": [
+        59.615,
+        36.28716997178346
+      ]
+    },
+    {
+      "time": 1797335386608,
+      "decision": {
+        "time": 20968.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 18.773291801934334,
+        "confirmed": 0.31288840311204047,
+        "source": "dr",
+        "gpsAge": 92,
+        "accuracy": 3,
+        "stepAge": 365,
+        "courseAge": 365,
+        "position": "matched",
+        "offset": 2.305067803382803,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335386800,
+      "person": [
+        59.615,
+        36.2871762670347
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335386877,
+      "decision": {
+        "time": 21237.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 19.46859890570968,
+        "confirmed": 0.3244768624865605,
+        "source": "dr",
+        "gpsAge": 361,
+        "accuracy": 3,
+        "stepAge": 77,
+        "courseAge": 77,
+        "position": "matched",
+        "offset": 2.390440589347501,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335387364,
+      "person": [
+        59.615,
+        36.28718256228594
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335387396,
+      "decision": {
+        "time": 21755.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 20.163906009485025,
+        "confirmed": 0.3360653218610805,
+        "source": "dr",
+        "gpsAge": 879,
+        "accuracy": 3,
+        "stepAge": 31,
+        "courseAge": 31,
+        "position": "matched",
+        "offset": 2.4758133686355794,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335387637,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335387636
+      },
+      "person": [
+        59.615,
+        36.28718256228594
+      ]
+    },
+    {
+      "time": 1797335387678,
+      "decision": {
+        "time": 22038.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 20.163906009485025,
+        "confirmed": 0.3360653218610805,
+        "source": "dr",
+        "gpsAge": 42,
+        "accuracy": 3,
+        "stepAge": 314,
+        "courseAge": 314,
+        "position": "matched",
+        "offset": 2.4758133686355794,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335387907,
+      "person": [
+        59.615,
+        36.28718885753718
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335388005,
+      "decision": {
+        "time": 22364.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 20.859213113260374,
+        "confirmed": 0.34765378123560053,
+        "source": "dr",
+        "gpsAge": 368,
+        "accuracy": 3,
+        "stepAge": 97,
+        "courseAge": 97,
+        "position": "matched",
+        "offset": 2.5611861406101752,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335388427,
+      "person": [
+        59.615,
+        36.28719515278842
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335388490,
+      "decision": {
+        "time": 22850.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 21.554520217035716,
+        "confirmed": 0.3592422406101205,
+        "source": "dr",
+        "gpsAge": 854,
+        "accuracy": 3,
+        "stepAge": 63,
+        "courseAge": 63,
+        "position": "matched",
+        "offset": 2.646558905908143,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335388640,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335388639
+      },
+      "person": [
+        59.615,
+        36.28719515278842
+      ]
+    },
+    {
+      "time": 1797335388812,
+      "decision": {
+        "time": 23172.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 21.554520217035716,
+        "confirmed": 0.3592422406101205,
+        "source": "dr",
+        "gpsAge": 173,
+        "accuracy": 3,
+        "stepAge": 385,
+        "courseAge": 385,
+        "position": "matched",
+        "offset": 2.646558905908143,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335388921,
+      "person": [
+        59.615,
+        36.28720144803966
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335389025,
+      "decision": {
+        "time": 23385.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 22.24982732081106,
+        "confirmed": 0.3708306999846405,
+        "source": "dr",
+        "gpsAge": 386,
+        "accuracy": 3,
+        "stepAge": 104,
+        "courseAge": 104,
+        "position": "matched",
+        "offset": 2.7319316645294762,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335389489,
+      "person": [
+        59.615,
+        36.2872077432909
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335389535,
+      "decision": {
+        "time": 23895.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 22.945134424586406,
+        "confirmed": 0.38241915935916054,
+        "source": "dr",
+        "gpsAge": 896,
+        "accuracy": 3,
+        "stepAge": 46,
+        "courseAge": 46,
+        "position": "matched",
+        "offset": 2.8173044164741703,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335389625,
+      "decision": {
+        "time": 23985.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 22.945134424586406,
+        "confirmed": 0.38241915935916054,
+        "source": "dr",
+        "gpsAge": 986,
+        "accuracy": 3,
+        "stepAge": 136,
+        "courseAge": 136,
+        "position": "matched",
+        "offset": 2.8173044164741703,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335389662,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335389662
+      },
+      "person": [
+        59.615,
+        36.2872077432909
+      ]
+    },
+    {
+      "time": 1797335389811,
+      "decision": {
+        "time": 24170.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 22.945134424586406,
+        "confirmed": 0.38241915935916054,
+        "source": "dr",
+        "gpsAge": 148,
+        "accuracy": 3,
+        "stepAge": 321,
+        "courseAge": 321,
+        "position": "matched",
+        "offset": 2.8173044164741703,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335390027,
+      "person": [
+        59.615,
+        36.28721403854214
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335390105,
+      "decision": {
+        "time": 24465.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 23.64044152836175,
+        "confirmed": 0.39400761873368056,
+        "source": "dr",
+        "gpsAge": 442,
+        "accuracy": 3,
+        "stepAge": 77,
+        "courseAge": 77,
+        "position": "matched",
+        "offset": 2.9026771611053652,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335390707,
+      "person": [
+        59.615,
+        36.28722033379338
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335390707,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335390707
+      },
+      "person": [
+        59.615,
+        36.28722033379338
+      ]
+    },
+    {
+      "time": 1797335390750,
+      "decision": {
+        "time": 25109.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 24.3357486321371,
+        "confirmed": 0.4055960781082006,
+        "source": "dr",
+        "gpsAge": 42,
+        "accuracy": 3,
+        "stepAge": 42,
+        "courseAge": 42,
+        "position": "matched",
+        "offset": 2.9880498990599116,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335391278,
+      "person": [
+        59.615,
+        36.28722662904462
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335391325,
+      "decision": {
+        "time": 25685.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 25.03105573591245,
+        "confirmed": 0.41718453748272066,
+        "source": "dr",
+        "gpsAge": 618,
+        "accuracy": 3,
+        "stepAge": 47,
+        "courseAge": 47,
+        "position": "matched",
+        "offset": 3.073422630337806,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335391669,
+      "decision": {
+        "time": 26029.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 25.03105573591245,
+        "confirmed": 0.41718453748272066,
+        "source": "dr",
+        "gpsAge": 962,
+        "accuracy": 3,
+        "stepAge": 391,
+        "courseAge": 391,
+        "position": "matched",
+        "offset": 3.073422630337806,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335391763,
+      "person": [
+        59.615,
+        36.28723292429586
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335391765,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335391765
+      },
+      "person": [
+        59.615,
+        36.28723292429586
+      ]
+    },
+    {
+      "time": 1797335391849,
+      "decision": {
+        "time": 26208.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 25.726362839687795,
+        "confirmed": 0.4287729968572407,
+        "source": "dr",
+        "gpsAge": 83,
+        "accuracy": 3,
+        "stepAge": 85,
+        "courseAge": 85,
+        "position": "matched",
+        "offset": 3.158795354302183,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335392327,
+      "person": [
+        59.615,
+        36.2872392195471
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335392372,
+      "decision": {
+        "time": 26732.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 26.42166994346314,
+        "confirmed": 0.4403614562317607,
+        "source": "dr",
+        "gpsAge": 607,
+        "accuracy": 3,
+        "stepAge": 45,
+        "courseAge": 45,
+        "position": "matched",
+        "offset": 3.244168071589901,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335392634,
+      "decision": {
+        "time": 26994.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 26.42166994346314,
+        "confirmed": 0.4403614562317607,
+        "source": "dr",
+        "gpsAge": 869,
+        "accuracy": 3,
+        "stepAge": 307,
+        "courseAge": 307,
+        "position": "matched",
+        "offset": 3.244168071589901,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335392854,
+      "person": [
+        59.615,
+        36.287245514798336
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335392855,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335392855
+      },
+      "person": [
+        59.615,
+        36.287245514798336
+      ]
+    },
+    {
+      "time": 1797335392881,
+      "decision": {
+        "time": 27240.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 27.116977047238485,
+        "confirmed": 0.4519499156062807,
+        "source": "dr",
+        "gpsAge": 25,
+        "accuracy": 3,
+        "stepAge": 26,
+        "courseAge": 26,
+        "position": "matched",
+        "offset": 3.3295407822009513,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335393363,
+      "person": [
+        59.615,
+        36.287251810049575
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335393407,
+      "decision": {
+        "time": 27767.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 27.81228415101383,
+        "confirmed": 0.46353837498080075,
+        "source": "dr",
+        "gpsAge": 552,
+        "accuracy": 3,
+        "stepAge": 44,
+        "courseAge": 44,
+        "position": "matched",
+        "offset": 3.41491348613533,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335393786,
+      "decision": {
+        "time": 28146.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 27.81228415101383,
+        "confirmed": 0.46353837498080075,
+        "source": "dr",
+        "gpsAge": 931,
+        "accuracy": 3,
+        "stepAge": 423,
+        "courseAge": 423,
+        "position": "matched",
+        "offset": 3.41491348613533,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335393852,
+      "person": [
+        59.615,
+        36.287258105300815
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335393888,
+      "decision": {
+        "time": 28248.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 28.50759125478918,
+        "confirmed": 0.47512683435532077,
+        "source": "dr",
+        "gpsAge": 1033,
+        "accuracy": 3,
+        "stepAge": 36,
+        "courseAge": 36,
+        "position": "matched",
+        "offset": 3.500286182756175,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335394057,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335394056
+      },
+      "person": [
+        59.615,
+        36.287258105300815
+      ]
+    },
+    {
+      "time": 1797335394233,
+      "decision": {
+        "time": 28593.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 28.50759125478918,
+        "confirmed": 0.47512683435532077,
+        "source": "dr",
+        "gpsAge": 177,
+        "accuracy": 3,
+        "stepAge": 381,
+        "courseAge": 381,
+        "position": "matched",
+        "offset": 3.500286182756175,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335394367,
+      "person": [
+        59.615,
+        36.287264400552054
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335394480,
+      "decision": {
+        "time": 28840.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 29.202898358564525,
+        "confirmed": 0.4867152937298408,
+        "source": "dr",
+        "gpsAge": 424,
+        "accuracy": 3,
+        "stepAge": 113,
+        "courseAge": 113,
+        "position": "matched",
+        "offset": 3.58565887270034,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335394705,
+      "decision": {
+        "time": 29065.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 29.202898358564525,
+        "confirmed": 0.4867152937298408,
+        "source": "dr",
+        "gpsAge": 649,
+        "accuracy": 3,
+        "stepAge": 338,
+        "courseAge": 338,
+        "position": "matched",
+        "offset": 3.58565887270034,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335394922,
+      "person": [
+        59.615,
+        36.287270695803294
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335394947,
+      "decision": {
+        "time": 29307,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 29.89820546233987,
+        "confirmed": 0.4983037531043608,
+        "source": "dr",
+        "gpsAge": 890,
+        "accuracy": 3,
+        "stepAge": 25,
+        "courseAge": 25,
+        "position": "matched",
+        "offset": 3.6710315559678195,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335395179,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335395179
+      },
+      "person": [
+        59.615,
+        36.287270695803294
+      ]
+    },
+    {
+      "time": 1797335395217,
+      "decision": {
+        "time": 29577.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 29.89820546233987,
+        "confirmed": 0.4983037531043608,
+        "source": "dr",
+        "gpsAge": 38,
+        "accuracy": 3,
+        "stepAge": 296,
+        "courseAge": 296,
+        "position": "matched",
+        "offset": 3.6710315559678195,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335395392,
+      "person": [
+        59.615,
+        36.28727699105453
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335395479,
+      "decision": {
+        "time": 29839.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 30.593512566115216,
+        "confirmed": 0.5098922124788808,
+        "source": "dr",
+        "gpsAge": 300,
+        "accuracy": 3,
+        "stepAge": 87,
+        "courseAge": 87,
+        "position": "matched",
+        "offset": 3.756404232558609,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335395675,
+      "decision": {
+        "time": 30035.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 30.593512566115216,
+        "confirmed": 0.5098922124788808,
+        "source": "dr",
+        "gpsAge": 496,
+        "accuracy": 3,
+        "stepAge": 283,
+        "courseAge": 283,
+        "position": "matched",
+        "offset": 3.756404232558609,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335395912,
+      "person": [
+        59.615,
+        36.28728328630577
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335396022,
+      "decision": {
+        "time": 30382.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 31.28881966989056,
+        "confirmed": 0.5214806718534009,
+        "source": "dr",
+        "gpsAge": 843,
+        "accuracy": 3,
+        "stepAge": 111,
+        "courseAge": 111,
+        "position": "matched",
+        "offset": 3.8417769018358454,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335396217,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335396217
+      },
+      "person": [
+        59.615,
+        36.28728328630577
+      ]
+    },
+    {
+      "time": 1797335396307,
+      "decision": {
+        "time": 30666.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 31.28881966989056,
+        "confirmed": 0.5214806718534009,
+        "source": "dr",
+        "gpsAge": 89,
+        "accuracy": 3,
+        "stepAge": 395,
+        "courseAge": 395,
+        "position": "matched",
+        "offset": 3.8417769018358454,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335396444,
+      "person": [
+        59.615,
+        36.28728958155701
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335396489,
+      "decision": {
+        "time": 30849.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 31.984126773665906,
+        "confirmed": 0.5330691312279209,
+        "source": "dr",
+        "gpsAge": 272,
+        "accuracy": 3,
+        "stepAge": 46,
+        "courseAge": 46,
+        "position": "matched",
+        "offset": 3.927149564436383,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335396879,
+      "decision": {
+        "time": 31239.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 31.984126773665906,
+        "confirmed": 0.5330691312279209,
+        "source": "dr",
+        "gpsAge": 662,
+        "accuracy": 3,
+        "stepAge": 436,
+        "courseAge": 436,
+        "position": "matched",
+        "offset": 3.927149564436383,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335396989,
+      "person": [
+        59.615,
+        36.28729587680825
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335397030,
+      "decision": {
+        "time": 31390.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 32.679433877441255,
+        "confirmed": 0.5446575906024409,
+        "source": "dr",
+        "gpsAge": 811,
+        "accuracy": 3,
+        "stepAge": 40,
+        "courseAge": 40,
+        "position": "matched",
+        "offset": 4.012522220360217,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335397344,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335397344
+      },
+      "person": [
+        59.615,
+        36.28729587680825
+      ]
+    },
+    {
+      "time": 1797335397391,
+      "decision": {
+        "time": 31751.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 32.679433877441255,
+        "confirmed": 0.5446575906024409,
+        "source": "dr",
+        "gpsAge": 47,
+        "accuracy": 3,
+        "stepAge": 403,
+        "courseAge": 403,
+        "position": "matched",
+        "offset": 4.012522220360217,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335397482,
+      "person": [
+        59.615,
+        36.28730217205949
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335397597,
+      "decision": {
+        "time": 31957.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 33.3747409812166,
+        "confirmed": 0.5562460499769609,
+        "source": "dr",
+        "gpsAge": 252,
+        "accuracy": 3,
+        "stepAge": 114,
+        "courseAge": 114,
+        "position": "matched",
+        "offset": 4.097894869607341,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335397672,
+      "decision": {
+        "time": 32032,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 33.3747409812166,
+        "confirmed": 0.5562460499769609,
+        "source": "dr",
+        "gpsAge": 327,
+        "accuracy": 3,
+        "stepAge": 189,
+        "courseAge": 189,
+        "position": "matched",
+        "offset": 4.097894869607341,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335398075,
+      "person": [
+        59.615,
+        36.28730846731073
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335398154,
+      "decision": {
+        "time": 32514.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 34.070048084991946,
+        "confirmed": 0.5678345093514809,
+        "source": "dr",
+        "gpsAge": 809,
+        "accuracy": 3,
+        "stepAge": 78,
+        "courseAge": 78,
+        "position": "matched",
+        "offset": 4.183267511540893,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335398466,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335398465
+      },
+      "person": [
+        59.615,
+        36.28730846731073
+      ]
+    },
+    {
+      "time": 1797335398508,
+      "decision": {
+        "time": 32868.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 34.070048084991946,
+        "confirmed": 0.5678345093514809,
+        "source": "dr",
+        "gpsAge": 43,
+        "accuracy": 3,
+        "stepAge": 433,
+        "courseAge": 433,
+        "position": "matched",
+        "offset": 4.183267511540893,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335398604,
+      "decision": {
+        "time": 32964.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 34.070048084991946,
+        "confirmed": 0.5678345093514809,
+        "source": "dr",
+        "gpsAge": 139,
+        "accuracy": 3,
+        "stepAge": 529,
+        "courseAge": 529,
+        "position": "matched",
+        "offset": 4.183267511540893,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335398608,
+      "person": [
+        59.615,
+        36.28731476256197
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335398715,
+      "decision": {
+        "time": 33075.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 34.76535518876729,
+        "confirmed": 0.5794229687260009,
+        "source": "dr",
+        "gpsAge": 250,
+        "accuracy": 3,
+        "stepAge": 107,
+        "courseAge": 107,
+        "position": "matched",
+        "offset": 4.268640146797728,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335399118,
+      "person": [
+        59.615,
+        36.28732105781321
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335399201,
+      "decision": {
+        "time": 33561.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 35.46066229254263,
+        "confirmed": 0.5910114281005209,
+        "source": "dr",
+        "gpsAge": 736,
+        "accuracy": 3,
+        "stepAge": 84,
+        "courseAge": 84,
+        "position": "matched",
+        "offset": 4.354012775377839,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335399583,
+      "decision": {
+        "time": 33943.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 35.46066229254263,
+        "confirmed": 0.5910114281005209,
+        "source": "dr",
+        "gpsAge": 1118,
+        "accuracy": 3,
+        "stepAge": 466,
+        "courseAge": 466,
+        "position": "matched",
+        "offset": 4.354012775377839,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335399585,
+      "person": [
+        59.615,
+        36.28732735306445
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335399586,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335399585
+      },
+      "person": [
+        59.615,
+        36.28732735306445
+      ]
+    },
+    {
+      "time": 1797335399741,
+      "decision": {
+        "time": 34101.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 36.15596939631798,
+        "confirmed": 0.6025998874750409,
+        "source": "dr",
+        "gpsAge": 156,
+        "accuracy": 3,
+        "stepAge": 156,
+        "courseAge": 156,
+        "position": "matched",
+        "offset": 4.439385397281224,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335400186,
+      "person": [
+        59.615,
+        36.28733364831569
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335400228,
+      "decision": {
+        "time": 34587.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 36.85127650009332,
+        "confirmed": 0.6141883468495609,
+        "source": "dr",
+        "gpsAge": 639,
+        "accuracy": 3,
+        "stepAge": 38,
+        "courseAge": 38,
+        "position": "matched",
+        "offset": 4.524758011871018,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335400602,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335400602
+      },
+      "person": [
+        59.615,
+        36.28733364831569
+      ]
+    },
+    {
+      "time": 1797335400638,
+      "decision": {
+        "time": 34998,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 36.85127650009332,
+        "confirmed": 0.6141883468495609,
+        "source": "dr",
+        "gpsAge": 36,
+        "accuracy": 3,
+        "stepAge": 452,
+        "courseAge": 452,
+        "position": "matched",
+        "offset": 4.524758011871018,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335400734,
+      "person": [
+        59.615,
+        36.28733994356693
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335400823,
+      "decision": {
+        "time": 35183.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 37.54658360386867,
+        "confirmed": 0.6257768062240809,
+        "source": "dr",
+        "gpsAge": 221,
+        "accuracy": 3,
+        "stepAge": 89,
+        "courseAge": 89,
+        "position": "matched",
+        "offset": 4.610130619784075,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335401276,
+      "person": [
+        59.615,
+        36.28734623881817
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335401323,
+      "decision": {
+        "time": 35683.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 38.24189070764402,
+        "confirmed": 0.637365265598601,
+        "source": "dr",
+        "gpsAge": 721,
+        "accuracy": 3,
+        "stepAge": 47,
+        "courseAge": 47,
+        "position": "matched",
+        "offset": 4.695503221020391,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335401578,
+      "decision": {
+        "time": 35937.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 38.24189070764402,
+        "confirmed": 0.637365265598601,
+        "source": "dr",
+        "gpsAge": 975,
+        "accuracy": 3,
+        "stepAge": 301,
+        "courseAge": 301,
+        "position": "matched",
+        "offset": 4.695503221020391,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335401631,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335401631
+      },
+      "person": [
+        59.615,
+        36.28734623881817
+      ]
+    },
+    {
+      "time": 1797335401671,
+      "decision": {
+        "time": 36031.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 38.24189070764402,
+        "confirmed": 0.637365265598601,
+        "source": "dr",
+        "gpsAge": 40,
+        "accuracy": 3,
+        "stepAge": 395,
+        "courseAge": 395,
+        "position": "matched",
+        "offset": 4.695503221020391,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335401747,
+      "person": [
+        59.615,
+        36.287352534069406
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335401840,
+      "decision": {
+        "time": 36199.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 38.93719781141936,
+        "confirmed": 0.648953724973121,
+        "source": "dr",
+        "gpsAge": 208,
+        "accuracy": 3,
+        "stepAge": 92,
+        "courseAge": 92,
+        "position": "matched",
+        "offset": 4.780875815579958,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335402240,
+      "person": [
+        59.615,
+        36.287358829320645
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335402282,
+      "decision": {
+        "time": 36642.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 39.63250491519471,
+        "confirmed": 0.660542184347641,
+        "source": "dr",
+        "gpsAge": 651,
+        "accuracy": 3,
+        "stepAge": 42,
+        "courseAge": 42,
+        "position": "matched",
+        "offset": 4.866248402825919,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335402694,
+      "decision": {
+        "time": 37054.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 39.63250491519471,
+        "confirmed": 0.660542184347641,
+        "source": "dr",
+        "gpsAge": 1063,
+        "accuracy": 3,
+        "stepAge": 454,
+        "courseAge": 454,
+        "position": "matched",
+        "offset": 4.866248402825919,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335402799,
+      "person": [
+        59.615,
+        36.287365124571885
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335402800,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335402800
+      },
+      "person": [
+        59.615,
+        36.287365124571885
+      ]
+    },
+    {
+      "time": 1797335402856,
+      "decision": {
+        "time": 37215.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 40.32781201897005,
+        "confirmed": 0.672130643722161,
+        "source": "dr",
+        "gpsAge": 55,
+        "accuracy": 3,
+        "stepAge": 57,
+        "courseAge": 57,
+        "position": "matched",
+        "offset": 4.951620983395124,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335403326,
+      "person": [
+        59.615,
+        36.287371419823124
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335403381,
+      "decision": {
+        "time": 37740.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 41.0231191227454,
+        "confirmed": 0.683719103096681,
+        "source": "dr",
+        "gpsAge": 578,
+        "accuracy": 3,
+        "stepAge": 52,
+        "courseAge": 52,
+        "position": "outside",
+        "offset": 5.036993557287567,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335403800,
+      "person": [
+        59.615,
+        36.28737771507436
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335403801,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335403801
+      },
+      "person": [
+        59.615,
+        36.28737771507436
+      ]
+    },
+    {
+      "time": 1797335403814,
+      "decision": {
+        "time": 38174,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 41.0231191227454,
+        "confirmed": 0.683719103096681,
+        "source": "dr",
+        "gpsAge": 13,
+        "accuracy": 3,
+        "stepAge": 488,
+        "courseAge": 488,
+        "position": "outside",
+        "offset": 5.036993557287567,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335403925,
+      "decision": {
+        "time": 38285.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 41.71842622652075,
+        "confirmed": 0.6953075624712011,
+        "source": "dr",
+        "gpsAge": 124,
+        "accuracy": 3,
+        "stepAge": 125,
+        "courseAge": 125,
+        "position": "outside",
+        "offset": 5.122366124503245,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335404272,
+      "person": [
+        59.615,
+        36.2873840103256
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335404386,
+      "decision": {
+        "time": 38746.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 42.41373333029609,
+        "confirmed": 0.7068960218457211,
+        "source": "dr",
+        "gpsAge": 584,
+        "accuracy": 3,
+        "stepAge": 113,
+        "courseAge": 113,
+        "position": "outside",
+        "offset": 5.207738684405296,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335404692,
+      "decision": {
+        "time": 39052.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 42.41373333029609,
+        "confirmed": 0.7068960218457211,
+        "source": "dr",
+        "gpsAge": 891,
+        "accuracy": 3,
+        "stepAge": 420,
+        "courseAge": 420,
+        "position": "outside",
+        "offset": 5.207738684405296,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335404761,
+      "person": [
+        59.615,
+        36.28739030557684
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335404825,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335404825
+      },
+      "person": [
+        59.615,
+        36.28739030557684
+      ]
+    },
+    {
+      "time": 1797335404868,
+      "decision": {
+        "time": 39227.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 43.10904043407143,
+        "confirmed": 0.718484481220241,
+        "source": "dr",
+        "gpsAge": 42,
+        "accuracy": 3,
+        "stepAge": 106,
+        "courseAge": 106,
+        "position": "outside",
+        "offset": 5.293111237630572,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335404959,
+      "decision": {
+        "time": 39319.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 43.10904043407143,
+        "confirmed": 0.718484481220241,
+        "source": "dr",
+        "gpsAge": 134,
+        "accuracy": 3,
+        "stepAge": 198,
+        "courseAge": 198,
+        "position": "outside",
+        "offset": 5.293111237630572,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335405287,
+      "person": [
+        59.615,
+        36.28739660082808
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335405408,
+      "decision": {
+        "time": 39768.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 43.80434753784678,
+        "confirmed": 0.7300729405947611,
+        "source": "dr",
+        "gpsAge": 582,
+        "accuracy": 3,
+        "stepAge": 120,
+        "courseAge": 120,
+        "position": "outside",
+        "offset": 5.378483784179067,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335405793,
+      "decision": {
+        "time": 40153.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 43.80434753784678,
+        "confirmed": 0.7300729405947611,
+        "source": "dr",
+        "gpsAge": 968,
+        "accuracy": 3,
+        "stepAge": 506,
+        "courseAge": 506,
+        "position": "outside",
+        "offset": 5.378483784179067,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335405795,
+      "person": [
+        59.615,
+        36.28740289607932
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335405932,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335405932
+      },
+      "person": [
+        59.615,
+        36.28740289607932
+      ]
+    },
+    {
+      "time": 1797335405942,
+      "decision": {
+        "time": 40302.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 44.49965464162212,
+        "confirmed": 0.741661399969281,
+        "source": "dr",
+        "gpsAge": 10,
+        "accuracy": 3,
+        "stepAge": 147,
+        "courseAge": 147,
+        "position": "outside",
+        "offset": 5.463856324050779,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335406024,
+      "decision": {
+        "time": 40384.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 44.49965464162212,
+        "confirmed": 0.741661399969281,
+        "source": "dr",
+        "gpsAge": 92,
+        "accuracy": 3,
+        "stepAge": 229,
+        "courseAge": 229,
+        "position": "outside",
+        "offset": 5.463856324050779,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335406325,
+      "person": [
+        59.615,
+        36.28740919133056
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335406495,
+      "decision": {
+        "time": 40855.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 45.19496174539748,
+        "confirmed": 0.7532498593438013,
+        "source": "dr",
+        "gpsAge": 563,
+        "accuracy": 3,
+        "stepAge": 170,
+        "courseAge": 170,
+        "position": "outside",
+        "offset": 5.549228856608846,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335406564,
+      "decision": {
+        "time": 40924.59999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 45.19496174539748,
+        "confirmed": 0.7532498593438013,
+        "source": "dr",
+        "gpsAge": 632,
+        "accuracy": 3,
+        "stepAge": 239,
+        "courseAge": 239,
+        "position": "outside",
+        "offset": 5.549228856608846,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335406913,
+      "person": [
+        59.615,
+        36.2874154865818
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335406990,
+      "decision": {
+        "time": 41349.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 45.89026884917281,
+        "confirmed": 0.7648383187183211,
+        "source": "dr",
+        "gpsAge": 1057,
+        "accuracy": 3,
+        "stepAge": 76,
+        "courseAge": 76,
+        "position": "outside",
+        "offset": 5.63460138249012,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335406990,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335406990
+      },
+      "person": [
+        59.615,
+        36.2874154865818
+      ]
+    },
+    {
+      "time": 1797335407076,
+      "decision": {
+        "time": 41436.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 45.89026884917281,
+        "confirmed": 0.7648383187183211,
+        "source": "dr",
+        "gpsAge": 86,
+        "accuracy": 3,
+        "stepAge": 163,
+        "courseAge": 163,
+        "position": "outside",
+        "offset": 5.63460138249012,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335407394,
+      "person": [
+        59.615,
+        36.28742178183304
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335407513,
+      "decision": {
+        "time": 41873.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 46.58557595294817,
+        "confirmed": 0.7764267780928412,
+        "source": "dr",
+        "gpsAge": 523,
+        "accuracy": 3,
+        "stepAge": 119,
+        "courseAge": 119,
+        "position": "outside",
+        "offset": 5.719973901694593,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335407605,
+      "decision": {
+        "time": 41965.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 46.58557595294817,
+        "confirmed": 0.7764267780928412,
+        "source": "dr",
+        "gpsAge": 615,
+        "accuracy": 3,
+        "stepAge": 211,
+        "courseAge": 211,
+        "position": "outside",
+        "offset": 5.719973901694593,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335407906,
+      "person": [
+        59.615,
+        36.28742807708428
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335407972,
+      "decision": {
+        "time": 42332.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 47.2808830567235,
+        "confirmed": 0.7880152374673611,
+        "source": "dr",
+        "gpsAge": 981,
+        "accuracy": 3,
+        "stepAge": 66,
+        "courseAge": 66,
+        "position": "outside",
+        "offset": 5.805346413585408,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335408006,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335408006
+      },
+      "person": [
+        59.615,
+        36.28742807708428
+      ]
+    },
+    {
+      "time": 1797335408041,
+      "decision": {
+        "time": 42401,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 47.2808830567235,
+        "confirmed": 0.7880152374673611,
+        "source": "dr",
+        "gpsAge": 35,
+        "accuracy": 3,
+        "stepAge": 136,
+        "courseAge": 136,
+        "position": "outside",
+        "offset": 5.805346413585408,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335408424,
+      "person": [
+        59.615,
+        36.28743437233552
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335408521,
+      "decision": {
+        "time": 42880.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 47.97619016049886,
+        "confirmed": 0.7996036968418813,
+        "source": "dr",
+        "gpsAge": 514,
+        "accuracy": 3,
+        "stepAge": 96,
+        "courseAge": 96,
+        "position": "outside",
+        "offset": 5.890718918799416,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335408606,
+      "decision": {
+        "time": 42966.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 47.97619016049886,
+        "confirmed": 0.7996036968418813,
+        "source": "dr",
+        "gpsAge": 600,
+        "accuracy": 3,
+        "stepAge": 182,
+        "courseAge": 182,
+        "position": "outside",
+        "offset": 5.890718918799416,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335408934,
+      "person": [
+        59.615,
+        36.28744066758676
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335409057,
+      "decision": {
+        "time": 43417.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 48.6714972642742,
+        "confirmed": 0.8111921562164012,
+        "source": "dr",
+        "gpsAge": 1051,
+        "accuracy": 3,
+        "stepAge": 124,
+        "courseAge": 124,
+        "position": "outside",
+        "offset": 5.976091417336608,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335409065,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335409064
+      },
+      "person": [
+        59.615,
+        36.28744066758676
+      ]
+    },
+    {
+      "time": 1797335409133,
+      "decision": {
+        "time": 43493,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 48.6714972642742,
+        "confirmed": 0.8111921562164012,
+        "source": "dr",
+        "gpsAge": 69,
+        "accuracy": 3,
+        "stepAge": 200,
+        "courseAge": 200,
+        "position": "outside",
+        "offset": 5.976091417336608,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335409438,
+      "person": [
+        59.615,
+        36.287446962838
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335409508,
+      "decision": {
+        "time": 43868,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 49.36680436804955,
+        "confirmed": 0.8227806155909213,
+        "source": "dr",
+        "gpsAge": 443,
+        "accuracy": 3,
+        "stepAge": 69,
+        "courseAge": 69,
+        "position": "outside",
+        "offset": 6.061463909196987,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335409573,
+      "decision": {
+        "time": 43933.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 49.36680436804955,
+        "confirmed": 0.8227806155909213,
+        "source": "dr",
+        "gpsAge": 509,
+        "accuracy": 3,
+        "stepAge": 135,
+        "courseAge": 135,
+        "position": "outside",
+        "offset": 6.061463909196987,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335409918,
+      "person": [
+        59.615,
+        36.287453258089236
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335409990,
+      "decision": {
+        "time": 44350,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 50.0621114718249,
+        "confirmed": 0.8343690749654413,
+        "source": "dr",
+        "gpsAge": 925,
+        "accuracy": 3,
+        "stepAge": 71,
+        "courseAge": 71,
+        "position": "outside",
+        "offset": 6.146836393743685,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335410117,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335410117
+      },
+      "person": [
+        59.615,
+        36.287453258089236
+      ]
+    },
+    {
+      "time": 1797335410185,
+      "decision": {
+        "time": 44544.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 50.0621114718249,
+        "confirmed": 0.8343690749654413,
+        "source": "dr",
+        "gpsAge": 67,
+        "accuracy": 3,
+        "stepAge": 266,
+        "courseAge": 266,
+        "position": "outside",
+        "offset": 6.146836393743685,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335410470,
+      "person": [
+        59.615,
+        36.287459553340476
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335410569,
+      "decision": {
+        "time": 44928.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 50.75741857560024,
+        "confirmed": 0.8459575343399613,
+        "source": "dr",
+        "gpsAge": 451,
+        "accuracy": 3,
+        "stepAge": 98,
+        "courseAge": 98,
+        "position": "outside",
+        "offset": 6.232208871613558,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335410960,
+      "person": [
+        59.615,
+        36.287465848591715
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335411058,
+      "decision": {
+        "time": 45418.5,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 51.45272567937559,
+        "confirmed": 0.8575459937144814,
+        "source": "dr",
+        "gpsAge": 941,
+        "accuracy": 3,
+        "stepAge": 99,
+        "courseAge": 99,
+        "position": "outside",
+        "offset": 6.317581342806598,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335411172,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335411172
+      },
+      "person": [
+        59.615,
+        36.287465848591715
+      ]
+    },
+    {
+      "time": 1797335411269,
+      "decision": {
+        "time": 45628.70000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 51.45272567937559,
+        "confirmed": 0.8575459937144814,
+        "source": "dr",
+        "gpsAge": 96,
+        "accuracy": 3,
+        "stepAge": 309,
+        "courseAge": 309,
+        "position": "outside",
+        "offset": 6.317581342806598,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335411447,
+      "person": [
+        59.615,
+        36.287472143842955
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335411510,
+      "decision": {
+        "time": 45870.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 52.148032783150924,
+        "confirmed": 0.8691344530890012,
+        "source": "dr",
+        "gpsAge": 337,
+        "accuracy": 3,
+        "stepAge": 62,
+        "courseAge": 62,
+        "position": "outside",
+        "offset": 6.4029538073228025,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335411588,
+      "decision": {
+        "time": 45947.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 52.148032783150924,
+        "confirmed": 0.8691344530890012,
+        "source": "dr",
+        "gpsAge": 415,
+        "accuracy": 3,
+        "stepAge": 140,
+        "courseAge": 140,
+        "position": "outside",
+        "offset": 6.4029538073228025,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335411968,
+      "person": [
+        59.615,
+        36.287478439094194
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335412139,
+      "decision": {
+        "time": 46499.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 52.84333988692628,
+        "confirmed": 0.8807229124635214,
+        "source": "dr",
+        "gpsAge": 967,
+        "accuracy": 3,
+        "stepAge": 172,
+        "courseAge": 172,
+        "position": "outside",
+        "offset": 6.48832626452531,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335412280,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335412279
+      },
+      "person": [
+        59.615,
+        36.287478439094194
+      ]
+    },
+    {
+      "time": 1797335412424,
+      "decision": {
+        "time": 46783.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 52.84333988692628,
+        "confirmed": 0.8807229124635214,
+        "source": "dr",
+        "gpsAge": 144,
+        "accuracy": 3,
+        "stepAge": 456,
+        "courseAge": 456,
+        "position": "outside",
+        "offset": 6.48832626452531,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335412541,
+      "person": [
+        59.615,
+        36.28748473434543
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335412676,
+      "decision": {
+        "time": 47036.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 53.53864699070162,
+        "confirmed": 0.8923113718380413,
+        "source": "dr",
+        "gpsAge": 397,
+        "accuracy": 3,
+        "stepAge": 135,
+        "courseAge": 135,
+        "position": "outside",
+        "offset": 6.5736987150509725,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335413083,
+      "person": [
+        59.615,
+        36.28749102959667
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335413149,
+      "decision": {
+        "time": 47509,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 54.23395409447697,
+        "confirmed": 0.9038998312125615,
+        "source": "dr",
+        "gpsAge": 869,
+        "accuracy": 3,
+        "stepAge": 65,
+        "courseAge": 65,
+        "position": "outside",
+        "offset": 6.659071158899786,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335413354,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335413354
+      },
+      "person": [
+        59.615,
+        36.28749102959667
+      ]
+    },
+    {
+      "time": 1797335413421,
+      "decision": {
+        "time": 47781,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 54.23395409447697,
+        "confirmed": 0.9038998312125615,
+        "source": "dr",
+        "gpsAge": 67,
+        "accuracy": 3,
+        "stepAge": 338,
+        "courseAge": 338,
+        "position": "outside",
+        "offset": 6.659071158899786,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335413550,
+      "person": [
+        59.615,
+        36.28749732484791
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335413594,
+      "decision": {
+        "time": 47953.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 54.23395409447697,
+        "confirmed": 0.9038998312125615,
+        "source": "dr",
+        "gpsAge": 239,
+        "accuracy": 3,
+        "stepAge": 510,
+        "courseAge": 510,
+        "position": "outside",
+        "offset": 6.659071158899786,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335413688,
+      "decision": {
+        "time": 48047.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 54.92926119825231,
+        "confirmed": 0.9154882905870814,
+        "source": "dr",
+        "gpsAge": 333,
+        "accuracy": 3,
+        "stepAge": 137,
+        "courseAge": 137,
+        "position": "outside",
+        "offset": 6.7444435960717435,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335414065,
+      "person": [
+        59.615,
+        36.28750362009915
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335414148,
+      "decision": {
+        "time": 48507.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 55.62456830202766,
+        "confirmed": 0.9270767499616015,
+        "source": "dr",
+        "gpsAge": 793,
+        "accuracy": 3,
+        "stepAge": 82,
+        "courseAge": 82,
+        "position": "outside",
+        "offset": 6.829816025929984,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335414431,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335414431
+      },
+      "person": [
+        59.615,
+        36.28750362009915
+      ]
+    },
+    {
+      "time": 1797335414486,
+      "decision": {
+        "time": 48846.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 55.62456830202766,
+        "confirmed": 0.9270767499616015,
+        "source": "dr",
+        "gpsAge": 55,
+        "accuracy": 3,
+        "stepAge": 421,
+        "courseAge": 421,
+        "position": "outside",
+        "offset": 6.829816025929984,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335414561,
+      "decision": {
+        "time": 48920.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 55.62456830202766,
+        "confirmed": 0.9270767499616015,
+        "source": "dr",
+        "gpsAge": 129,
+        "accuracy": 3,
+        "stepAge": 495,
+        "courseAge": 495,
+        "position": "outside",
+        "offset": 6.829816025929984,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335414603,
+      "person": [
+        59.615,
+        36.28750991535039
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335414667,
+      "decision": {
+        "time": 49027,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 56.319875405803,
+        "confirmed": 0.9386652093361214,
+        "source": "dr",
+        "gpsAge": 235,
+        "accuracy": 3,
+        "stepAge": 63,
+        "courseAge": 63,
+        "position": "outside",
+        "offset": 6.91518844911136,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335415098,
+      "person": [
+        59.615,
+        36.28751621060163
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335415257,
+      "decision": {
+        "time": 49617,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 57.01518250957836,
+        "confirmed": 0.9502536687106415,
+        "source": "dr",
+        "gpsAge": 825,
+        "accuracy": 3,
+        "stepAge": 158,
+        "courseAge": 158,
+        "position": "outside",
+        "offset": 7.000560865615871,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335415463,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335415463
+      },
+      "person": [
+        59.615,
+        36.28751621060163
+      ]
+    },
+    {
+      "time": 1797335415556,
+      "decision": {
+        "time": 49916.20000000298,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 57.01518250957836,
+        "confirmed": 0.9502536687106415,
+        "source": "dr",
+        "gpsAge": 93,
+        "accuracy": 3,
+        "stepAge": 458,
+        "courseAge": 458,
+        "position": "outside",
+        "offset": 7.000560865615871,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335415639,
+      "person": [
+        59.615,
+        36.28752250585287
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335415643,
+      "decision": {
+        "time": 50003.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 57.01518250957836,
+        "confirmed": 0.9502536687106415,
+        "source": "dr",
+        "gpsAge": 180,
+        "accuracy": 3,
+        "stepAge": 545,
+        "courseAge": 545,
+        "position": "outside",
+        "offset": 7.000560865615871,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335415702,
+      "decision": {
+        "time": 50062.09999999404,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 57.710489613353694,
+        "confirmed": 0.9618421280851615,
+        "source": "dr",
+        "gpsAge": 239,
+        "accuracy": 3,
+        "stepAge": 63,
+        "courseAge": 63,
+        "position": "outside",
+        "offset": 7.0859332754435025,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335416106,
+      "person": [
+        59.615,
+        36.28752880110411
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335416205,
+      "decision": {
+        "time": 50564.90000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 58.40579671712905,
+        "confirmed": 0.9734305874596816,
+        "source": "dr",
+        "gpsAge": 741,
+        "accuracy": 3,
+        "stepAge": 98,
+        "courseAge": 98,
+        "position": "outside",
+        "offset": 7.1713056779574025,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335416473,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335416473
+      },
+      "person": [
+        59.615,
+        36.28752880110411
+      ]
+    },
+    {
+      "time": 1797335416560,
+      "decision": {
+        "time": 50920,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 58.40579671712905,
+        "confirmed": 0.9734305874596816,
+        "source": "dr",
+        "gpsAge": 87,
+        "accuracy": 3,
+        "stepAge": 454,
+        "courseAge": 454,
+        "position": "outside",
+        "offset": 7.1713056779574025,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335416624,
+      "person": [
+        59.615,
+        36.28753509635535
+      ],
+      "compass": 7,
+      "motion": true
+    },
+    {
+      "time": 1797335416657,
+      "decision": {
+        "time": 51017.29999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 58.40579671712905,
+        "confirmed": 0.9734305874596816,
+        "source": "dr",
+        "gpsAge": 184,
+        "accuracy": 3,
+        "stepAge": 551,
+        "courseAge": 551,
+        "position": "outside",
+        "offset": 7.1713056779574025,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335416721,
+      "decision": {
+        "time": 51081.40000000596,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 59.101103820904385,
+        "confirmed": 0.9850190468342015,
+        "source": "dr",
+        "gpsAge": 248,
+        "accuracy": 3,
+        "stepAge": 97,
+        "courseAge": 97,
+        "position": "outside",
+        "offset": 7.25667807379442,
+        "limit": 5,
+        "decision": "step",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335417477,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335417477
+      },
+      "person": [
+        59.615,
+        36.28753509635535
+      ]
+    },
+    {
+      "time": 1797335417573,
+      "decision": {
+        "time": 51932.79999999702,
+        "step": 0,
+        "nextStep": 0,
+        "floor": 0,
+        "along": 59.101103820904385,
+        "confirmed": 0.9850190468342015,
+        "source": "dr",
+        "gpsAge": 95,
+        "accuracy": 3,
+        "stepAge": 948,
+        "courseAge": 948,
+        "position": "outside",
+        "offset": 7.25667807379442,
+        "limit": 5,
+        "decision": "hold",
+        "arrived": false,
+        "repeated": false,
+        "pending": false
+      }
+    },
+    {
+      "time": 1797335418505,
+      "mode": "fixed",
+      "reading": {
+        "lat": 36.287,
+        "lng": 59.67078481307377,
+        "accuracy": 3,
+        "timestamp": 1797335418505
+      },
+      "person": [
+        59.615,
+        36.28753509635535
+      ]
+    }
+  ],
+  "log": [
+    {
+      "time": "2026-12-15T11:49:25.650Z",
+      "message": "بارگذاری · مستقیم آزمایشی"
+    },
+    {
+      "time": "2026-12-15T11:49:25.662Z",
+      "message": "بارگذاری"
+    },
+    {
+      "time": "2026-12-15T11:49:29.454Z",
+      "message": "مسیر برنامه به‌روز شد"
+    },
+    {
+      "time": "2026-12-15T11:49:29.460Z",
+      "message": "مسیر برنامه به‌روز شد"
+    },
+    {
+      "time": "2026-12-15T11:49:29.731Z",
+      "message": "پیش‌نمایش"
+    },
+    {
+      "time": "2026-12-15T11:49:31.276Z",
+      "message": "تأیید مبدأ"
+    },
+    {
+      "time": "2026-12-15T11:49:32.263Z",
+      "message": "انتظار · hold · matched · ۰ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:32.339Z",
+      "message": "مسیریابی"
+    },
+    {
+      "time": "2026-12-15T11:49:34.024Z",
+      "message": "قدم · step · matched · ۲٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:34.910Z",
+      "message": "قدم · hold · matched · ۲٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:34.960Z",
+      "message": "قدم · step · matched · ۳٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:35.682Z",
+      "message": "قدم · hold · matched · ۴٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:36.062Z",
+      "message": "قدم · step · matched · ۴٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:37.147Z",
+      "message": "قدم · hold · matched · ۶٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:37.596Z",
+      "message": "قدم · step · matched · ۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:38.190Z",
+      "message": "قدم · hold · matched · ۷٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:38.639Z",
+      "message": "قدم · step · matched · ۸٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:39.248Z",
+      "message": "قدم · hold · matched · ۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:39.621Z",
+      "message": "قدم · step · matched · ۹٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:40.240Z",
+      "message": "قدم · hold · matched · ۱۰٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:40.660Z",
+      "message": "قدم · step · matched · ۱۱٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:41.325Z",
+      "message": "قدم · hold · matched · ۱۱٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:41.594Z",
+      "message": "قدم · step · matched · ۱۲٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:41.691Z",
+      "message": "قدم · hold · matched · ۱۲٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:42.147Z",
+      "message": "قدم · step · matched · ۱۳٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:42.537Z",
+      "message": "قدم · hold · matched · ۱۳٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:42.646Z",
+      "message": "قدم · step · matched · ۱۳٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:43.426Z",
+      "message": "قدم · hold · matched · ۱۴٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:43.697Z",
+      "message": "قدم · step · matched · ۱۵٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:44.605Z",
+      "message": "قدم · hold · matched · ۱۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:44.743Z",
+      "message": "قدم · step · matched · ۱۶٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:45.613Z",
+      "message": "قدم · hold · matched · ۱۷٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:45.746Z",
+      "message": "قدم · step · matched · ۱۸٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:46.609Z",
+      "message": "قدم · hold · matched · ۱۸٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:46.878Z",
+      "message": "قدم · step · matched · ۱۹٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:47.678Z",
+      "message": "قدم · hold · matched · ۲۰٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:48.005Z",
+      "message": "قدم · step · matched · ۲۰٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:48.813Z",
+      "message": "قدم · hold · matched · ۲۱٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:49.025Z",
+      "message": "قدم · step · matched · ۲۲٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:49.625Z",
+      "message": "قدم · hold · matched · ۲۲٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:50.105Z",
+      "message": "قدم · step · matched · ۲۳٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:51.669Z",
+      "message": "قدم · hold · matched · ۲۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:51.849Z",
+      "message": "قدم · step · matched · ۲۵٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:52.635Z",
+      "message": "قدم · hold · matched · ۲۶٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:52.881Z",
+      "message": "قدم · step · matched · ۲۷٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:53.788Z",
+      "message": "قدم · hold · matched · ۲۷٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:53.889Z",
+      "message": "قدم · step · matched · ۲۸٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:54.233Z",
+      "message": "قدم · hold · matched · ۲۸٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:54.481Z",
+      "message": "قدم · step · matched · ۲۹٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:54.706Z",
+      "message": "قدم · hold · matched · ۲۹٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:54.947Z",
+      "message": "قدم · step · matched · ۲۹٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:55.217Z",
+      "message": "قدم · hold · matched · ۲۹٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:55.480Z",
+      "message": "قدم · step · matched · ۳۰٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:55.675Z",
+      "message": "قدم · hold · matched · ۳۰٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:56.023Z",
+      "message": "قدم · step · matched · ۳۱٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:56.307Z",
+      "message": "قدم · hold · matched · ۳۱٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:56.490Z",
+      "message": "قدم · step · matched · ۳۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:56.880Z",
+      "message": "قدم · hold · matched · ۳۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:57.030Z",
+      "message": "قدم · step · matched · ۳۲٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:57.391Z",
+      "message": "قدم · hold · matched · ۳۲٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:57.598Z",
+      "message": "قدم · step · matched · ۳۳٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:57.672Z",
+      "message": "قدم · hold · matched · ۳۳٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:58.155Z",
+      "message": "قدم · step · matched · ۳۴٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:58.508Z",
+      "message": "قدم · hold · matched · ۳۴٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:58.715Z",
+      "message": "قدم · step · matched · ۳۴٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:59.584Z",
+      "message": "قدم · hold · matched · ۳۵٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:49:59.742Z",
+      "message": "قدم · step · matched · ۳۶٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:00.638Z",
+      "message": "قدم · hold · matched · ۳۶٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:00.824Z",
+      "message": "قدم · step · matched · ۳۷٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:01.578Z",
+      "message": "قدم · hold · matched · ۳۸٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:01.840Z",
+      "message": "قدم · step · matched · ۳۸٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:02.694Z",
+      "message": "قدم · hold · matched · ۳۹٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:02.856Z",
+      "message": "قدم · step · matched · ۴۰٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:03.381Z",
+      "message": "قدم · step · outside · ۴۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:03.814Z",
+      "message": "قدم · hold · outside · ۴۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:03.926Z",
+      "message": "قدم · step · outside · ۴۱٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:04.693Z",
+      "message": "قدم · hold · outside · ۴۲٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:04.868Z",
+      "message": "قدم · step · outside · ۴۳٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:04.959Z",
+      "message": "قدم · hold · outside · ۴۳٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:05.408Z",
+      "message": "قدم · step · outside · ۴۳٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:05.794Z",
+      "message": "قدم · hold · outside · ۴۳٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:05.942Z",
+      "message": "قدم · step · outside · ۴۴٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:06.025Z",
+      "message": "قدم · hold · outside · ۴۴٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:06.496Z",
+      "message": "قدم · step · outside · ۴۵٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:06.565Z",
+      "message": "قدم · hold · outside · ۴۵٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:06.990Z",
+      "message": "قدم · step · outside · ۴۵٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:07.076Z",
+      "message": "قدم · hold · outside · ۴۵٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:07.513Z",
+      "message": "قدم · step · outside · ۴۶٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:07.605Z",
+      "message": "قدم · hold · outside · ۴۶٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:07.972Z",
+      "message": "قدم · step · outside · ۴۷٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:08.041Z",
+      "message": "قدم · hold · outside · ۴۷٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:08.521Z",
+      "message": "قدم · step · outside · ۴۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:08.606Z",
+      "message": "قدم · hold · outside · ۴۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:09.057Z",
+      "message": "قدم · step · outside · ۴۸٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:09.133Z",
+      "message": "قدم · hold · outside · ۴۸٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:09.508Z",
+      "message": "قدم · step · outside · ۴۹٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:09.573Z",
+      "message": "قدم · hold · outside · ۴۹٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:09.990Z",
+      "message": "قدم · step · outside · ۵۰٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:10.185Z",
+      "message": "قدم · hold · outside · ۵۰٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:10.569Z",
+      "message": "قدم · step · outside · ۵۰٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:11.269Z",
+      "message": "قدم · hold · outside · ۵۱٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:11.510Z",
+      "message": "قدم · step · outside · ۵۲٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:11.588Z",
+      "message": "قدم · hold · outside · ۵۲٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:12.139Z",
+      "message": "قدم · step · outside · ۵۲٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:12.424Z",
+      "message": "قدم · hold · outside · ۵۲٫۸ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:12.676Z",
+      "message": "قدم · step · outside · ۵۳٫۵ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:13.421Z",
+      "message": "قدم · hold · outside · ۵۴٫۲ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:13.688Z",
+      "message": "قدم · step · outside · ۵۴٫۹ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:14.486Z",
+      "message": "قدم · hold · outside · ۵۵٫۶ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:14.667Z",
+      "message": "قدم · step · outside · ۵۶٫۳ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:15.556Z",
+      "message": "قدم · hold · outside · ۵۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:15.702Z",
+      "message": "قدم · step · outside · ۵۷٫۷ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:16.560Z",
+      "message": "قدم · hold · outside · ۵۸٫۴ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:16.721Z",
+      "message": "قدم · step · outside · ۵۹٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:16.890Z",
+      "message": "تأیید رسیدن"
+    },
+    {
+      "time": "2026-12-15T11:50:17.573Z",
+      "message": "قدم · hold · outside · ۵۹٫۱ متر"
+    },
+    {
+      "time": "2026-12-15T11:50:18.322Z",
+      "message": "رسیده"
+    }
+  ]
+}

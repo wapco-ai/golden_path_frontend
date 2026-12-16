@@ -1,0 +1,386 @@
+{
+  "routes": [
+    {
+      "time": 1797374810664,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.287584894775804,
+          "lon": 59.612974875641896,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.286858455319276,
+          "lon": 59.613232367706644,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "ms": 20934,
+      "status": 200,
+      "source": "computed",
+      "distance": 83.88561926118766,
+      "areas": [
+        {
+          "name": "صحن پیامبر اعظم",
+          "areaId": 1001215
+        }
+      ],
+      "line": [
+        [
+          59.612974876,
+          36.287584895
+        ],
+        [
+          59.613232368,
+          36.286858455
+        ]
+      ]
+    },
+    {
+      "time": 1797374832400,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.286858455319276,
+          "lon": 59.613232367706644,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.287584894775804,
+          "lon": 59.612974875641896,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "ms": 23704,
+      "status": 200,
+      "source": "computed",
+      "distance": 83.88561926118766,
+      "areas": [
+        {
+          "name": "صحن پیامبر اعظم",
+          "areaId": 1001215
+        }
+      ],
+      "line": [
+        [
+          59.613232368,
+          36.286858455
+        ],
+        [
+          59.612974876,
+          36.287584895
+        ]
+      ]
+    },
+    {
+      "time": 1797374888887,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.28691034407679,
+          "lon": 59.61361324138633,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.287584894775804,
+          "lon": 59.612974875641896,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "ms": 27840,
+      "status": 200,
+      "source": "computed",
+      "distance": 94.32087749423495,
+      "areas": [
+        {
+          "name": "صحن پیامبر اعظم",
+          "areaId": 1001215
+        }
+      ],
+      "line": [
+        [
+          59.613613241,
+          36.286910344
+        ],
+        [
+          59.612974876,
+          36.287584895
+        ]
+      ]
+    },
+    {
+      "time": 1797374954665,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.28691034407679,
+          "lon": 59.61361324138633,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "error": {
+        "errorText": "net::ERR_ABORTED"
+      }
+    },
+    {
+      "time": 1797375027644,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "both",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.28691034407679,
+          "lon": 59.61361324138633,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "ms": 4172,
+      "status": 500
+    }
+  ],
+  "checks": [
+    {
+      "label": "A-B",
+      "t": 1797374832265,
+      "ver": 1,
+      "person": [
+        59.612974876,
+        36.287584895
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 84.00876191948021,
+      "heading": 164.05454308234573,
+      "destinationBearing": 164.05454308234573,
+      "offset": 0,
+      "personAlong": 0,
+      "steps": null,
+      "progress": null,
+      "gps": "36.2875849, 59.6129749",
+      "requests": "۱"
+    },
+    {
+      "label": "B-A",
+      "t": 1797374856865,
+      "ver": 2,
+      "person": [
+        59.613232368,
+        36.286858455
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 84.00876191948021,
+      "heading": 344.0546954746687,
+      "destinationBearing": 344.0546954746687,
+      "offset": 0,
+      "personAlong": 0,
+      "steps": null,
+      "progress": null,
+      "gps": "36.2868585, 59.6132324",
+      "requests": "۲"
+    },
+    {
+      "label": "C-A",
+      "t": 1797374918084,
+      "ver": 3,
+      "person": [
+        59.613613241,
+        36.286910344
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 94.33836616427581,
+      "heading": 322.6631023343602,
+      "destinationBearing": 322.6631023343602,
+      "offset": 0,
+      "personAlong": 0,
+      "steps": null,
+      "progress": null,
+      "gps": "36.2869103, 59.6136132",
+      "requests": "۳"
+    }
+  ],
+  "errors": [],
+  "start": "2026-12-15T22:46:43.958Z",
+  "backgroundTiles": "blocked in test browser",
+  "policy": {
+    "gps_enabled": true,
+    "warning_uncertainty_m": 100,
+    "snap_distance_m": 50,
+    "arrival_radius_m": 5,
+    "qr_accuracy_m": 3,
+    "manual_accuracy_m": 10,
+    "step_length_m": 0.7,
+    "drift_per_meter": 0.3,
+    "heading_max_age_ms": 5000,
+    "measurement_max_age_ms": 15000,
+    "marker_snap_m": 10,
+    "route_window_m": 6,
+    "heading_tolerance_deg": 60,
+    "arrival_samples": 2,
+    "arrival_dwell_ms": 500,
+    "gps_max_accuracy_m": 30,
+    "gps_progress_accuracy_m": 10,
+    "gps_arrival_accuracy_m": 4,
+    "reroute_gps_accuracy_m": 10,
+    "reroute_distance_m": 15
+  },
+  "failure": "Timed out: async()=>await nRoutes()>v",
+  "commits": [
+    {
+      "t": 1797374831516,
+      "ver": 1,
+      "person": [
+        59.612974876,
+        36.287584895
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 84.00876191948021,
+      "heading": 164.05454308234573,
+      "destinationBearing": 164.05454308234573,
+      "offset": 0,
+      "personAlong": 0,
+      "steps": null,
+      "progress": null,
+      "gps": "36.2875849, 59.6129749",
+      "requests": "۱",
+      "start": [
+        59.612974876,
+        36.287584895
+      ],
+      "end": [
+        59.613232368,
+        36.286858455
+      ],
+      "length": 84.00876191948021,
+      "appOrigin": [
+        36.287584894775804,
+        59.612974875641896
+      ]
+    },
+    {
+      "t": 1797374856052,
+      "ver": 2,
+      "person": [
+        59.613232368,
+        36.286858455
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 84.00876191948021,
+      "heading": 344.0546954746687,
+      "destinationBearing": 344.0546954746687,
+      "offset": 0,
+      "personAlong": 0,
+      "steps": null,
+      "progress": null,
+      "gps": "36.2868585, 59.6132324",
+      "requests": "۲",
+      "start": [
+        59.613232368,
+        36.286858455
+      ],
+      "end": [
+        59.612974876,
+        36.287584895
+      ],
+      "length": 84.00876191948021,
+      "appOrigin": [
+        36.286858455319276,
+        59.613232367706644
+      ]
+    },
+    {
+      "t": 1797374916483,
+      "ver": 3,
+      "person": [
+        59.613613241,
+        36.286910344
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 94.33836616427581,
+      "heading": 322.6631023343602,
+      "destinationBearing": 322.6631023343602,
+      "offset": 0,
+      "personAlong": 0,
+      "steps": null,
+      "progress": null,
+      "gps": "36.2869103, 59.6136132",
+      "requests": "۳",
+      "start": [
+        59.613613241,
+        36.286910344
+      ],
+      "end": [
+        59.612974876,
+        36.287584895
+      ],
+      "length": 94.33836616427581,
+      "appOrigin": [
+        36.28691034407679,
+        59.61361324138633
+      ]
+    }
+  ],
+  "sameSession": true
+}

@@ -1,0 +1,6212 @@
+{
+  "date": "2026-12-15",
+  "environment": "local",
+  "config": {
+    "policy": {
+      "gps_enabled": true,
+      "marker_snap_m": 10,
+      "qr_accuracy_m": 3,
+      "step_length_m": 0.7,
+      "route_window_m": 6,
+      "arrival_samples": 2,
+      "drift_per_meter": 0.3,
+      "snap_distance_m": 50,
+      "arrival_dwell_ms": 500,
+      "arrival_radius_m": 5,
+      "manual_accuracy_m": 10,
+      "gps_max_accuracy_m": 30,
+      "heading_max_age_ms": 5000,
+      "reroute_distance_m": 15,
+      "heading_tolerance_deg": 60,
+      "warning_uncertainty_m": 100,
+      "gps_arrival_accuracy_m": 4,
+      "measurement_max_age_ms": 15000,
+      "reroute_gps_accuracy_m": 10,
+      "gps_progress_accuracy_m": 10
+    },
+    "options_version": 1,
+    "options": {
+      "reroute_samples": 2,
+      "max_alternatives": 2,
+      "reroute_dwell_ms": 1500,
+      "guidance_image_kb": 2048,
+      "map_label_radius_m": 50,
+      "guidance_max_images": 4,
+      "reroute_cooldown_ms": 8000,
+      "gps_recovery_samples": 3,
+      "calibration_min_steps": 20,
+      "heading_stability_deg": 30,
+      "calibration_error_ratio": 0.15,
+      "calibration_max_turn_deg": 15,
+      "heading_recovery_samples": 3,
+      "guidance_default_radius_m": 100,
+      "calibrated_drift_per_meter": 0.15,
+      "calibration_max_accuracy_m": 3,
+      "calibration_min_distance_m": 20,
+      "calibration_min_duration_ms": 8000,
+      "calibration_stride_tolerance": 0.15,
+      "guidance_local_north_offset_deg": 49
+    },
+    "capabilities": {
+      "guidance": {
+        "max_kb": 5120,
+        "max_images": 4,
+        "extensions": [
+          "jpg",
+          "jpeg",
+          "png",
+          "webp"
+        ]
+      },
+      "floors": {
+        "map": [
+          0,
+          -1
+        ],
+        "culture": [
+          0,
+          -1
+        ],
+        "guidance": [
+          0,
+          -1
+        ],
+        "share": [
+          0,
+          -1
+        ]
+      },
+      "dashboard_today": true
+    },
+    "version": 20,
+    "walk_speed_mps": 1.2
+  },
+  "columns": [
+    "ردیف",
+    "سناریوی انتخاب مبدأ",
+    "قبل از اصلاح",
+    "بعد از اصلاح",
+    "تأیید در آزمون",
+    "ریسک باقی‌مانده یا محدودیت"
+  ],
+  "rows": [
+    {
+      "id": 1,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۱",
+        "QR معتبر و GPS منطبق",
+        "QR، بدون سؤال",
+        "QR، بدون سؤال",
+        "خیر",
+        "احتمال جابه‌جا شدن برچسب QR وجود دارد."
+      ],
+      "before": {
+        "id": 1,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358695956,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 344
+      },
+      "after": {
+        "id": 1,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359486045,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 328
+      }
+    },
+    {
+      "id": 2,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۲",
+        "QR معتبر و اختلاف GPS تا ۱۰ متر",
+        "QR، بدون سؤال",
+        "QR با وجود اختلاف ۸ متر",
+        "خیر",
+        "کاربر ممکن است پس از اسکن جابه‌جا شود."
+      ],
+      "before": {
+        "id": 2,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358698002,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61291063750983,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 404
+      },
+      "after": {
+        "id": 2,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359488300,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61291063750983,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 340
+      }
+    },
+    {
+      "id": 3,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۳",
+        "QR معتبر و اختلاف GPS بیش از ۱۰ متر",
+        "QR، بدون سؤال",
+        "QR با وجود اختلاف ۲۰ متر",
+        "خیر",
+        "علت اختلاف GPS با QR مشخص نمی‌شود."
+      ],
+      "before": {
+        "id": 3,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358699944,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61304452377457,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 319
+      },
+      "after": {
+        "id": 3,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359489999,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61304452377457,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 250
+      }
+    },
+    {
+      "id": 4,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۴",
+        "QR معتبر و GPS چند کیلومتر دورتر",
+        "QR، بدون سؤال",
+        "QR با وجود اختلاف ۵ کیلومتر",
+        "خیر",
+        "دقت ظاهری، اصالت GPS دور را اثبات نمی‌کند."
+      ],
+      "before": {
+        "id": 4,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358702293,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.66860732364248,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 242
+      },
+      "after": {
+        "id": 4,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359492045,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.66860732364248,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 421
+      }
+    },
+    {
+      "id": 5,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۵",
+        "QR معتبر و GPS ضعیف",
+        "QR، بدون سؤال",
+        "QR با خطای GPS معادل ۶۵ متر",
+        "خیر",
+        "ضعف GPS در ادامهٔ حرکت باقی می‌ماند."
+      ],
+      "before": {
+        "id": 5,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358704481,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 65,
+          "age": 0
+        },
+        "ms": 323
+      },
+      "after": {
+        "id": 5,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359493757,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 65,
+          "age": 0
+        },
+        "ms": 238
+      }
+    },
+    {
+      "id": 6,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۶",
+        "QR معتبر و GPS قطع یا بدون مجوز",
+        "QR، بدون سؤال",
+        "QR بدون GPS",
+        "خیر",
+        "بعد از شروع، اصلاح خطای قدم‌شماری مرجع GPS ندارد."
+      ],
+      "before": {
+        "id": 6,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358706357,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 228
+      },
+      "after": {
+        "id": 6,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359495333,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 246
+      }
+    },
+    {
+      "id": 7,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۷",
+        "QR معتبر و GPS پرشی",
+        "QR، بدون سؤال",
+        "QR در حضور جهش ۵۰۰ متری",
+        "خیر",
+        "پرش بعد از شروع به مرحلهٔ بعد مربوط است."
+      ],
+      "before": {
+        "id": 7,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358707861,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 356
+      },
+      "after": {
+        "id": 7,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359496986,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 293
+      }
+    },
+    {
+      "id": 8,
+      "group": "QR",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۸",
+        "QR منقضی",
+        "شروع خودکار با GPS نزدیک",
+        "در ۱۱۰۰ ثانیگی، تأیید حضور",
+        "بله",
+        "تأیید اشتباه کاربر همچنان ممکن است."
+      ],
+      "before": {
+        "id": 8,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358710570,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 311
+      },
+      "after": {
+        "id": 8,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 218,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359500161,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "group": "QR",
+      "changed": true,
+      "passed": true,
+      "rule": "انتخاب مجدد",
+      "fields": [
+        "۹",
+        "QR نامعتبر یا حذف‌شده",
+        "با حذف نشان اعتبار، GPS جایگزین شد",
+        "بازگشت به انتخاب مبدأ",
+        "انتخاب مجدد",
+        "حذف روی سرور پس از آخرین اعتبارسنجی ممکن است فوراً دیده نشود."
+      ],
+      "before": {
+        "id": 9,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358712261,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 286
+      },
+      "after": {
+        "id": 9,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 330
+      }
+    },
+    {
+      "id": 10,
+      "group": "QR",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۱۰",
+        "QR دریافتی از لینک غیرحضوری",
+        "شروع خودکار با QR",
+        "برای لینک علامت‌دار، تأیید حضور",
+        "بله",
+        "لینک فاقد نشانهٔ اشتراک می‌تواند از اسکن با دوربین گوشی قابل تشخیص نباشد."
+      ],
+      "before": {
+        "id": 10,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358713097,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 244
+      },
+      "after": {
+        "id": 10,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 299,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359503901,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "group": "QR",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۱۱",
+        "QR معتبر متعلق به طبقه دیگر",
+        "شروع در منفی یک",
+        "QR طبقهٔ منفی یک با نقشهٔ اولیهٔ همکف",
+        "خیر",
+        "طبقه به صحت اطلاعات ثبت‌شدهٔ QR وابسته است."
+      ],
+      "before": {
+        "id": 11,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359004036,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "-1",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": -1,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 366
+      },
+      "after": {
+        "id": 11,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359504446,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "qr"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "-1",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": -1,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 672
+      }
+    },
+    {
+      "id": 12,
+      "group": "QR",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۱۲",
+        "QR با عمر بیشتر از ۱۲۰ ثانیه",
+        "شروع خودکار با QR",
+        "در ۱۲۱ ثانیگی، تأیید حضور",
+        "بله",
+        "پس از دو دقیقه حتی کاربر ثابت باید حضور را تأیید کند."
+      ],
+      "before": {
+        "id": 12,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358610391,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 257
+      },
+      "after": {
+        "id": 12,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "qr",
+          "qrCode": "lab"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 304,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359508178,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۱۳",
+        "GPS دقیق، پایدار و منطبق",
+        "شروع با GPS",
+        "شروع با GPS پس از تأیید هندسه",
+        "خیر",
+        "جابجایی ثابت و کوچک GPS ممکن است پنهان بماند."
+      ],
+      "before": {
+        "id": 13,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358732586,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 386
+      },
+      "after": {
+        "id": 13,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359509363,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61282138&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 646
+      }
+    },
+    {
+      "id": 14,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۱۴",
+        "GPS دقیق، اختلاف ۳ متر، عبور مستقیم مجاز",
+        "GPS روی مسیر قبلی",
+        "GPS و محاسبهٔ مسیر از نقطهٔ جدید",
+        "خیر",
+        "تغییر جزئی مبدأ مستلزم محاسبهٔ دوباره است."
+      ],
+      "before": {
+        "id": 14,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61285485156618
+          },
+          "timestamp": 1797359340361,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61285485156618,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 567
+      },
+      "after": {
+        "id": 14,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61285485156618
+          },
+          "timestamp": 1797359356756,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "مبدأ",
+          "coordinates": [
+            36.28858146,
+            59.61285485156618
+          ],
+          "floor": 0,
+          "source": "gps",
+          "timestamp": 1797359356756,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61285485156618&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61285485156618,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.612854852
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61285485156618,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 20206
+      }
+    },
+    {
+      "id": 15,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۱۵",
+        "GPS دقیق، اختلاف ۵ متر، عبور مستقیم مجاز",
+        "GPS روی مسیر قبلی",
+        "GPS و محاسبهٔ مسیر از نقطهٔ جدید",
+        "خیر",
+        "اختلال شبکه هنگام محاسبهٔ مجدد، تأیید دستی را لازم می‌کند."
+      ],
+      "before": {
+        "id": 15,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.612877165943644
+          },
+          "timestamp": 1797359343954,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.612877165943644,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 469
+      },
+      "after": {
+        "id": 15,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.612877165943644
+          },
+          "timestamp": 1797359373810,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "مبدأ",
+          "coordinates": [
+            36.28858146,
+            59.612877165943644
+          ],
+          "floor": 0,
+          "source": "gps",
+          "timestamp": 1797359373810,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.612877165943644&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.612877165943644,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858145999999,
+          "lon": 59.612877166000004
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.612877165943644,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 10040
+      }
+    },
+    {
+      "id": 16,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۱۶",
+        "GPS دقیق، اختلاف ۹ متر، عبور مستقیم مجاز",
+        "GPS روی مسیر قبلی",
+        "GPS و محاسبهٔ مسیر از نقطهٔ جدید",
+        "خیر",
+        "نوسان نزدیک مرز ۱۰ متر ممکن است تصمیم را تغییر دهد."
+      ],
+      "before": {
+        "id": 16,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61292179469856
+          },
+          "timestamp": 1797359346798,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61292179469856,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 548
+      },
+      "after": {
+        "id": 16,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61292179469856
+          },
+          "timestamp": 1797359393001,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "مبدأ",
+          "coordinates": [
+            36.28858146,
+            59.61292179469856
+          ],
+          "floor": 0,
+          "source": "gps",
+          "timestamp": 1797359393001,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61292179469856&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61292179469856,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.612921795000005
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61292179469856,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 15252
+      }
+    },
+    {
+      "id": 17,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۱۷",
+        "GPS دقیق، اختلاف ۴ متر، پشت دیوار",
+        "شروع خودکار آن‌سوی دیوار",
+        "مبدأ دستی با تأیید، عبور مستقیم رد شد",
+        "بله",
+        "دیوار ثبت‌نشده در نقشه قابل تشخیص نیست."
+      ],
+      "before": {
+        "id": 17,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28772733254262,
+            "lng": 59.615460573091234
+          },
+          "timestamp": 1797359350402,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.287699989,
+            59.615489572
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.287699989,
+          "lon": 59.615489572
+        },
+        "physicalPosition": [
+          59.615489572,
+          36.287699989
+        ],
+        "gps": {
+          "lat": 36.28772733254262,
+          "lng": 59.615460573091234,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 498
+      },
+      "after": {
+        "id": 17,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.287699989,
+            59.615489572
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28772733254262&lon=59.615460573091234&floor=0&from_lat=36.287699989&from_lon=59.615489572&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": false
+            }
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.287699989,
+          "lon": 59.615489572
+        },
+        "physicalPosition": [
+          59.615489572,
+          36.287699989
+        ],
+        "gps": {
+          "lat": 36.28772733254262,
+          "lng": 59.615460573091234,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 1488,
+        "confirmed": {
+          "geo": {
+            "lat": 36.287699989,
+            "lng": 59.615489572
+          },
+          "timestamp": 1797359399292,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 18,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۱۸",
+        "GPS دقیق، اختلاف ۸ متر، رواق جداگانه",
+        "شروع خودکار در فضای دیگر",
+        "مبدأ دستی با تأیید، عبور مستقیم رد شد",
+        "بله",
+        "اتصال آزادِ فاقد مدرک در گراف، به تأیید دستی می‌رسد."
+      ],
+      "before": {
+        "id": 18,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28732443394146,
+            "lng": 59.6152643157264
+          },
+          "timestamp": 1797359354153,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.287341804,
+            59.6151777
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.287341804,
+          "lon": 59.6151777
+        },
+        "physicalPosition": [
+          59.6151777,
+          36.287341804
+        ],
+        "gps": {
+          "lat": 36.28732443394146,
+          "lng": 59.6152643157264,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 1082
+      },
+      "after": {
+        "id": 18,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.287341804,
+            59.6151777
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28732443394146&lon=59.6152643157264&floor=0&from_lat=36.287341804&from_lon=59.6151777&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": false
+            }
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.287341804,
+          "lon": 59.6151777
+        },
+        "physicalPosition": [
+          59.6151777,
+          36.287341804
+        ],
+        "gps": {
+          "lat": 36.28732443394146,
+          "lng": 59.6152643157264,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 1572,
+        "confirmed": {
+          "geo": {
+            "lat": 36.287341804,
+            "lng": 59.6151777
+          },
+          "timestamp": 1797359404933,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 19,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۱۹",
+        "اختلاف زیر ۱۰ متر، وجود مانع داخل همان صحن",
+        "شروع خودکار با وجود مانع",
+        "مبدأ دستی با تأیید، عبور مستقیم رد شد",
+        "بله",
+        "مانع موقت ثبت‌نشده دیده نمی‌شود."
+      ],
+      "before": {
+        "id": 19,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.287944014,
+            "lng": 59.619398902
+          },
+          "timestamp": 1797359360160,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28786296,
+            59.619396191
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28786296,
+          "lon": 59.619396191
+        },
+        "physicalPosition": [
+          59.619396191,
+          36.28786296
+        ],
+        "gps": {
+          "lat": 36.287944014,
+          "lng": 59.619398902,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 425
+      },
+      "after": {
+        "id": 19,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28786296,
+            59.619396191
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.287944014&lon=59.619398902&floor=0&from_lat=36.28786296&from_lon=59.619396191&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": false
+            }
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28786296,
+          "lon": 59.619396191
+        },
+        "physicalPosition": [
+          59.619396191,
+          36.28786296
+        ],
+        "gps": {
+          "lat": 36.287944014,
+          "lng": 59.619398902,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 2316,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28786296,
+            "lng": 59.619396191
+          },
+          "timestamp": 1797359410431,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۲۰",
+        "GPS دقیق، اختلاف بیش از ۱۰ متر",
+        "دستی با تأیید",
+        "دستی با تأیید در فاصلهٔ ۱۲ متر",
+        "بله",
+        "GPS سالم با مبدأ دستی اشتباه هم نیازمند تأیید است."
+      ],
+      "before": {
+        "id": 20,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61295526626474,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 284,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358744325,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 20,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61295526626474,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 247,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359511744,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۲۱",
+        "GPS دقیق، اختلاف چند کیلومتر",
+        "دستی با تأیید",
+        "دستی با تأیید در فاصلهٔ ۵ کیلومتر",
+        "بله",
+        "کاربر می‌تواند مبدأ دور را اشتباهاً تأیید کند."
+      ],
+      "before": {
+        "id": 21,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.66860732364248,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 417,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358746705,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 21,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.66860732364248,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 5213,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359518530,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۲۲",
+        "دقت GPS بین ۵ تا ۶ متر، اختلاف حداکثر ۱۰ متر و عبور مجاز",
+        "GPS روی مسیر قبلی",
+        "دقت ۶ و فاصلهٔ ۹ متر، مسیر جدید از GPS",
+        "خیر",
+        "پایداری در مرز ۶ متر به کیفیت نمونه‌های بعدی حساس است."
+      ],
+      "before": {
+        "id": 22,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61292179469856
+          },
+          "timestamp": 1797359364931,
+          "accuracy": 6,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61292179469856,
+          "accuracy": 6,
+          "age": 0
+        },
+        "ms": 538
+      },
+      "after": {
+        "id": 22,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61292179469856
+          },
+          "timestamp": 1797359430084,
+          "accuracy": 6,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "مبدأ",
+          "coordinates": [
+            36.28858146,
+            59.61292179469856
+          ],
+          "floor": 0,
+          "source": "gps",
+          "timestamp": 1797359430084,
+          "accuracy": 6
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61292179469856&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61292179469856,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.612921795000005
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61292179469856,
+          "accuracy": 6,
+          "age": 0
+        },
+        "ms": 13962
+      }
+    },
+    {
+      "id": 23,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "بله، اگر بهبود نیافت",
+      "fields": [
+        "۲۳",
+        "دقت GPS بیشتر از ۶ تا ۳۰ متر",
+        "شروع با خطای ۹ متر",
+        "پس از مهلت تثبیت، دستی با تأیید",
+        "بله",
+        "تا ۵ ثانیه انتظار در صورت بهبود نیافتن."
+      ],
+      "before": {
+        "id": 23,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61284369437746
+          },
+          "timestamp": 1797358750911,
+          "accuracy": 9,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61284369437746,
+          "accuracy": 9,
+          "age": 0
+        },
+        "ms": 247
+      },
+      "after": {
+        "id": 23,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61284369437746,
+          "accuracy": 9,
+          "age": 0
+        },
+        "ms": 5184,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359525144,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 24,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۲۴",
+        "دقت GPS بیشتر از ۳۰ متر",
+        "دستی با تأیید",
+        "خطای ۴۵ متر، دستی با تأیید",
+        "بله",
+        "در نبود مرجع مستقل، انتخاب دستی کاربر تعیین‌کننده است."
+      ],
+      "before": {
+        "id": 24,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 45,
+          "age": 0
+        },
+        "ms": 388,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358828856,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 24,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 45,
+          "age": 0
+        },
+        "ms": 297,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359527308,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۲۵",
+        "GPS پرشی یا نوسانی",
+        "پذیرش آخرین نمونهٔ ۳ متری",
+        "پس از جهش ۵۰۰ متری، دستی با تأیید",
+        "بله",
+        "جابجایی کاذبِ ثابت با نوسان فرق دارد و ممکن است پذیرفته شود."
+      ],
+      "before": {
+        "id": 25,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358830391,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 287
+      },
+      "after": {
+        "id": 25,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 5303,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359534158,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۲۶",
+        "GPS قطع یا خاموش",
+        "دستی با تأیید",
+        "دستی با تأیید بدون انتظار تثبیت",
+        "بله",
+        "پس از شروع، خطای قدم‌شماری ممکن است جمع شود."
+      ],
+      "before": {
+        "id": 26,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 215,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358832656,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 26,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 595,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359537176,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 27,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۲۷",
+        "GPS بدون مجوز",
+        "دستی با تأیید",
+        "دستی با تأیید بدون انتظار تثبیت",
+        "بله",
+        "مجوز واقعی سیستم‌عامل در این آزمایش تغییر نکرد."
+      ],
+      "before": {
+        "id": 27,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 1
+        },
+        "ms": 298,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358835542,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 27,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 1
+        },
+        "ms": 231,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359539013,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 28,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۲۸",
+        "GPS غیرفعال از ادمین",
+        "دستی با تأیید",
+        "دستی با تأیید، GPS غیرفعال",
+        "بله",
+        "این ردیف با پاسخ شبیه‌سازی‌شدهٔ تنظیمات اجرا شد."
+      ],
+      "before": {
+        "id": 28,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 392,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358838830,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 28,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 310,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359541609,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 29,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۲۹",
+        "GPS در حال گرم شدن",
+        "سؤال فوری و سپس پذیرش GPS",
+        "بهبود از ۲۸ به ۳ متر، بازسازی مسیر و شروع بدون سؤال",
+        "خیر",
+        "۵ ثانیه سقف تثبیت است. محاسبهٔ مسیر زمان جداگانه دارد."
+      ],
+      "before": {
+        "id": 29,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61285485156618,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 1379,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61285485156618
+          },
+          "timestamp": 1797359369979,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 29,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61285485156618
+          },
+          "timestamp": 1797359439336,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "مبدأ",
+          "coordinates": [
+            36.28858146,
+            59.61285485156618
+          ],
+          "floor": 0,
+          "source": "gps",
+          "timestamp": 1797359439336,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61285485156618&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61285485156618,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.612854852
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61285485156618,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 6172
+      }
+    },
+    {
+      "id": 30,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "بله",
+      "fields": [
+        "۳۰",
+        "اطلاعات هم‌فضایی قابل دریافت نیست",
+        "شروع خودکار از GPS",
+        "با پاسخ خطای سرویس، دستی با تأیید",
+        "بله",
+        "نبود سرویس هندسی تعداد تأییدهای دستی را افزایش می‌دهد."
+      ],
+      "before": {
+        "id": 30,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61284369437746
+          },
+          "timestamp": 1797358843692,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61284369437746,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 270
+      },
+      "after": {
+        "id": 30,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61284369437746&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61284369437746,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 337,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359543830,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 31,
+      "group": "دستی",
+      "changed": false,
+      "passed": true,
+      "rule": "تعیین طبقه",
+      "fields": [
+        "۳۱",
+        "طبقه مبدأ نامشخص",
+        "نمایش انتخاب طبقه",
+        "نمایش انتخاب طبقه پیش از محاسبه",
+        "انتخاب طبقه",
+        "انتخاب اشتباه طبقه توسط کاربر ممکن است."
+      ],
+      "before": {
+        "id": 31,
+        "count": 0,
+        "url": "#/fs",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": null,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": true,
+        "calls": [],
+        "route": false,
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        }
+      },
+      "after": {
+        "id": 31,
+        "count": 0,
+        "url": "#/fs",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": null,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": true,
+        "calls": [],
+        "route": false,
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        }
+      }
+    },
+    {
+      "id": 32,
+      "group": "دستی",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۳۲",
+        "نقطه دستی غیرقابل عبور",
+        "شروع از نقطهٔ غیرمجاز اولیه",
+        "تأیید و شروع از راهروی مجاز پیشنهادی",
+        "بله",
+        "نقطهٔ مجاز نزدیک می‌تواند در سمت دیگری از مانع باشد. محل را باید بررسی کرد."
+      ],
+      "before": {
+        "id": 32,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28900677858845,
+            "lng": 59.61513906186962
+          },
+          "timestamp": 1797358981722,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28900677858845,
+            59.61513906186962
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28900677858845,
+              "lon": 59.61513906186962,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "nearby": {
+          "coordinates": [
+            36.288998325,
+            59.61508823
+          ],
+          "floor": 0,
+          "label": {
+            "id": "1000285",
+            "name": "راهرو",
+            "kind": "area",
+            "nearby": false
+          }
+        },
+        "first": {
+          "lat": 36.28899832500001,
+          "lon": 59.615088230000005
+        },
+        "gps": {
+          "lat": 36.28900677858845,
+          "lng": 59.61513906186962,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 695
+      },
+      "after": {
+        "id": 32,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28900677858845,
+            59.61513906186962
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28900677858845,
+              "lon": 59.61513906186962,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "nearby": {
+          "coordinates": [
+            36.288998325,
+            59.61508823
+          ],
+          "floor": 0,
+          "label": {
+            "id": "1000285",
+            "name": "راهرو",
+            "kind": "area",
+            "nearby": false
+          }
+        },
+        "first": {
+          "lat": 36.28899832500001,
+          "lon": 59.615088230000005
+        },
+        "physicalPosition": [
+          59.61513906186962,
+          36.28900677858845
+        ],
+        "gps": {
+          "lat": 36.28900677858845,
+          "lng": 59.61513906186962,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 632,
+        "confirmed": {
+          "geo": {
+            "lat": 36.288998325,
+            "lng": 59.61508823
+          },
+          "timestamp": 1797359457998,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 33,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۳۳",
+        "GPS دقیق و پایدار داخل حرم",
+        "ثبت ۳ متر و سؤال حضور",
+        "شروع با دقت ۳ متر، بدون سؤال",
+        "خیر",
+        "GPS پایدار می‌تواند جابه‌جایی ثابت داشته باشد."
+      ],
+      "before": {
+        "id": 33,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359404878
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359404878
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 813,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359412236,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 33,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359546575,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359546575
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359546575
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 528
+      }
+    },
+    {
+      "id": 34,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۳۴",
+        "GPS دقیق، پایدار ولی احتمالاً کاذب داخل حرم",
+        "تأیید حضور خواسته شد",
+        "موقعیت کاذبِ پایدار پذیرفته شد",
+        "خیر",
+        "ریسک پذیرفته‌شدهٔ جدی، پذیرش مکان کاذب داخل محدوده است."
+      ],
+      "before": {
+        "id": 34,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359412208
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359412208
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.66860732364248,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 898,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359419211,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 34,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359549794,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359549794
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359549794
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.66860732364248,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 542
+      }
+    },
+    {
+      "id": 35,
+      "group": "مکان فعلی",
+      "changed": false,
+      "passed": true,
+      "rule": "انتخاب مجدد",
+      "fields": [
+        "۳۵",
+        "GPS خارج از محدوده خدمت",
+        "مبدأ ثبت نشد",
+        "نقطهٔ ۵ کیلومتر دورتر ثبت نشد",
+        "انتخاب مجدد",
+        "پوشش به دسترس‌پذیری سرور و نقشه وابسته است."
+      ],
+      "before": {
+        "id": 35,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.66860732364248,
+          "accuracy": 3,
+          "age": 0
+        }
+      },
+      "after": {
+        "id": 35,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "physicalPosition": [
+          59.66860732364248,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.66860732364248,
+          "accuracy": 3,
+          "age": 0
+        }
+      }
+    },
+    {
+      "id": 36,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۳۶",
+        "دقت اولیه ۲۵ متر و سپس ۳ متر",
+        "ثبت ۲۵ متر و سؤال حضور",
+        "ثبت ۳ متر پس از تثبیت، بدون سؤال",
+        "خیر",
+        "بهبود پس از شروع زنده در این مرحله بررسی نمی‌شود."
+      ],
+      "before": {
+        "id": 36,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 25,
+          "timestamp": 1797358764306
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 25,
+          "timestamp": 1797358764306
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 598,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358769751,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 36,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359555265,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359555265
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359555265
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 496
+      }
+    },
+    {
+      "id": 37,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۳۷",
+        "دقت اولیه ۶۵ متر و سپس ۸ متر",
+        "ثبت اولین ۸ متر و سؤال حضور",
+        "ثبت ۸ متر پس از تثبیت، بدون سؤال",
+        "خیر",
+        "دقت ۸ متر برای انتخاب صریح مجاز است و خطای مکانی دارد."
+      ],
+      "before": {
+        "id": 37,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 8,
+          "timestamp": 1797358770610
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 8,
+          "timestamp": 1797358770610
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 8,
+          "age": 0
+        },
+        "ms": 733,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358770610,
+          "accuracy": 8,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 37,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359557917,
+          "accuracy": 8,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 8,
+          "timestamp": 1797359557917
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 8,
+          "timestamp": 1797359557917
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 8,
+          "age": 0
+        },
+        "ms": 1296
+      }
+    },
+    {
+      "id": 38,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۳۸",
+        "دقت متوسط و بدون بهبود، در محدوده مجاز ادمین",
+        "ثبت ۲۲ متر و سؤال حضور",
+        "انتخاب ۱۸ از ۲۲، ۱۸ و ۲۱ متر",
+        "خیر",
+        "حتی بهترین نمونهٔ این آزمایش ۱۸ متر عدم قطعیت دارد."
+      ],
+      "before": {
+        "id": 38,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 22,
+          "timestamp": 1797358770880
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 22,
+          "timestamp": 1797358770880
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 21,
+          "age": 0
+        },
+        "ms": 458,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358776075,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 38,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359561481,
+          "accuracy": 18,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 18,
+          "timestamp": 1797359561481
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 18,
+          "timestamp": 1797359561481
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 21,
+          "age": 0
+        },
+        "ms": 414
+      }
+    },
+    {
+      "id": 39,
+      "group": "مکان فعلی",
+      "changed": false,
+      "passed": true,
+      "rule": "انتخاب مجدد",
+      "fields": [
+        "۳۹",
+        "دقت بیشتر از ۳۰ متر بدون بهبود",
+        "مبدأ ثبت نشد",
+        "خطای ۵۵ متر، مبدأ ثبت نشد",
+        "انتخاب مجدد",
+        "تا پایان مهلت ۳۰ ثانیه‌ای امکان انتظار وجود دارد."
+      ],
+      "before": {
+        "id": 39,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 55,
+          "age": 0
+        }
+      },
+      "after": {
+        "id": 39,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 55,
+          "age": 0
+        }
+      }
+    },
+    {
+      "id": 40,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۴۰",
+        "GPS پرشی با دقت اعلامی مناسب",
+        "ثبت قبل از جهش و سؤال حضور",
+        "تثبیت نشد و مبدأ ثبت نشد",
+        "انتخاب مجدد",
+        "با تداوم پرش، کاربر باید مبدأ را به روش دیگری انتخاب کند."
+      ],
+      "before": {
+        "id": 40,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358789011
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358789011
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 540,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358789011,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 40,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        }
+      }
+    },
+    {
+      "id": 41,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۴۱",
+        "مختصات قدیمی GPS",
+        "موقعیت تازه با تأیید",
+        "نادیده گرفتن نمونهٔ ۶۰ ثانیه‌ای و شروع با نمونه‌های تازه",
+        "خیر",
+        "زمان‌سنج نادرست گوشی ممکن است تشخیص تازگی را مختل کند."
+      ],
+      "before": {
+        "id": 41,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358795306
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358795306
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 528,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358795306,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 41,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359627208,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359627208
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359627208
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 585
+      }
+    },
+    {
+      "id": 42,
+      "group": "مکان فعلی",
+      "changed": false,
+      "passed": true,
+      "rule": "انتخاب مجدد",
+      "fields": [
+        "۴۲",
+        "GPS قطع، خاموش یا بدون مجوز",
+        "مبدأ ثبت نشد",
+        "مجوز رد شد و انتخاب مبدأ باز ماند",
+        "انتخاب مجدد",
+        "خاموشی و رد مجوز به وضعیت واقعی دستگاه وابسته‌اند."
+      ],
+      "before": {
+        "id": 42,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "gps": {
+          "code": 1
+        }
+      },
+      "after": {
+        "id": 42,
+        "count": 0,
+        "url": "#/mpr",
+        "floor": "0",
+        "origin": null,
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": false,
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 1
+        }
+      }
+    },
+    {
+      "id": 43,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر، در صورت اعتبار",
+      "fields": [
+        "۴۳",
+        "GPS سالم هنگام انتخاب و قطع هنگام شروع",
+        "سؤال حضور پس از قطع",
+        "شروع با آخرین نمونهٔ تازهٔ انتخاب‌شده",
+        "خیر",
+        "پس از انقضای نمونهٔ انتخاب‌شده، ارزیابی دوباره لازم است."
+      ],
+      "before": {
+        "id": 43,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358796675
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358796675
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 454,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358796675,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 43,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359631751,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359631751
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359631751
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 673
+      }
+    },
+    {
+      "id": 44,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۴۴",
+        "GPS روی فضای غیرقابل عبور",
+        "تأیید روی نقطهٔ اولیه",
+        "تأیید و شروع از راهروی مجاز پیشنهادی",
+        "بله",
+        "محل دسترسی جایگزین لزوماً محل فیزیکی کاربر نیست."
+      ],
+      "before": {
+        "id": 44,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28900677858845,
+            59.61513906186962
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359418306
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28900677858845,
+            59.61513906186962
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359418306
+        },
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28900677858845,
+              "lon": 59.61513906186962,
+              "floor": 0,
+              "name": "محل فعلی شما"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "nearby": {
+          "coordinates": [
+            36.288998325,
+            59.61508823
+          ],
+          "floor": 0,
+          "label": {
+            "id": "1000285",
+            "name": "راهرو",
+            "kind": "area",
+            "nearby": false
+          }
+        },
+        "first": {
+          "lat": 36.28899832500001,
+          "lon": 59.615088230000005
+        },
+        "physicalPosition": [
+          59.61513906186962,
+          36.28900677858845
+        ],
+        "gps": {
+          "lat": 36.28900677858845,
+          "lng": 59.61513906186962,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 916,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28900677858845,
+            "lng": 59.61513906186962
+          },
+          "timestamp": 1797359443516,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 44,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28900677858845,
+            59.61513906186962
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359458814
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28900677858845,
+            59.61513906186962
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359458814
+        },
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28900677858845,
+              "lon": 59.61513906186962,
+              "floor": 0,
+              "name": "محل فعلی شما"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "nearby": {
+          "coordinates": [
+            36.288998325,
+            59.61508823
+          ],
+          "floor": 0,
+          "label": {
+            "id": "1000285",
+            "name": "راهرو",
+            "kind": "area",
+            "nearby": false
+          }
+        },
+        "first": {
+          "lat": 36.28899832500001,
+          "lon": 59.615088230000005
+        },
+        "physicalPosition": [
+          59.61513906186962,
+          36.28900677858845
+        ],
+        "gps": {
+          "lat": 36.28900677858845,
+          "lng": 59.61513906186962,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 599,
+        "confirmed": {
+          "geo": {
+            "lat": 36.288998325,
+            "lng": 59.61508823
+          },
+          "timestamp": 1797359471315,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 45,
+      "group": "مکان فعلی",
+      "changed": true,
+      "passed": true,
+      "rule": "تعیین طبقه",
+      "fields": [
+        "۴۵",
+        "GPS با طبقه نامشخص",
+        "طبقهٔ نقشه و سؤال حضور",
+        "طبقهٔ همکف نقشه، بدون سؤال حضور",
+        "خیر",
+        "طبقهٔ معتبر نقشه ممکن است با طبقهٔ واقعی کاربر متفاوت باشد."
+      ],
+      "before": {
+        "id": 45,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358802026
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797358802026
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 571,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358802026,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 45,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359635135,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359635135
+        },
+        "selected": {
+          "name": "محل فعلی شما",
+          "location": "محل فعلی شما",
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "fromMapSelection": true,
+          "source": "gps",
+          "accuracy": 3,
+          "timestamp": 1797359635135
+        },
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 452
+      }
+    },
+    {
+      "id": 46,
+      "group": "سایر",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۴۶",
+        "جست‌وجو و انتخاب نام مکان",
+        "شروع از GPS روی مسیر قبلی",
+        "عبور مستقیم تأیید شد و مسیر از GPS محاسبه شد",
+        "خیر",
+        "مختصات نمایندهٔ مکان ممکن است با ورودی فاصله داشته باشد."
+      ],
+      "before": {
+        "id": 46,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61285485156618
+          },
+          "timestamp": 1797359445002,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "صحن غدیر",
+          "poiId": "ghadir"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61285485156618,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 414
+      },
+      "after": {
+        "id": 46,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61285485156618
+          },
+          "timestamp": 1797359475904,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk",
+          "permissions": {},
+          "source": "gps"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "name": "صحن غدیر",
+          "coordinates": [
+            36.28858146,
+            59.61285485156618
+          ],
+          "floor": 0,
+          "source": "gps",
+          "timestamp": 1797359475904,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": false,
+            "query": "?lat=36.28858146&lon=59.61285485156618&floor=0&from_lat=36.28858146&from_lon=59.61282138&mode=walk&gender=both",
+            "origin": null,
+            "status": 200,
+            "check": {
+              "direct": true
+            }
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61285485156618,
+              "floor": 0,
+              "name": "صحن غدیر"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.612854852
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61285485156618,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 3623
+      }
+    },
+    {
+      "id": 47,
+      "group": "سایر",
+      "changed": false,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۴۷",
+        "انتخاب درب ورودی",
+        "درب حفظ شد و تأیید خواست",
+        "شناسهٔ دسترسی ۲۲۰۰۰۷۶ حفظ شد، تأیید حضور",
+        "بله",
+        "باز یا بسته شدن در پس از محاسبهٔ مسیر ممکن است."
+      ],
+      "before": {
+        "id": 47,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28915016341097,
+            59.613503539540126
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "door": {
+            "accessId": 2200076,
+            "selectedAreaId": 1000288
+          }
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28915016341097,
+          "lon": 59.613503539540126
+        },
+        "gps": {
+          "lat": 36.28915016341097,
+          "lng": 59.61400561669214,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 234,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28915016341097,
+            "lng": 59.613503539540126
+          },
+          "timestamp": 1797358810654,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 47,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28915016341097,
+            59.613503539540126
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "door": {
+            "accessId": 2200076,
+            "selectedAreaId": 1000288
+          }
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28915016341097,
+          "lon": 59.613503539540126
+        },
+        "physicalPosition": [
+          59.613503539540126,
+          36.28915016341097
+        ],
+        "gps": {
+          "lat": 36.28915016341097,
+          "lng": 59.61400561669214,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 222,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28915016341097,
+            "lng": 59.613503539540126
+          },
+          "timestamp": 1797359638956,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 48,
+      "group": "سایر",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۴۸",
+        "انتخاب مسیر از سوابق",
+        "تأیید و استفاده از دقت GPS قبلی",
+        "تأیید دستی بدون اعتماد به دقت قبلی",
+        "بله",
+        "ذخیرهٔ قبلی، تغییرات اخیر راه‌ها را تضمین نمی‌کند."
+      ],
+      "before": {
+        "id": 48,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "gps",
+          "timestamp": 1797358809059,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 370,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358809059,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 48,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "gps",
+          "timestamp": 1797359637351,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 721,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359641622,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 49,
+      "group": "سایر",
+      "changed": false,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۴۹",
+        "مبدأ ذخیره‌شده نشست قبلی",
+        "تأیید دستی",
+        "تأیید دستی، اعتبار موقعیت روز قبل منتقل نشد",
+        "بله",
+        "کاربر باید حضور در محل قدیمی را درست تشخیص دهد."
+      ],
+      "before": {
+        "id": 49,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "gps",
+          "timestamp": 1797272413665,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 581,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358815847,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 49,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "gps",
+          "timestamp": 1797273242030,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 231,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359644173,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 50,
+      "group": "سایر",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۵۰",
+        "جابه‌جایی مبدأ و مقصد",
+        "محاسبه با حفظ برچسب GPS مقصد",
+        "محاسبه از مبدأ جدید بدون انتقال اعتبار GPS",
+        "تا محاسبه",
+        "برگشت‌پذیری مسیر به محدودیت‌های جهت عبور بستگی دارد."
+      ],
+      "before": {
+        "id": 50,
+        "count": 0,
+        "url": "#/fs",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.289251892,
+            59.61256273
+          ],
+          "floor": 0,
+          "name": "مقصد",
+          "source": "gps",
+          "timestamp": 1797359446001,
+          "accuracy": 4
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61282138,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 0
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.289251892,
+              "lon": 59.61256273,
+              "floor": 0,
+              "name": "مقصد"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.289251891999996,
+          "lon": 59.61256273000001
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        }
+      },
+      "after": {
+        "id": 50,
+        "count": 0,
+        "url": "#/fs",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.289251892,
+            59.61256273
+          ],
+          "floor": 0,
+          "name": "مقصد"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.28858146,
+              "lon": 59.61282138,
+              "floor": 0,
+              "name": "مبدأ"
+            },
+            "status": 0
+          },
+          {
+            "route": true,
+            "origin": {
+              "type": "coordinate",
+              "lat": 36.289251892,
+              "lon": 59.61256273,
+              "floor": 0,
+              "name": "مقصد"
+            },
+            "status": 200
+          }
+        ],
+        "route": true,
+        "first": {
+          "lat": 36.289251891999996,
+          "lon": 59.61256273000001
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        }
+      }
+    },
+    {
+      "id": 51,
+      "group": "سایر",
+      "changed": true,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۵۱",
+        "شروع سفر از مقصد قبلی",
+        "تأیید و استفاده از دقت قبلی",
+        "تأیید دستی بدون انتقال اعتبار سفر قبل",
+        "بله",
+        "رسیدن قبلی اثبات حضور فعلی نیست."
+      ],
+      "before": {
+        "id": 51,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "gps",
+          "timestamp": 1797358830934,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 269,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358830934,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 51,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ",
+          "source": "gps",
+          "timestamp": 1797359642534,
+          "accuracy": 3
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 249,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359646564,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 52,
+      "group": "سایر",
+      "changed": false,
+      "passed": true,
+      "rule": "مشروط",
+      "fields": [
+        "۵۲",
+        "دریافت لینک اشتراک موقعیت",
+        "مبدأ جدا با تأیید",
+        "مبدأ کاربر با تأیید، موقعیت اشتراکی در مقصد",
+        "بله",
+        "تازگی موقعیت فرستنده خارج از بررسی مبدأ است."
+      ],
+      "before": {
+        "id": 52,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 405,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358838487,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 52,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 240,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359648472,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 53,
+      "group": "سایر",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۵۳",
+        "مبدأ و مقصد یکسان در یک طبقه",
+        "شروع زنده با طول صفر",
+        "در پیش‌نمایش ماند و حسگر راهبری شروع نشد",
+        "خیر",
+        "دو نقطهٔ بسیار نزدیک ولی نابرابر همچنان مجازند."
+      ],
+      "before": {
+        "id": 53,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358840836,
+          "accuracy": 3,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 374
+      },
+      "after": {
+        "id": 53,
+        "mode": "preview",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        },
+        "ms": 1364
+      }
+    },
+    {
+      "id": 54,
+      "group": "سایر",
+      "changed": false,
+      "passed": true,
+      "rule": "طبق مبدأ",
+      "fields": [
+        "۵۴",
+        "مختصات یکسان در دو طبقه",
+        "تأیید و شروع مسیر بین دو طبقه",
+        "تأیید و شروع مسیر همکف به منفی یک",
+        "بله",
+        "در دسترس بودن آسانسور یا پله باید در دادهٔ مسیر صحیح باشد."
+      ],
+      "before": {
+        "id": 54,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 217,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359007416,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 54,
+        "mode": "preview",
+        "dialog": "start",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lon": 59.61282138,
+          "lat": 36.28858146
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 234,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359652486,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        }
+      }
+    },
+    {
+      "id": 55,
+      "group": "سایر",
+      "changed": false,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۵۵",
+        "فقط مشاهده مسیر",
+        "پیش‌نمایش بدون سؤال",
+        "پیش‌نمایش بدون شروع حسگر راهبری",
+        "پیش‌نمایش",
+        "پیش‌نمایش، صحت حضور واقعی کاربر را نمی‌سنجد."
+      ],
+      "before": {
+        "id": 55,
+        "mode": "preview",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        }
+      },
+      "after": {
+        "id": 55,
+        "mode": "preview",
+        "count": 0,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "lat": 36.28858146,
+          "lng": 59.61282138,
+          "accuracy": 3,
+          "age": 0
+        }
+      }
+    },
+    {
+      "id": 56,
+      "group": "سایر",
+      "changed": true,
+      "passed": true,
+      "rule": "خیر",
+      "fields": [
+        "۵۶",
+        "تأیید قبلی همان مبدأ در همان فرایند",
+        "تکرار سؤال پس از خطای حسگر",
+        "شروع مجدد با همان تأیید در همان فرایند",
+        "یک بار",
+        "اگر کاربر پیش از تلاش دوباره جابه‌جا شود، تأیید قبلی ممکن است کهنه شود."
+      ],
+      "before": {
+        "id": 56,
+        "mode": "preview",
+        "dialog": "start",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358863573,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        },
+        "count": 1,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "gps": {
+          "code": 2
+        },
+        "ms": 1424,
+        "confirmed": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797358864618,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk"
+        }
+      },
+      "after": {
+        "id": 56,
+        "mode": "live",
+        "start": {
+          "geo": {
+            "lat": 36.28858146,
+            "lng": 59.61282138
+          },
+          "timestamp": 1797359485045,
+          "accuracy": 10,
+          "trusted": true,
+          "mode": "walk",
+          "source": "manual"
+        },
+        "count": 2,
+        "url": "#/rng",
+        "floor": "0",
+        "origin": {
+          "coordinates": [
+            36.28858146,
+            59.61282138
+          ],
+          "floor": 0,
+          "name": "مبدأ"
+        },
+        "selected": null,
+        "floorMenu": false,
+        "calls": [],
+        "route": true,
+        "first": {
+          "lat": 36.28858146,
+          "lon": 59.61282138
+        },
+        "physicalPosition": [
+          59.61282138,
+          36.28858146
+        ],
+        "gps": {
+          "code": 2
+        },
+        "ms": 1069
+      }
+    }
+  ]
+}

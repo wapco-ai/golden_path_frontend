@@ -51,6 +51,32 @@ function guidancePadding(height, lowerMarker) {
   return { top, bottom: 0, left: 0, right: 0 };
 }
 
+// Map rendering can starve animation frames while GPS updates still arrive.
+// Complete by wall time and sample an interrupted move at its actual elapsed time.
+function animateWalking(duration, update) {
+  const start = performance.now();
+  let frame, timer, finished = false;
+  const tick = () => {
+    if (finished) return;
+    const t = Math.min(1, (performance.now() - start) / duration);
+    finished = t === 1;
+    update(t);
+    if (finished) clearTimeout(timer);
+    else frame = requestAnimationFrame(tick);
+  };
+  timer = setTimeout(() => {
+    cancelAnimationFrame(frame);
+    finished = true;
+    update(1);
+  }, duration);
+  tick();
+  return () => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    if (!finished) update(Math.min(1, (performance.now() - start) / duration), true);
+  };
+}
+
 // Only the map consumes these frames. On-line movement still follows the
 // actual polyline, including bends, through useWalkingFraction below.
 function useLateralMotion(enabled, route, floor, segment, matched, [lng, lat]) {
@@ -75,18 +101,12 @@ function useLateralMotion(enabled, route, floor, segment, matched, [lng, lat]) {
       return;
     }
     const duration = Math.min(2500, 300 + 170 * meters);
-    const start = performance.now();
-    let id;
-    const advance = now => {
-      const t = Math.min(1, Math.max(0, (now - start) / duration));
+    return animateWalking(duration, (t, interrupted) => {
       const k = t * (2 - t);
       current.point = [from[0] + (lng - from[0]) * k, from[1] + (lat - from[1]) * k];
       current.moving = t < 1;
-      setFrame(current.moving ? current.point : null);
-      if (current.moving) id = requestAnimationFrame(advance);
-    };
-    advance(start);
-    return () => cancelAnimationFrame(id);
+      if (!interrupted) setFrame(current.moving ? current.point : null);
+    });
   }, [enabled, route, floor, segment, matched, lng, lat]);
   return enabled ? frame : null;
 }
@@ -109,16 +129,10 @@ function useWalkingFraction(enabled, route, floor, segment, target) {
       setMotion(null);
       return;
     }
-    const start = performance.now();
-    let frame;
-    const advance = now => {
-      const t = Math.min(1, Math.max(0, (now - start) / 300));
+    return animateWalking(300, (t, interrupted) => {
       current.fraction = last.fraction + (target - last.fraction) * t;
-      setMotion(t < 1 ? { route, floor, segment, fraction: current.fraction } : null);
-      if (t < 1) frame = requestAnimationFrame(advance);
-    };
-    advance(start);
-    return () => cancelAnimationFrame(frame);
+      if (!interrupted) setMotion(t < 1 ? { route, floor, segment, fraction: current.fraction } : null);
+    });
   }, [enabled, route, floor, segment, target]);
   return enabled && motion?.route === route && motion?.floor === floor && motion?.segment === segment
     ? motion.fraction : target;

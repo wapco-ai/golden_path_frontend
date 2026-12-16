@@ -105,7 +105,13 @@ async function mount() {
   }
   const { useRouteStore } = await import('../src/store/routeStore.js');
   useRouteStore.subscribe((s, prev) => {
-    if (s.routeGeo && s.routeGeo !== prev.routeGeo) lab.routeChanged(s.routeGeo);
+    if (!s.routeGeo || s.routeGeo === prev.routeGeo) return;
+    // At start, Routing commits the verified GPS origin and replacement line
+    // together before switching from preview to live. It is still the same trip.
+    const mode = document.querySelector('.routing-page')?.dataset.navigationMode;
+    const startFix = mode === 'preview' && prev.routeGeo && s.destination === prev.destination
+      && s.origin !== prev.origin && s.origin?.source === 'gps';
+    lab.routeChanged(s.routeGeo, mode === 'live' || mode === 'paused' || startFix);
   });
   await import('../src/main.jsx');
   const { getNavigationPolicy } = await import('../src/services/navigationPolicy.js');

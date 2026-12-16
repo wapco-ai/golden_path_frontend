@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
+import { haversineMeters } from '../../src/utils/routeSegments.js';
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', r => r.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
@@ -35,6 +36,126 @@ test('simulator counts the routing client request once', async ({ page }) => {
     await api.post('/api/v1/routing/route', {});
   });
   await expect(page.locator('#requests')).toHaveText(/^(1|۱)$/);
+});
+
+async function startWalk(page) {
+  const app = page.frameLocator('#preview');
+  await page.click('#begin');
+  await page.click('#accept', { timeout: 10000 });
+  await expect(app.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  await expect(app.locator('[data-navigation-marker="active"]')).toBeVisible();
+}
+
+test('a new preview route starts the simulated walker and the map marker at its own origin', async ({ page }) => {
+  const frame = await (await page.locator('#preview').elementHandle()).contentFrame();
+  const origin = await frame.evaluate(async () => {
+    // Observe real marker updates, including the animation after a GPS sample.
+    const source = await (await fetch('/src/components/map/RouteMap.jsx')).text();
+    const modulePath = source.match(/["']([^"']*\/maplibre-gl\.js\?[^"']+)["']/)[1];
+    const { Marker } = (await import(modulePath)).default;
+    const set = Marker.prototype.setLngLat;
+    const markers = new Set();
+    Marker.prototype.setLngLat = function (...args) {
+      markers.add(this);
+      return set.apply(this, args);
+    };
+    window.walkingMarker = () => [...markers].find(m => m.getElement().isConnected
+      && m.getElement().querySelector('[data-navigation-marker="active"]'))?.getLngLat().toArray();
+    const { useRouteStore } = await import('/src/store/routeStore.js');
+    const { synthetic, shift, start } = await import('/lab/geometry.js');
+    const { geo, steps } = synthetic(60, false);
+    const a = shift(start, 35, 35), b = shift(a, 60, 0);
+    geo.geometry.coordinates = [a, b];
+    steps.forEach((s, i) => {
+      const [lon, lat] = geo.geometry.coordinates[i];
+      s.coord = { lon, lat };
+    });
+    const point = ([lng, lat]) => ({ coordinates: [lat, lng], floor: 0 });
+    useRouteStore.setState({ origin: point(a), destination: point(b), routeGeo: geo, routeSteps: steps });
+    return a;
+  });
+  const sample = () => page.evaluate(() => {
+    const { lng, lat } = window.navigationLab.sample();
+    return [lng, lat];
+  });
+  expect(await sample()).toEqual(origin);
+  const expectMarker = async point => expect.poll(async () => {
+    const marker = await frame.evaluate(() => window.walkingMarker());
+    return marker ? haversineMeters(marker, point) : Infinity;
+  }, { timeout: 10000 }).toBeLessThan(.25);
+  await startWalk(page);
+  await expectMarker(origin);
+  // GPS and step timers keep running even when the map cannot draw frames.
+  await frame.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  await page.click('#play');
+  await expect.poll(async () => Number(await page.textContent('#steps'))).toBeGreaterThanOrEqual(5);
+  await page.click('#play');
+  const here = await sample();
+  expect(here[0]).toBeGreaterThan(origin[0]);
+  expect(here[1]).toBeCloseTo(origin[1], 8);
+  await expectMarker(here);
+  await expect.poll(async () => Number(await page.textContent('#along'))).toBeGreaterThan(3);
+  await expect(page.locator('#requests')).toHaveText('۰');
+});
+
+async function serveStraightRoute(page, pending) {
+  await page.route('**/api/v1/routing/route', async route => {
+    const { origin, destination } = route.request().postDataJSON();
+    const coordinates = [origin, destination].map(p => [p.lon, p.lat]);
+    await pending;
+    await route.fulfill({ json: {
+      geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
+      steps: coordinates.map(([lon, lat], index) => ({ type: index ? 'stepArriveDestination' : 'stepStart',
+        floor: 0, routeM: index, coord: { lat, lon } }))
+    } });
+  });
+}
+
+test('a verified GPS correction at start does not move the person or double the GPS offset', async ({ page }) => {
+  await serveStraightRoute(page);
+  await page.route('**/api/v1/routing/start-access?*', route => route.fulfill({ json: { direct: true } }));
+  const person = await page.textContent('#userText');
+  await page.fill('#east', '4');
+  const fix = await page.evaluate(() => window.navigationLab.sample());
+  await page.click('#send');
+  await page.click('#send');
+  await page.click('#begin');
+  await expect(page.frameLocator('#preview').locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  await expect(page.locator('#events')).toContainText('مسیر برنامه به‌روز شد');
+  await expect(page.locator('#userText')).toHaveText(person);
+  expect(await page.evaluate(() => window.navigationLab.sample())).toMatchObject({ lat: fix.lat, lng: fix.lng });
+});
+
+test('a delayed live reroute preserves steps taken since the request', async ({ page }) => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await serveStraightRoute(page, pending);
+  await startWalk(page);
+  await page.selectOption('#direction', 'free');
+  await page.fill('#angle', '90');
+  await page.fill('#speed', '2');
+  const request = page.waitForRequest('**/api/v1/routing/route', { timeout: 25000 });
+  await page.click('#play');
+  const { origin } = (await request).postDataJSON();
+  await page.click('#play');
+  await page.fill('#angle', '0');
+  for (let i = 0; i < 3; i++) await page.click('#step');
+  await page.click('#send');
+  const here = await page.textContent('#userText');
+  const latest = await page.evaluate(() => window.navigationLab.sample());
+  expect(latest.lat).toBeGreaterThan(origin.lat);
+  const steps = page.frameLocator('#preview').getByTestId('step-diagnostic-steps');
+  const before = Number(await steps.textContent());
+  expect(before).toBeGreaterThan(3);
+  release();
+  await expect(page.locator('#events')).toContainText('مسیر برنامه به‌روز شد');
+  await expect(page.locator('#userText')).toHaveText(here);
+  expect(await page.evaluate(() => window.navigationLab.sample())).toMatchObject({ lat: latest.lat, lng: latest.lng });
+  await expect(page.locator('#requests')).toHaveText('۱');
+  await expect(page.frameLocator('#preview').locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+  await page.selectOption('#direction', 'path');
+  await page.click('#step');
+  await expect.poll(async () => Number(await steps.textContent())).toBeGreaterThan(before);
 });
 
 test('isolated walking simulation can move and change GPS while counting steps', async ({ page }) => {

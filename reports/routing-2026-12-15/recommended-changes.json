@@ -1,0 +1,16 @@
+{
+  "policy": {
+    "arrival_samples": 3,
+    "snap_distance_m": 20,
+    "arrival_dwell_ms": 2000,
+    "arrival_radius_m": 2,
+    "reroute_distance_m": 10,
+    "warning_uncertainty_m": 20,
+    "reroute_gps_accuracy_m": 8,
+    "gps_progress_accuracy_m": 8
+  },
+  "options": {
+    "reroute_samples": 4,
+    "reroute_dwell_ms": 4000
+  }
+}

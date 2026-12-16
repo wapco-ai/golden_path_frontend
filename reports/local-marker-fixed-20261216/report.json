@@ -1,0 +1,433 @@
+{
+  "routes": [
+    {
+      "time": 1797376545333,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.286910344076276,
+          "lon": 59.613597148133636,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "ms": 25794,
+      "status": 200,
+      "source": "computed",
+      "distance": 131.69353859360652,
+      "areas": [
+        {
+          "name": "صحن پیامبر اعظم",
+          "areaId": 1001215
+        }
+      ],
+      "line": [
+        [
+          59.613597148,
+          36.286910344
+        ],
+        [
+          59.612781757,
+          36.287896224
+        ]
+      ]
+    },
+    {
+      "time": 1797376628393,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 0,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.28693233486953,
+          "lon": 59.61334430568772,
+          "floor": 0
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "ms": 20800,
+      "status": 200,
+      "source": "computed",
+      "distance": 118.32850074973294,
+      "areas": [
+        {
+          "name": "صحن پیامبر اعظم",
+          "areaId": 1001215
+        }
+      ],
+      "line": [
+        [
+          59.613344306,
+          36.286932335
+        ],
+        [
+          59.612781757,
+          36.287896224
+        ]
+      ]
+    }
+  ],
+  "checks": [
+    {
+      "label": "A-B",
+      "t": 1797376574072,
+      "ver": 1,
+      "mode": "preview",
+      "person": [
+        59.613597148,
+        36.286910344
+      ],
+      "marker": [
+        59.612781757,
+        36.287896224
+      ],
+      "markerGap": 131.75264363040736,
+      "originGap": 0,
+      "endGap": 131.75264363040736,
+      "heading": 326.31019600116997,
+      "destinationBearing": 326.31019600116997,
+      "offset": 0,
+      "personAlong": 0,
+      "markerAlong": 131.75264363040736,
+      "playing": "حرکت خودکار",
+      "steps": 0,
+      "progress": 0,
+      "gps": "36.2869103, 59.6135971",
+      "requests": "۱"
+    },
+    {
+      "label": "preview",
+      "t": 1797376576919,
+      "ver": 1,
+      "mode": "preview",
+      "person": [
+        59.613597148,
+        36.286910344
+      ],
+      "marker": [
+        59.612781757,
+        36.287896224
+      ],
+      "markerGap": 131.75264363040736,
+      "originGap": 0,
+      "endGap": 131.75264363040736,
+      "heading": 326.31019600116997,
+      "destinationBearing": 326.31019600116997,
+      "offset": 0,
+      "personAlong": 0,
+      "markerAlong": 131.75264363040736,
+      "playing": "حرکت خودکار",
+      "steps": 0,
+      "progress": 0,
+      "gps": "36.2869103, 59.6135971",
+      "requests": "۱"
+    },
+    {
+      "label": "live-start",
+      "t": 1797376588085,
+      "ver": 1,
+      "mode": "live",
+      "person": [
+        59.613597148,
+        36.286910344
+      ],
+      "marker": [
+        59.613597148,
+        36.286910344
+      ],
+      "markerGap": 0,
+      "originGap": 0,
+      "endGap": 131.75264363040736,
+      "heading": 326.31019600116997,
+      "destinationBearing": 326.31019600116997,
+      "offset": 0,
+      "personAlong": 0,
+      "markerAlong": 0,
+      "playing": "حرکت خودکار",
+      "steps": 0,
+      "progress": 0,
+      "source": "waiting",
+      "decision": "hold",
+      "match": "matched",
+      "gps": "36.2869103, 59.6135971",
+      "requests": "۱"
+    },
+    {
+      "label": "on-route",
+      "t": 1797376612531,
+      "ver": 1,
+      "mode": "live",
+      "person": [
+        59.61350617261334,
+        36.28702034130705
+      ],
+      "marker": [
+        59.613514836935884,
+        36.287009865373044
+      ],
+      "markerGap": 1.400002142699374,
+      "originGap": 14.700025380271772,
+      "endGap": 117.05261825046725,
+      "heading": 326.31019600116997,
+      "destinationBearing": 326.31018771827434,
+      "offset": 0,
+      "personAlong": 14.699999996105417,
+      "markerAlong": 13.299999996257641,
+      "playing": "توقف حرکت",
+      "steps": 20,
+      "progress": 13.3,
+      "source": "gps",
+      "decision": "hold",
+      "match": "matched",
+      "gps": "36.2870099, 59.6135148",
+      "requests": "۱"
+    },
+    {
+      "label": "request",
+      "t": 1797376628484,
+      "ver": 1,
+      "mode": "live",
+      "person": [
+        59.61334430568772,
+        36.28693233486953
+      ],
+      "marker": [
+        59.61335078036124,
+        36.286935855127034
+      ],
+      "markerGap": 0.6999995491814098,
+      "originGap": 22.793838329018527,
+      "endGap": 118.44720733370336,
+      "heading": 326.31019600116997,
+      "destinationBearing": 334.80623804954126,
+      "offset": 17.499732957112382,
+      "personAlong": 14.60538387233166,
+      "markerAlong": 14.609167992032738,
+      "playing": "توقف حرکت",
+      "steps": 46,
+      "progress": 14.7,
+      "source": "gps",
+      "decision": "reverse",
+      "match": "detached",
+      "gps": "36.2869323, 59.6133443",
+      "requests": "۲"
+    },
+    {
+      "label": "recalculated",
+      "t": 1797376649314,
+      "ver": 2,
+      "mode": "live",
+      "person": [
+        59.6132089680698,
+        36.287108725460875
+      ],
+      "marker": [
+        59.61321287301188,
+        36.28710327361697
+      ],
+      "markerGap": 0.6999995323694812,
+      "originGap": 23.061731336139022,
+      "endGap": 95.57172869717772,
+      "heading": 334.80622281099767,
+      "destinationBearing": 336.381373468603,
+      "offset": 2.6271213634515527,
+      "personAlong": 22.911582383096974,
+      "markerAlong": 22.21404459203571,
+      "playing": "توقف حرکت",
+      "steps": 80,
+      "progress": 0,
+      "source": "gps",
+      "decision": "hold",
+      "gps": "36.2871033, 59.6132129",
+      "requests": "۲"
+    },
+    {
+      "label": "following",
+      "t": 1797376651955,
+      "ver": 2,
+      "mode": "live",
+      "person": [
+        59.61323466947195,
+        36.287120189646245
+      ],
+      "marker": [
+        59.61323549053592,
+        36.28711878280963
+      ],
+      "markerGap": 0.17287880733770164,
+      "originGap": 23.08448177422484,
+      "endGap": 95.36272434702639,
+      "heading": 334.80622281099767,
+      "destinationBearing": 334.80621693231336,
+      "offset": 0,
+      "personAlong": 23.084460974451602,
+      "markerAlong": 22.911582285458437,
+      "playing": "توقف حرکت",
+      "steps": 84,
+      "progress": 22.9,
+      "source": "gps",
+      "decision": "hold",
+      "match": "matched",
+      "gps": "36.2871168, 59.6132302",
+      "requests": "۲"
+    },
+    {
+      "label": "stopped",
+      "t": 1797376656316,
+      "ver": 2,
+      "mode": "live",
+      "person": [
+        59.61322802036113,
+        36.28713158244008
+      ],
+      "marker": [
+        59.61322802036113,
+        36.28713158244008
+      ],
+      "markerGap": 0,
+      "originGap": 24.484482711784246,
+      "endGap": 93.96272340947868,
+      "heading": 334.80622281099767,
+      "destinationBearing": 334.80621657582236,
+      "offset": 0,
+      "personAlong": 24.484460974443927,
+      "markerAlong": 24.484460974443927,
+      "playing": "حرکت خودکار",
+      "steps": 86,
+      "progress": 24.5,
+      "source": "gps",
+      "decision": "hold",
+      "match": "matched",
+      "gps": "36.2871316, 59.6132280",
+      "requests": "۲"
+    }
+  ],
+  "errors": [],
+  "start": "2026-12-15T23:15:33.995Z",
+  "backgroundTiles": "normal",
+  "policy": {
+    "gps_enabled": true,
+    "warning_uncertainty_m": 100,
+    "snap_distance_m": 50,
+    "arrival_radius_m": 5,
+    "qr_accuracy_m": 3,
+    "manual_accuracy_m": 10,
+    "step_length_m": 0.7,
+    "drift_per_meter": 0.3,
+    "heading_max_age_ms": 5000,
+    "measurement_max_age_ms": 15000,
+    "marker_snap_m": 10,
+    "route_window_m": 6,
+    "heading_tolerance_deg": 60,
+    "arrival_samples": 2,
+    "arrival_dwell_ms": 500,
+    "gps_max_accuracy_m": 30,
+    "gps_progress_accuracy_m": 10,
+    "gps_arrival_accuracy_m": 4,
+    "reroute_gps_accuracy_m": 10,
+    "reroute_distance_m": 15
+  },
+  "sameSession": true,
+  "finished": true,
+  "commits": [
+    {
+      "t": 1797376571095,
+      "ver": 1,
+      "person": [
+        59.613597148,
+        36.286910344
+      ],
+      "markerGap": null,
+      "originGap": 0,
+      "endGap": 131.75264363040736,
+      "heading": 326.31019600116997,
+      "destinationBearing": 326.31019600116997,
+      "offset": 0,
+      "personAlong": 0,
+      "playing": "حرکت خودکار",
+      "steps": null,
+      "progress": null,
+      "gps": "36.2869103, 59.6135971",
+      "requests": "۱",
+      "start": [
+        59.613597148,
+        36.286910344
+      ],
+      "end": [
+        59.612781757,
+        36.287896224
+      ],
+      "length": 131.75264363040736,
+      "appOrigin": [
+        36.286910344076276,
+        59.613597148133636
+      ]
+    },
+    {
+      "t": 1797376649156,
+      "ver": 2,
+      "mode": "live",
+      "person": [
+        59.6132089680698,
+        36.287108725460875
+      ],
+      "marker": [
+        59.61321487218182,
+        36.287100482496655
+      ],
+      "markerGap": 1.0583705611741177,
+      "originGap": 23.061731336139022,
+      "endGap": 95.57172869717772,
+      "heading": 334.80622281099767,
+      "destinationBearing": 336.381373468603,
+      "offset": 2.6271213634515527,
+      "personAlong": 22.911582383096974,
+      "markerAlong": 21.85693387512988,
+      "playing": "توقف حرکت",
+      "steps": 80,
+      "progress": 14.7,
+      "source": "gps",
+      "decision": "waiting",
+      "match": "detached",
+      "gps": "36.2871033, 59.6132129",
+      "requests": "۲",
+      "start": [
+        59.613344306,
+        36.286932335
+      ],
+      "end": [
+        59.612781757,
+        36.287896224
+      ],
+      "length": 118.44720612099175,
+      "appOrigin": [
+        36.28710327361697,
+        59.61321287301188
+      ]
+    }
+  ]
+}

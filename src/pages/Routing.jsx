@@ -1669,9 +1669,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       resetProgress(fraction, estimated ? dr.distanceSinceAnchor : 0, { lat: latest.lat, lng: latest.lng });
       tracker.walkStepAt = dr.stepTimestamp;
       tracker.walkDistance = dr.walkedDistance;
+      // The sensor service already consumed this sample on the previous line.
+      // Replaying it would reject the duplicate timestamp and reset the pedometer.
+      tracker.walkGpsTimestamp = lastGps;
       if (estimated) {
         tracker.walkTrustedPosition = trusted;
-        tracker.walkGpsTimestamp = lastGps;
         tracker.walkEstimated = true;
         tracker.walkDrAt = latest.timestamp;
       } else {

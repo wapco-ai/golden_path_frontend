@@ -179,11 +179,15 @@ function setLine(geo, moveToStart) {
     status('حرکت روی خط برای مسیر تک‌طبقه در دسترس است.');
     return;
   }
+  const drift = !moveToStart && value('mode') === 'drift' ? at(line, driftAt) : null;
   line = geo.geometry.coordinates;
-  if (moveToStart) person = fixed = line[0];
-  driftAt = 0;
+  driftAt = drift ? projectPointOnRoute(drift, line)?.alongDistanceM ?? 0 : 0;
   put('total', meters(getLineDistanceMeters(line)));
-  redraw();
+  if (moveToStart) {
+    play(false);
+    person = fixed = line[0];
+    send();
+  } else redraw();
 }
 const sources = { dr: 'قدم', gps: 'GPS', waiting: 'انتظار', heading: 'جهت نامعتبر' };
 function decision(d) {
@@ -225,13 +229,11 @@ async function load() {
     setLine(seed?.routeGeo ?? synthetic(60, false).geo, true);
     if (!seed) put('total', '—');
     journey = { route, source, seed };
-    let hasLine = !!seed;
     window.navigationLab = {
       seed, sample, decision, failed: status,
       routeRequested() { put('requests', format(++requests)); record('درخواست مسیر از سرور'); },
-      routeChanged(geo) {
-        setLine(geo, !hasLine);
-        hasLine = true;
+      routeChanged(geo, continuing) {
+        setLine(geo, !continuing);
         record('مسیر برنامه به‌روز شد');
       }
     };
@@ -240,7 +242,6 @@ async function load() {
     frame.title = 'برنامه با ورودی شبیه‌سازی‌شده';
     frame.src = '/lab/preview.html?step-test=1#/' + (seed ? 'rng' : 'mpr');
     $('screen').append(frame);
-    send();
     record('بارگذاری · ' + $('route').selectedOptions[0].textContent);
     status(seed ? 'مسیریابی را شروع کنید و در صورت درخواست، مبدأ را تأیید کنید. سپس حرکت را بزنید.'
       : 'در پیش‌نمایش، مبدأ و مقصد را انتخاب کنید. مسیر نمونه تا انتخاب مسیر واقعی فقط در نمودار است.');

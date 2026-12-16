@@ -1,0 +1,149 @@
+{
+  "routes": [
+    {
+      "time": 1797375449470,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.286910344076276,
+          "lon": 59.613597148133636,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "error": {
+        "errorText": "net::ERR_ABORTED"
+      }
+    },
+    {
+      "time": 1797375488795,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "both",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.286910344076276,
+          "lon": 59.613597148133636,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "error": {
+        "errorText": "net::ERR_ABORTED"
+      }
+    },
+    {
+      "time": 1797375532352,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "male",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.286910344076276,
+          "lon": 59.613597148133636,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "error": {
+        "errorText": "net::ERR_ABORTED"
+      }
+    },
+    {
+      "time": 1797375573019,
+      "url": "http://localhost:5173/api/v1/routing/route",
+      "body": {
+        "mode": "walk",
+        "gender": "both",
+        "lang": "fa",
+        "maxAlternatives": 2,
+        "allowNearbyDestination": true,
+        "origin": {
+          "type": "coordinate",
+          "lat": 36.286910344076276,
+          "lon": 59.613597148133636,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "destination": {
+          "type": "coordinate",
+          "lat": 36.28789622390086,
+          "lon": 59.61278175659294,
+          "floor": 0,
+          "name": "صحن پیامبر اعظم"
+        },
+        "authStrict": true
+      },
+      "error": {
+        "errorText": "net::ERR_ABORTED"
+      }
+    }
+  ],
+  "checks": [],
+  "errors": [],
+  "start": "2026-12-15T22:57:10.101Z",
+  "backgroundTiles": "normal",
+  "policy": {
+    "gps_enabled": true,
+    "warning_uncertainty_m": 100,
+    "snap_distance_m": 50,
+    "arrival_radius_m": 5,
+    "qr_accuracy_m": 3,
+    "manual_accuracy_m": 10,
+    "step_length_m": 0.7,
+    "drift_per_meter": 0.3,
+    "heading_max_age_ms": 5000,
+    "measurement_max_age_ms": 15000,
+    "marker_snap_m": 10,
+    "route_window_m": 6,
+    "heading_tolerance_deg": 60,
+    "arrival_samples": 2,
+    "arrival_dwell_ms": 500,
+    "gps_max_accuracy_m": 30,
+    "gps_progress_accuracy_m": 10,
+    "gps_arrival_accuracy_m": 4,
+    "reroute_gps_accuracy_m": 10,
+    "reroute_distance_m": 15
+  },
+  "failure": "Timed out: async()=>await nRoutes()>v",
+  "commits": [],
+  "sameSession": true
+}
