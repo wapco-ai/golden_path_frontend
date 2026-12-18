@@ -127,6 +127,18 @@ test('a verified GPS correction at start does not move the person or double the 
 });
 
 test('a delayed live reroute preserves steps taken since the request', async ({ page }) => {
+  // This scenario models an open courtyard. Supply the same current access
+  // snapshot that production uses to validate a late reroute's connector.
+  // Missing access data is a different (conservative retry) scenario.
+  await page.route('**/api/v1/routing/walkable-areas?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: {
+      floor: Number(query.get('floor')), gender: query.get('gender'), snapshot: query.get('snapshot'),
+      areas: [{ type: 'Polygon', coordinates: [[
+        [59.58,36.25],[59.70,36.25],[59.70,36.35],[59.58,36.35],[59.58,36.25]
+      ]] }]
+    } });
+  });
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   await serveStraightRoute(page, pending);
