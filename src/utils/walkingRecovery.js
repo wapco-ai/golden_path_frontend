@@ -1,4 +1,4 @@
-import { projectPointOnRoute } from './rngNavigation.js';
+import { isNavigationGeo, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
 import { haversineMeters } from './routeSegments.js';
 
@@ -25,6 +25,16 @@ export function isCurrentDeparture(tracker, episode, estimated) {
 // Match a late response to the most recent validated observation. Never use a
 // later floor, a shortcut through a door, or an adjacent return leg as a start.
 export function rerouteProgress(requested, latest, coordinates, steps, policy) {
+  // A stationary user does not imply the server resolved the requested origin.
+  // Refuse a route whose first point is outside the origin tolerance.
+  const start = coordinates?.[0];
+  const toleranceAtOrigin = Math.min(policy.reroute_distance_m,
+    Math.max(policy.route_window_m, Math.min(requested.accuracy, policy.gps_progress_accuracy_m)));
+  if (!Array.isArray(start) || !isNavigationGeo({lng: start[0], lat: start[1]})
+    || !isNavigationGeo(requested) || !isNavigationGeo(latest)
+    || !Number.isFinite(requested.accuracy) || requested.accuracy < 0
+    || !Number.isFinite(toleranceAtOrigin)
+    || haversineMeters([requested.lng, requested.lat], start) > toleranceAtOrigin) return null;
   const displacement = haversineMeters([requested.lng, requested.lat], [latest.lng, latest.lat]);
   if (displacement < .5) return 0;
   const projected = projectPointOnRoute([latest.lng, latest.lat], coordinates);

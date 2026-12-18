@@ -514,3 +514,33 @@ test('dotted return uses a directed alternative on the same floor, preserving it
   assert.ok(path && path.length >= 3);
   assert.deepEqual(path[1], link[1]);
 });
+
+test('long GPS outage admits forward and backward recovery only after three fresh fixes', () => {
+  for (const [from, to] of [[20, 250], [250, 20]]) {
+    const t = walk();
+    for (let n = 0; n <= from; n += 2) t.gps(n, 0, 3, 1000);
+    close(t.tracker.along, from);
+    t.wait(90000);
+    for (let i = 0; i < 2; i++) {
+      assert.equal(t.gps(to).walkingFix, undefined);
+      close(t.tracker.along, from);
+    }
+    assert.ok(t.gps(to).walkingFix);
+    close(t.tracker.along, to);
+  }
+});
+
+test('duration budget cannot jump to an unreachable route point', () => {
+  const t = walk();
+  for (let n = 0; n <= 20; n += 2) t.gps(n, 0, 3, 1000);
+  t.wait(9000);
+  for (let i = 0; i < 3; i++) assert.equal(t.gps(250).walkingFix, undefined);
+  close(t.tracker.along, 20);
+});
+
+
+test('stationary position cannot authorize a displaced replacement route origin', () => {
+  const origin = { ...point(0), timestamp: 1000, accuracy: 3 };
+  assert.equal(rerouteProgress(origin, origin, line([[0], [100]]), route, v19), 0);
+  assert.equal(rerouteProgress(origin, origin, line([[20], [100]]), route, v19), null);
+});

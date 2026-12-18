@@ -221,3 +221,42 @@ test('a recent GPS reading delivered after a step still corrects drift', async (
   deadReckoning.processGpsData(initialPosition, 5, Date.now() - 3000);
   assert.deepEqual(deadReckoning.geoPosition, fix, 'out-of-order GPS is ignored');
 });
+
+test('tracker-approved GPS correction does not reset pedometer or replay a fix', async () => {
+  const sensors = setupSensors();
+  await deadReckoning.start(initialPosition);
+  sensors.emit('deviceorientationabsolute', { absolute: true, alpha: 270 });
+  const now = Date.now();
+  assert.ok(deadReckoning.processGpsData(initialPosition, 3, now - 1000));
+  simulateWalk(sensors, [9.8, 9.8, 10.5, 12.4, 13, 11, 9.6, 9.7, 9.8, 9.8, 9.8]);
+  const steps = deadReckoning.stepCount;
+  const walked = deadReckoning.walkedDistance;
+  assert.ok(steps > 0);
+  const corrected = { ...initialPosition, lat: initialPosition.lat + .001 };
+  assert.equal(deadReckoning.processGpsData(corrected, 3, now), false);
+  assert.ok(deadReckoning.applyAcceptedWalkingGps(corrected, 3, now));
+  assert.equal(deadReckoning.stepCount, steps);
+  assert.equal(deadReckoning.walkedDistance, walked);
+  assert.deepEqual(deadReckoning.geoPosition, corrected);
+  assert.equal(deadReckoning.applyAcceptedWalkingGps(corrected, 3, now), false);
+});
+
+test('geometry correction keeps anchor and step counters, increases error, rejects replay and stale step', async ()=>{
+  const sensors=setupSensors();
+  await deadReckoning.start(initialPosition);
+  sensors.emit('deviceorientationabsolute',{absolute:true,alpha:270});
+  simulateWalk(sensors,[9.8,9.8,10.5,12.4,13,11,9.6,9.7,9.8,9.8,9.8]);
+  const {stepCount,walkedDistance,distanceSinceAnchor,anchorTimestamp,positionTimestamp,positionAccuracy}=deadReckoning;
+  const raw={...deadReckoning.geoPosition};
+  const corrected={...raw,lng:raw.lng-.000003};
+  assert.ok(stepCount>0);
+  assert.equal(deadReckoning.applyWalkableCorrection(corrected,positionTimestamp-1,.3,raw),false);
+  assert.ok(deadReckoning.applyWalkableCorrection(corrected,positionTimestamp,.3,raw));
+  assert.equal(deadReckoning.applyWalkableCorrection(corrected,positionTimestamp,.3,raw),false);
+  assert.equal(deadReckoning.stepCount,stepCount);
+  assert.equal(deadReckoning.walkedDistance,walkedDistance);
+  assert.equal(deadReckoning.distanceSinceAnchor,distanceSinceAnchor);
+  assert.equal(deadReckoning.anchorTimestamp,anchorTimestamp);
+  assert.equal(deadReckoning.positionAccuracy,positionAccuracy+.3);
+  assert.deepEqual(deadReckoning.geoPosition,corrected);
+});

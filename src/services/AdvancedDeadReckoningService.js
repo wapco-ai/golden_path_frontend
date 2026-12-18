@@ -499,6 +499,43 @@ class AdvancedDeadReckoningService {
     return false;
   }
 
+  // A geometry correction is still an estimate, not a new trusted anchor.
+  applyWalkableCorrection(position, timestamp, correction, expected) {
+    if (!validGeo(position) || !validGeo(expected) || !validGeo(this.geoPosition)
+      || timestamp !== this.positionTimestamp || timestamp !== this.stepTimestamp
+      || timestamp === this._geometryCorrectionAt || !Number.isFinite(correction)
+      || correction < 0 || !Number.isFinite(this.positionAccuracy)
+      || distance(expected, this.geoPosition) > .01) return false;
+    this._geometryCorrectionAt = timestamp;
+    this.geoPosition = { ...position };
+    this.positionAccuracy += correction;
+    this.geoPath[this.geoPath.length - 1] = { ...position };
+    if (this.positionAccuracy > DR_MAX_UNCERTAINTY) this.positionTimestamp = null;
+    this._emit('geometryCorrection');
+    return true;
+  }
+
+  // The walking tracker has already validated this fix. Re-anchor without
+  // resetting the pedometer or calibrating from a conflicting observation.
+  applyAcceptedWalkingGps(position, accuracy, timestamp) {
+    if (!getNavigationPolicy().gps_enabled || !validGps(position, accuracy, timestamp)
+      || timestamp <= (this._lastGpsAt ?? -Infinity)) return false;
+    if (!this.isActive && !this._awaitingMotion) return true;
+    if (this.processGpsData(position, accuracy, timestamp)) return true;
+    this._calibration = null;
+    this._strideSample = null;
+    this._lastGpsAt = timestamp;
+    this._lastGpsFix = { ...position, accuracy, timestamp };
+    this.anchorTimestamp = timestamp;
+    this.positionAccuracy = accuracy;
+    this.distanceSinceAnchor = 0;
+    this.positionTimestamp = timestamp;
+    this.geoPosition = { ...position };
+    this.geoPath.push({ ...position });
+    this._emit('gpsCorrection');
+    return true;
+  }
+
   _calibrateStride(position, accuracy, timestamp) {
     if (!getNavigationPolicy().gps_enabled || accuracy > this.options.calibration_max_accuracy_m || !isFresh(this._headingAt, Date.now(), this.policy.heading_max_age_ms)) {
       this._calibration = null;

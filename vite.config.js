@@ -89,6 +89,7 @@ export default defineConfig({
             // The app validates its own dated policy snapshot. Do not refresh it with an older cache entry.
             // Keep both rules ahead of the generic API NetworkFirst handler.
             urlPattern: ({ url }) => url.pathname === '/api/v1/navigation-settings'
+              || url.pathname === '/api/v1/routing/walkable-areas'
               || (url.pathname === '/api/v1/landmark-view-image'
                 && url.searchParams.get('source') === 'guidance_points'),
             handler: 'NetworkOnly'

@@ -30,7 +30,7 @@ function trip(withGps = true) {
       now += 600;
       distance += 0.7;
       stepTimestamp = now;
-      dr = { ...point(north, east), heading, trusted, accuracy: 10 + distance * 0.3, source: 'dead_reckoning',
+      dr = { ...point(north, east), heading, trusted, accuracy: withGps ? 10 + distance * 0.3 : 10, source: 'dead_reckoning',
         positionTimestamp: now, timestamp: now, distanceSinceAnchor: distance };
       return emit();
     }
@@ -54,15 +54,15 @@ for (const gps of [true, false]) {
   test('perpendicular movement exceeds tolerance and starts one DR episode, gps_enabled=' + gps, () => {
     assert.equal(setNavigationPolicy({ ...policy, gps_enabled: gps }), true);
     const t = trip(gps);
-    for (let i = 1; i <= 21; i++) assert.equal(t.step(0, i * .7, 90).drReroute, undefined);
-    const crossed = t.step(0, 15.4, 90);
+    for (let i = 1; i <= 51; i++) assert.equal(t.step(0, i * .7, 90).drReroute, undefined);
+    const crossed = t.step(0, 36.4, 90);
     assert.ok(crossed.drReroute);
     assert.equal(crossed.rerouteFix, undefined);
     assert.equal(crossed.arrived, false);
     assert.equal(t.tracker.along, 0);
     const episode = t.tracker.drDeparture;
     assert.equal(t.emit().drReroute, undefined);
-    t.step(0, 16.1, 90);
+    t.step(0, 37.1, 90);
     assert.ok(isCurrentDeparture(t.tracker, episode, true));
     assert.ok(episode.latest.lng > crossed.drReroute.lng);
     t.step(0, 14.8, 270);
@@ -72,7 +72,7 @@ for (const gps of [true, false]) {
 
 test('a confirmed GPS fix wins over a pending DR reroute', () => {
   const t = trip();
-  for (let i = 1; i <= 23; i++) t.step(0, i * 0.7, 90);
+  for (let i = 1; i <= 53; i++) t.step(0, i * 0.7, 90);
   const old = t.tracker.drDeparture;
   assert.ok(old);
   for (let i = 0; i < 2; i++) assert.equal(t.gps(2, 0, 3).walkingFix, undefined);
@@ -106,4 +106,13 @@ test('uncertainty includes the reference once and never uses lateral distance', 
   assert.equal(stepUncertainty(10, 300, { ...policy, gps_enabled: false }), 100);
   assert.equal(stepUncertainty(null, 300, policy), null);
   assert.equal(getNavigationPolicy().warning_uncertainty_m, 100);
+});
+
+test('DR drift overlapping the route corridor cannot authorize rerouting', () => {
+  for (const gps of [true, false]) {
+    setNavigationPolicy({ ...policy, gps_enabled: gps });
+    const t = trip(gps);
+    for (let i = 1; i <= 42; i++) assert.equal(t.step(0, i * .7, 90).drReroute, undefined);
+    assert.equal(t.tracker.drDeparture, null);
+  }
 });

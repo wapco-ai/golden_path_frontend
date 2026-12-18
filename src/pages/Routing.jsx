@@ -1,3 +1,4 @@
+import { fetchWalkableAreas } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
@@ -1530,6 +1531,28 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     return () => { active = false; navigator.geolocation.clearWatch(watchId); };
   }, []);
 
+  const walkableSnapshot = useRef(null);
+  useEffect(() => {
+    walkableSnapshot.current = null;
+    if (!isRoutingActive || isDemoMode || isPaused || !['walk', 'walking'].includes(transportMode)) return;
+    let active = true;
+    const controller = new AbortController();
+    let inFlight = false;
+    const refresh = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const areas = await fetchWalkableAreas(sessionFloor, gender, controller.signal);
+        if (active) walkableSnapshot.current = { floor: sessionFloor, gender, routeGeo, areas, at: Date.now() };
+      } catch {
+        // Fall back to the certified active route, not an unrestricted DR origin.
+      } finally { inFlight = false; }
+    };
+    void refresh();
+    const interval = setInterval(refresh, 15000);
+    return () => { active = false; clearInterval(interval); controller.abort(); };
+  }, [sessionFloor, gender, routeGeo, isRoutingActive, isDemoMode, isPaused, transportMode]);
+
   // fromM is the real segment boundary, including unequal two-step routes.
   useEffect(() => {
     if (!isRoutingActive || isDemoMode || isPaused || pauseRef.current || routeData?.sourceGeo !== routeGeo) return;
@@ -1555,7 +1578,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       && drAccuracy <= DR_MAX_UNCERTAINTY && validGeo(drPosition)
       ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading(now), accuracy: drAccuracy,
         trusted: isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE), bridged: dr.stepUsedGyro } : null;
+    const geometry = walkableSnapshot.current;
+    const walkableAreas = geometry && geometry.floor === sessionFloor && geometry.gender === gender && geometry.routeGeo === routeGeo
+      && now - geometry.at <= 30000 ? geometry.areas : null;
     const progress = progressTracker.current.update({
+      walkableAreas,
       measurement, steps: routeData?.steps, routeSteps, currentStep,
       gpsWalk: gpsWalking ? {
         fix: fix?.floor === sessionFloor && (!anchor || fix.timestamp >= anchor.timestamp) ? fix : null,
@@ -1571,6 +1598,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
       floor: sessionFloor, mode: transportMode, now
     });
+    if (progress.geometryCorrection) {
+      const { lat, lng, timestamp, correction, expected } = progress.geometryCorrection;
+      dr.applyWalkableCorrection({ lat, lng }, timestamp, correction, expected);
+    }
     if ((gpsWalking || blindWalking) && step && step.type !== 'stepChangeFloor') {
       const source = tracker.walkingPositionSource(now, Number.isFinite(dr.getHeading(now)));
       setWalkingTrackingSource(source);
@@ -1594,9 +1625,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       setGpsTimestamp(timestamp);
       setHasPreciseGps(true);
       setUserLocation([lat, lng]);
-      if (!progress.preserveDr && !dr.processGpsData({ lat, lng }, accuracy, timestamp)) {
-        dr.reset({ lat, lng }, { accuracy, timestamp, mode: transportMode });
-      }
+      if (!progress.preserveDr) dr.applyAcceptedWalkingGps({ lat, lng }, accuracy, timestamp);
     }
 
     // A change of source cannot create a duplicate in the same departure area.
@@ -1646,6 +1675,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         || active.routeGeo !== routeGeo || active.destination !== destination || active.transportMode !== transportMode
         || active.gender !== gender || getSessionFloor() !== sessionFloor) return;
       if (!getRouteCoordinates(result.geo).length || !result.steps.length
+        || result.geo?.properties?.nearbyOrigin
         || (result.geo?.properties?.nearbyDestination && !destination?.privateArea)) return;
       const latest = estimated ? episode.latest : tracker.walkDeparture;
       if (!isFresh(latest.timestamp)) return;

@@ -1,0 +1,618 @@
+diff --git a/package.json b/package.json
+index 7456193..271b054 100644
+--- a/package.json
++++ b/package.json
+@@ -13,7 +13,7 @@
+ 		"predeploy": "python scripts/frontend_release.py check-main && npm run build",
+ 		"deploy": "python scripts/frontend_release.py check-main && gh-pages -d dist",
+ 		"generate-pwa-assets": "pwa-assets-generator",
+-		"test": "node tests/routeAnalysis.test.js && node --test tests/culturalCoordinates.test.js tests/adminAreaAppearance.test.js tests/adminAccess.test.js tests/deadReckoning.test.js tests/navigationSafety.test.js tests/walkingContinuity.test.js tests/walkingRecovery.test.js tests/walkingGpsJump.test.js tests/rngVisualDirections.test.js tests/navigationPolicy.test.js tests/navigationDecisions.test.js tests/navigationOptions.test.js tests/enduserReliability.test.js tests/rngNavigation.test.js tests/rngPause.test.js tests/routeArrival.test.js tests/rngAppearance.test.js tests/guidanceCoverage.test.js tests/profilePersistence.test.js tests/culturalItems.test.js tests/adminCategoryApi.test.js tests/signedUserDates.test.js tests/adminNotifications.test.js tests/adminRecentUsers.test.js tests/culturalMediaUpload.test.js tests/locationMedia.test.js tests/locationShare.test.js tests/routeHistory.test.js tests/savedDestinations.test.js && node --test tests/multifloor.test.js tests/publicFloors.test.js tests/legacyMapStyles.test.js",
++		"test": "node tests/routeAnalysis.test.js && node --test tests/culturalCoordinates.test.js tests/adminAreaAppearance.test.js tests/adminAccess.test.js tests/deadReckoning.test.js tests/navigationSafety.test.js tests/walkingContinuity.test.js tests/walkingRecovery.test.js tests/walkableDr.test.js tests/walkingGpsJump.test.js tests/rngVisualDirections.test.js tests/navigationPolicy.test.js tests/navigationDecisions.test.js tests/navigationOptions.test.js tests/enduserReliability.test.js tests/rngNavigation.test.js tests/rngPause.test.js tests/routeArrival.test.js tests/rngAppearance.test.js tests/guidanceCoverage.test.js tests/profilePersistence.test.js tests/culturalItems.test.js tests/adminCategoryApi.test.js tests/signedUserDates.test.js tests/adminNotifications.test.js tests/adminRecentUsers.test.js tests/culturalMediaUpload.test.js tests/locationMedia.test.js tests/locationShare.test.js tests/routeHistory.test.js tests/savedDestinations.test.js && node --test tests/multifloor.test.js tests/publicFloors.test.js tests/legacyMapStyles.test.js",
+ 		"test:browser": "playwright test",
+ 		"test:pwa-cache": "node --test tests/pwaNotificationsCache.test.js"
+ 	},
+diff --git a/src/pages/Routing.jsx b/src/pages/Routing.jsx
+index 730b9d0..10de861 100644
+--- a/src/pages/Routing.jsx
++++ b/src/pages/Routing.jsx
+@@ -1,3 +1,4 @@
++import { fetchWalkableAreas } from '../services/walkableAreasService.js';
+ import { fetchLandmarkPlaces } from '../services/landmarkService.js';
+ import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
+ import { submitEmergency } from '../services/emergencyService';
+@@ -1530,6 +1531,28 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
+     return () => { active = false; navigator.geolocation.clearWatch(watchId); };
+   }, []);
+ 
++  const walkableSnapshot = useRef(null);
++  useEffect(() => {
++    walkableSnapshot.current = null;
++    if (!isRoutingActive || isDemoMode || isPaused || !['walk', 'walking'].includes(transportMode)) return;
++    let active = true;
++    const controller = new AbortController();
++    let inFlight = false;
++    const refresh = async () => {
++      if (inFlight) return;
++      inFlight = true;
++      try {
++        const areas = await fetchWalkableAreas(sessionFloor, gender, controller.signal);
++        if (active) walkableSnapshot.current = { floor: sessionFloor, gender, routeGeo, areas, at: Date.now() };
++      } catch {
++        // Fall back to the certified active route, not an unrestricted DR origin.
++      } finally { inFlight = false; }
++    };
++    void refresh();
++    const interval = setInterval(refresh, 15000);
++    return () => { active = false; clearInterval(interval); controller.abort(); };
++  }, [sessionFloor, gender, routeGeo, isRoutingActive, isDemoMode, isPaused, transportMode]);
++
+   // fromM is the real segment boundary, including unequal two-step routes.
+   useEffect(() => {
+     if (!isRoutingActive || isDemoMode || isPaused || pauseRef.current || routeData?.sourceGeo !== routeGeo) return;
+@@ -1555,7 +1578,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
+       && drAccuracy <= DR_MAX_UNCERTAINTY && validGeo(drPosition)
+       ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading(now), accuracy: drAccuracy,
+         trusted: isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE), bridged: dr.stepUsedGyro } : null;
++    const geometry = walkableSnapshot.current;
++    const walkableAreas = geometry && geometry.floor === sessionFloor && geometry.gender === gender && geometry.routeGeo === routeGeo
++      && now - geometry.at <= 30000 ? geometry.areas : null;
+     const progress = progressTracker.current.update({
++      walkableAreas,
+       measurement, steps: routeData?.steps, routeSteps, currentStep,
+       gpsWalk: gpsWalking ? {
+         fix: fix?.floor === sessionFloor && (!anchor || fix.timestamp >= anchor.timestamp) ? fix : null,
+@@ -1571,6 +1598,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
+       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
+       floor: sessionFloor, mode: transportMode, now
+     });
++    if (progress.geometryCorrection) {
++      const { lat, lng, timestamp, correction, expected } = progress.geometryCorrection;
++      dr.applyWalkableCorrection({ lat, lng }, timestamp, correction, expected);
++    }
+     if ((gpsWalking || blindWalking) && step && step.type !== 'stepChangeFloor') {
+       const source = tracker.walkingPositionSource(now, Number.isFinite(dr.getHeading(now)));
+       setWalkingTrackingSource(source);
+diff --git a/src/services/AdvancedDeadReckoningService.js b/src/services/AdvancedDeadReckoningService.js
+index 331464d..3f6fa2c 100644
+--- a/src/services/AdvancedDeadReckoningService.js
++++ b/src/services/AdvancedDeadReckoningService.js
+@@ -499,6 +499,22 @@ class AdvancedDeadReckoningService {
+     return false;
+   }
+ 
++  // A geometry correction is still an estimate, not a new trusted anchor.
++  applyWalkableCorrection(position, timestamp, correction, expected) {
++    if (!validGeo(position) || !validGeo(expected) || !validGeo(this.geoPosition)
++      || timestamp !== this.positionTimestamp || timestamp !== this.stepTimestamp
++      || timestamp === this._geometryCorrectionAt || !Number.isFinite(correction)
++      || correction < 0 || !Number.isFinite(this.positionAccuracy)
++      || distance(expected, this.geoPosition) > .01) return false;
++    this._geometryCorrectionAt = timestamp;
++    this.geoPosition = { ...position };
++    this.positionAccuracy += correction;
++    this.geoPath[this.geoPath.length - 1] = { ...position };
++    if (this.positionAccuracy > DR_MAX_UNCERTAINTY) this.positionTimestamp = null;
++    this._emit('geometryCorrection');
++    return true;
++  }
++
+   // The walking tracker has already validated this fix. Re-anchor without
+   // resetting the pedometer or calibrating from a conflicting observation.
+   applyAcceptedWalkingGps(position, accuracy, timestamp) {
+diff --git a/src/services/walkableAreasService.js b/src/services/walkableAreasService.js
+new file mode 100644
+index 0000000..5ef2dfe
+--- /dev/null
++++ b/src/services/walkableAreasService.js
+@@ -0,0 +1,13 @@
++import appConfig from '../config/appConfig.js';
++import { normalizeWalkableAreas } from '../utils/walkableDr.js';
++export async function fetchWalkableAreas(floor, gender, signal) {
++  const snapshot = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
++  const query = new URLSearchParams({ floor: String(floor), gender, mode: 'walk', snapshot });
++  const response = await fetch(`${appConfig.apiBaseUrl}/api/v1/routing/walkable-areas?${query}`, { signal, cache: 'no-store' });
++  if (!response.ok) throw new Error('Walkable geometry unavailable');
++  const body = await response.json();
++  if (Number(body.floor) !== floor || body.gender !== gender || body.snapshot !== snapshot) throw new Error('Walkable geometry context changed');
++  const areas = normalizeWalkableAreas(body);
++  if (!areas) throw new Error('Invalid walkable geometry');
++  return areas;
++}
+diff --git a/src/utils/navigationProgressTracker.js b/src/utils/navigationProgressTracker.js
+index 92b871f..05e7b46 100644
+--- a/src/utils/navigationProgressTracker.js
++++ b/src/utils/navigationProgressTracker.js
+@@ -1,4 +1,5 @@
+ import { getNavigationOptions, getNavigationPolicy } from '../services/navigationPolicy.js';
++import { constrainWalkingDr, canDisplayWalkableSnap } from './walkableDr.js';
+ import { walkingDisplay } from './walkingDisplay.js';
+ import { stepUncertainty } from './walkingRecovery.js';
+ import { normalizeFloor } from './floors.js';
+@@ -49,6 +50,7 @@ export class NavigationProgressTracker {
+     this.drDeparture = null;
+     this.drCourse = null;
+     this.drOffset = null;
++    this.drGeometryPosition = null;
+     this.walkIssue = null;
+     this.estimatedNear = false;
+     this.nearDismissed = false;
+@@ -70,7 +72,13 @@ export class NavigationProgressTracker {
+     const previous = this.snappedGeo;
+     const before = this.context === input.context ? this.along : null;
+     const lastStep = input.gpsWalk ? this.walkStepAt : this.timestamp;
++    this.geometryCorrection = null;
++    this.geometrySample = null;
+     const progress = this.updateObservation({ ...input, total });
++    if (progress.walkingFix || progress.lateralFix || progress.rerouteFix) {
++      this.drGeometryPosition = progress.walkingFix ?? progress.lateralFix ?? progress.rerouteFix;
++    }
++    if (this.geometryCorrection) progress.geometryCorrection = this.geometryCorrection;
+     const step = steps?.[currentStep];
+     if (['walk', 'walking'].includes(input.mode) && step && step.type !== 'stepChangeFloor'
+       && (normalizeFloor(step.floor) ?? normalizeFloor(floor)) === normalizeFloor(floor)) {
+@@ -85,7 +93,7 @@ export class NavigationProgressTracker {
+       }
+       if (previous !== this.snappedGeo && this.snappedGeo) {
+         const backtracking = before !== null && this.along < before && !progress.walkingFix && isNavigationGeo(dr);
+-        const raw = progress.walkingFix ?? progress.estimate ?? (backtracking ? dr : this.snappedGeo);
++        const raw = progress.walkingFix ?? this.geometrySample ?? progress.estimate ?? (backtracking ? dr : this.snappedGeo);
+         const prior = this.display;
+         this.display = walkingDisplay({ coordinates, raw, routeM: this.routeM, steps: input.routeSteps,
+           segmentId: step.segmentId, course: this.displayCourse, now,
+@@ -93,6 +101,11 @@ export class NavigationProgressTracker {
+           detached: Boolean(this.walkDeparture || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
+             || (this.drOffset && !progress.estimate && !progress.walkingFix)) });
+         if (this.display) {
++          // A visual snap must not jump over a wall, even when within marker tolerance.
++          if (this.geometrySample && !progress.walkingFix && !progress.lateralFix && !progress.rerouteFix
++            && !canDisplayWalkableSnap(this.geometrySample, this.display.geo, input.walkableAreas)) {
++            this.display = { ...this.display, geo: { lat: raw.lat, lng: raw.lng }, matched: false, reason: 'geometry' };
++          }
+           const course = this.gpsTrend?.heading;
+           this.display.course = progress.walkingFix?.course ?? course ?? prior?.course;
+           const tangent = bearingAtRouteM(coordinates, this.routeM);
+@@ -125,13 +138,13 @@ export class NavigationProgressTracker {
+       const nearBySteps = remaining <= Math.min(radius, 2 * policy.step_length_m)
+         && direct <= Math.min(2 * radius, policy.reroute_distance_m)
+         && estimated.trusted === true && !estimated.bridged && !this.walkIssue
+-        && !this.drDeparture && !this.walkDeparture && !this.lateralFix
++        && !this.geometryCorrection && !this.drDeparture && !this.walkDeparture && !this.lateralFix
+         && progress.nextStep === steps.length - 1
+         && before !== null && (this.along > before || (this.estimatedNear && this.along === before))
+         && this.displayCourse?.samples >= Math.max(3, getNavigationOptions().heading_recovery_samples)
+         && headingDifference(this.displayCourse.heading, bearingAtRouteM(coordinates, 1))
+           <= Math.min(30, policy.heading_tolerance_deg);
+-      this.estimatedNear = end?.type === 'stepArriveDestination'
++      this.estimatedNear = !this.geometryCorrection && end?.type === 'stepArriveDestination'
+         && end.segmentId === steps[currentStep]?.segmentId && !steps.slice(currentStep).some(s => s.type === 'stepChangeFloor')
+         && normalizeFloor(floor) !== null && (normalizeFloor(end.floor) ?? normalizeFloor(floor)) === normalizeFloor(floor)
+         && ((remaining <= radius && direct <= radius) || nearBySteps);
+@@ -207,7 +220,7 @@ export class NavigationProgressTracker {
+     return { nextStep, arrived: false };
+   }
+ 
+-  updateObservation({ measurement, gpsWalk, steps, currentStep, coordinates, total, context, mode, floor, now = Date.now() }) {
++  updateObservation({ measurement, gpsWalk, steps, currentStep, coordinates, total, context, mode, floor, walkableAreas, now = Date.now() }) {
+     const policy = getNavigationPolicy();
+     const blind = !policy.gps_enabled;
+     const unchanged = { nextStep: currentStep, arrived: false };
+@@ -249,8 +262,11 @@ export class NavigationProgressTracker {
+         }
+       }
+     }
+-    if (blind) return this.updateBlind({ measurement, steps, currentStep, coordinates, total, mode, now, policy });
+-    if (gpsWalk) return this.updateGpsWalk({ ...gpsWalk, steps, currentStep, coordinates, total, now, policy });
++    if (walkableAreas !== undefined && ['walk', 'walking'].includes(mode)
++      && normalizeFloor(steps?.[currentStep]?.floor) !== null
++      && normalizeFloor(steps[currentStep].floor) !== normalizeFloor(floor)) return unchanged;
++    if (blind) return this.updateBlind({ measurement, steps, currentStep, coordinates, total, mode, now, policy, walkableAreas });
++    if (gpsWalk) return this.updateGpsWalk({ ...gpsWalk, steps, currentStep, coordinates, total, now, policy, walkableAreas });
+     if (!measurement || !isFresh(measurement.timestamp, now)
+       || !Number.isFinite(measurement.accuracy) || measurement.accuracy < 0
+       || measurement.accuracy > policy.gps_progress_accuracy_m) return unchanged;
+@@ -298,7 +314,7 @@ export class NavigationProgressTracker {
+     return run.frozen;
+   }
+ 
+-  updateGpsWalk({ fix, anchor, trustedAnchor, dr, distance, stepTimestamp, steps, currentStep, coordinates, total, now, policy }) {
++  updateGpsWalk({ fix, anchor, trustedAnchor, dr, distance, stepTimestamp, steps, currentStep, coordinates, total, now, policy, walkableAreas }) {
+     const unchanged = { nextStep: currentStep, arrived: false };
+     const current = steps?.[currentStep];
+     if (!current || current.type === 'stepChangeFloor' || !coordinates?.length) return unchanged;
+@@ -313,6 +329,7 @@ export class NavigationProgressTracker {
+     }
+     if (!this.snappedGeo && anchor) {
+       this.snappedGeo = { lat: anchor.lat, lng: anchor.lng };
++      this.drGeometryPosition = this.snappedGeo;
+       this.walkAnchor = { along: this.along, timestamp: anchor.timestamp };
+       this.walkTrustedPosition = { lat: anchor.lat, lng: anchor.lng, timestamp: anchor.timestamp, accuracy: anchor.accuracy ?? policy.qr_accuracy_m };
+       this.confirmedRouteM = this.routeM;
+@@ -424,9 +441,14 @@ export class NavigationProgressTracker {
+       || !this.snappedGeo || walked <= 0 || !isFresh(stepTimestamp, now, policy.measurement_max_age_ms)) return unchanged;
+     this.walkEstimated = true;
+     this.walkArrival = null;
++    if (walkableAreas !== undefined) {
++      if (!dr?.trusted || dr.timestamp !== stepTimestamp) return unchanged;
++      dr = this.constrainDr(dr, coordinates, walked, walkableAreas);
++      if (!dr) return unchanged;
++    }
+     const direction = dr && dr.trusted !== false && dr.timestamp === stepTimestamp ? dr.heading : null;
+     const accepted = this.acceptStep(dr, direction, stepTimestamp, coordinates, now, policy, walked);
+-    if (!freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
++    if (!this.geometryCorrection && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
+       const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now);
+       if (drReroute) return { ...unchanged, drReroute };
+     }
+@@ -455,6 +477,31 @@ export class NavigationProgressTracker {
+     return { nextStep, arrived: false, estimate: dr };
+   }
+ 
++  constrainDr(point, coordinates, meters, areas) {
++    const [start] = sliceLineByDistance(coordinates, this.along, this.along);
++    const previous = this.drGeometryPosition ?? this.snappedGeo ?? (start && { lng: start[0], lat: start[1] });
++    if (!isNavigationGeo(point) || !isNavigationGeo(previous) || !Number.isFinite(point.heading)) return null;
++    const result = constrainWalkingDr({ raw: point, previous, areas, coordinates, along: this.along, meters });
++    if (!result || result.corrected) {
++      const geo = result?.geo ?? previous;
++      const correction = gap(point, geo);
++      this.geometryCorrection = { lat: geo.lat, lng: geo.lng, timestamp: point.timestamp, correction, expected: { lat: point.lat, lng: point.lng } };
++      this.drCourse = this.drDeparture = this.drOffset = null;
++      if (!result) {
++        this.walkIssue = 'waiting';
++        this.walkDrAt = null;
++        this.walkHeading = null;
++        return null;
++      }
++    }
++    const estimate = { ...point, ...result.geo, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
++    this.drGeometryPosition = this.geometrySample = estimate;
++    // Keep a legal corrected marker even before direction samples qualify to
++    // advance the current instruction.
++    this.snappedGeo = { ...result.geo };
++    return estimate;
++  }
++
+   // Match progress within a short window, but measure departure from the whole
+   // active floor leg. A window edge is not evidence that the user left the path.
+   observeDrDeparture(point, heading, coordinates, policy, now) {
+@@ -651,7 +698,7 @@ export class NavigationProgressTracker {
+     return this.walkRecovery.samples >= getNavigationOptions().gps_recovery_samples;
+   }
+ 
+-  updateBlind({ measurement, steps, currentStep, coordinates, total, mode, now, policy }) {
++  updateBlind({ measurement, steps, currentStep, coordinates, total, mode, now, policy, walkableAreas }) {
+     const unchanged = { nextStep: currentStep, arrived: false };
+     if (!measurement || measurement.source !== 'dead_reckoning'
+       || !isFresh(measurement.timestamp, now, policy.measurement_max_age_ms)
+@@ -661,11 +708,16 @@ export class NavigationProgressTracker {
+     this.timestamp = measurement.timestamp;
+     this.distance = measurement.distanceSinceAnchor;
+     if (delta <= 0 || !['walk', 'walking'].includes(mode) || steps?.[currentStep]?.type === 'stepChangeFloor') return unchanged;
++    if (walkableAreas !== undefined) {
++      if (!measurement.trusted || measurement.positionTimestamp !== measurement.timestamp) return unchanged;
++      measurement = this.constrainDr(measurement, coordinates, delta, walkableAreas);
++      if (!measurement) return unchanged;
++    }
+     const direction = measurement.positionTimestamp === measurement.timestamp && isNavigationGeo(measurement)
+       && measurement.trusted !== false ? measurement.heading : null;
+     const accepted = this.acceptStep(measurement, direction, measurement.timestamp, coordinates, now, policy, delta);
+     // Older distance-only events can advance the guide but cannot supply a new origin.
+-    const drReroute = this.observeDrDeparture(measurement,
++    const drReroute = !this.geometryCorrection && this.observeDrDeparture(measurement,
+       measurement.trusted === true ? direction : null, coordinates, policy, now);
+     if (drReroute) {
+       this.updateDiscrepancy(measurement, coordinates, this.along, policy);
+@@ -684,9 +736,14 @@ export class NavigationProgressTracker {
+       this.updateDiscrepancy(measurement, coordinates, this.along, policy);
+       return progress;
+     }
+-    this.along = accepted.turn?.alongDistanceM ?? Math.min(total, previousAlong + accepted.meters);
++    const constrainedProjection = this.geometrySample && projectPointOnRoute(
++      [measurement.lng, measurement.lat], coordinates, {
++        minAlong: previousAlong, maxAlong: previousAlong + accepted.meters, clipToWindow: true
++      });
++    if (this.geometrySample && (!constrainedProjection || constrainedProjection.lateralDistanceM > policy.reroute_distance_m)) return unchanged;
++    this.along = constrainedProjection?.alongDistanceM ?? accepted.turn?.alongDistanceM ?? Math.min(total, previousAlong + accepted.meters);
+     const [point] = sliceLineByDistance(coordinates, this.along, this.along);
+-    if (point) this.snappedGeo = this.drOffset ?? { lng: point[0], lat: point[1] };
++    if (point) this.snappedGeo = this.geometrySample ?? this.drOffset ?? { lng: point[0], lat: point[1] };
+     if (total > 0) this.routeM = this.along / total;
+     const displayProjection = total > 0
+       ? { alongDistanceM: this.along, totalDistanceM: total, lateralDistanceM: 0 } : null;
+diff --git a/src/utils/walkableDr.js b/src/utils/walkableDr.js
+new file mode 100644
+index 0000000..424a015
+--- /dev/null
++++ b/src/utils/walkableDr.js
+@@ -0,0 +1,125 @@
++import { haversineMeters, sliceLineByDistance } from './routeSegments.js';
++import { projectPointOnRoute } from './rngNavigation.js';
++
++// Work in local metres for robust segment/polygon tests (WGS84 input).
++const metric = ([lng, lat], origin) => [(lng - origin[0]) * 111195 * Math.cos(origin[1] * Math.PI / 180), (lat - origin[1]) * 111195];
++const cross = (a, b) => a[0]*b[1]-a[1]*b[0];
++const sub = (a,b) => [a[0]-b[0],a[1]-b[1]];
++const dot = (a,b) => a[0]*b[0]+a[1]*b[1];
++const at = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
++const edges = ring => ring.slice(1).map((b,i)=>[ring[i],b]);
++const onEdge = (p,a,b) => {
++  const d=sub(b,a), q=sub(p,a), len=dot(d,d);
++  return len > 0 && Math.abs(cross(d,q)) <= 1e-6*Math.sqrt(len) && dot(q,d)>=-1e-8 && dot(q,d)<=len+1e-8;
++};
++function insideRing(p,ring) {
++  let inside=false;
++  for (const [a,b] of edges(ring)) {
++    if (onEdge(p,a,b)) return 0;
++    if ((a[1]>p[1]) !== (b[1]>p[1]) && p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]) inside=!inside;
++  }
++  return inside?1:-1;
++}
++const covers = (p,poly) => insideRing(p,poly[0])>=0 && poly.slice(1).every(r=>insideRing(p,r)<0);
++function cuts(a,b,poly) {
++  const result=[0,1], d=sub(b,a);
++  for (const ring of poly) for(const [p,q] of edges(ring)){
++    const e=sub(q,p), den=cross(d,e);
++    if(Math.abs(den)<1e-10) continue;
++    const t=cross(sub(p,a),e)/den, u=cross(sub(p,a),d)/den;
++    if(t>0&&t<1&&u>=0&&u<=1) result.push(t);
++  }
++  return result;
++}
++function coveredLine(a,b,polys) {
++  if(!polys.some(p=>covers(a,p))||!polys.some(p=>covers(b,p)))return false;
++  const ts=polys.flatMap(p=>cuts(a,b,p)).sort((x,y)=>x-y);
++  return ts.slice(1).every((t,i)=>polys.some(p=>covers(at(a,b,(t+ts[i])/2),p)));
++}
++export function normalizeWalkableAreas(body) {
++  if(!Array.isArray(body?.areas))return null;
++  const result=[];
++  for(const g of body.areas){
++    const polygons=g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:null;
++    if(!Array.isArray(polygons))return null;
++    for(const poly of polygons){
++      if(!Array.isArray(poly)||!poly.length||poly.some(r=>!Array.isArray(r)||r.length<4||r.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite))||r[0].some((v,i)=>v!==r.at(-1)[i])))return null;
++      result.push(poly);
++    }
++  }
++  return result;
++}
++
++// Keep only polygons whose bounds touch the small motion envelope.
++function nearbyPolygons(areas, origin, distance) {
++  const scale=111195*Math.cos(origin[1]*Math.PI/180);
++  return (areas??[]).filter(poly=>{
++    let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
++    for(const p of poly[0]){
++      west=Math.min(west,p[0]); east=Math.max(east,p[0]);
++      south=Math.min(south,p[1]); north=Math.max(north,p[1]);
++    }
++    return origin[0]>=west-distance/scale && origin[0]<=east+distance/scale
++      && origin[1]>=south-distance/111195 && origin[1]<=north+distance/111195;
++  }).map(poly=>poly.map(r=>r.map(p=>metric(p,origin))));
++}
++
++export function canDisplayWalkableSnap(raw, target, areas) {
++  const origin=[raw.lng,raw.lat], end=[target.lng,target.lat];
++  const distance=haversineMeters(origin,end);
++  if(distance<=.05)return true;
++  if(!areas)return false;
++  return nearbyPolygons(areas,origin,distance).some(poly=>coveredLine([0,0],metric(end,origin),[poly]));
++}
++
++// Never cross between different area polygons just because their boundaries touch.
++// The active server route is the only permitted exception (e.g. at a door).
++export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters}) {
++  if(!raw||!previous||!Number.isFinite(raw.heading)||!Number.isFinite(meters)||meters<=0) return null;
++  const from=[previous.lng,previous.lat], target=[raw.lng,raw.lat];
++  if(![...from,...target].every(Number.isFinite))return null;
++  const local=p=>metric(p,from), a=[0,0], b=local(target);
++  const localAreas=nearbyPolygons(areas,from,meters+.15);
++  const reachable=p=>localAreas.some(poly=>coveredLine(a,local(p),[poly]));
++  const heading=raw.heading*Math.PI/180, direction=[Math.sin(heading),Math.cos(heading)];
++  const plausible=p=>{const d=local(p);return Math.hypot(...d)<=meters+.12 && dot(d,direction)>.04;};
++  const toGeo=p=>({lat:p[1],lng:p[0]});
++  const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-3),maxAlong:along+3,clipToWindow:true});
++  // Advance only along the current certified leg, within actual step budget.
++  const routeCandidates=[];
++  if(route && route.lateralDistanceM<=.35 && !route.candidates.some(p=>Math.abs(p.alongDistanceM-route.alongDistanceM)>1.5 && p.lateralDistanceM<=.35)){
++    for(const sign of [-1,1]){
++      const next=Math.max(0,Math.min(route.totalDistanceM,route.alongDistanceM+sign*meters));
++      const path=sliceLineByDistance(coordinates,Math.min(next,route.alongDistanceM),Math.max(next,route.alongDistanceM));
++      if(sign<0)path.reverse();
++      const p=path.at(-1);
++      if(!p||!plausible(p)||dot(local(p),direction)<Math.hypot(...local(p))*.5)continue;
++      if(areas!==null && (!coveredLine(a,local(path[0]),localAreas)||path.slice(1).some((q,i)=>!coveredLine(local(path[i]),local(q),localAreas))))continue;
++      routeCandidates.push(p);
++    }
++  }
++  if(plausible(target)&&reachable(target))return {geo:toGeo(target),corrected:false};
++  // Keep the sensor on the certified route only if the step agrees with its
++  // direction, and the known current geometry does not prohibit the segment.
++  const sorted=routeCandidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
++  if(sorted.length===1)return {geo:toGeo(sorted[0]),corrected:true};
++  if(sorted.length>1)return null;
++  // Slide along the boundary of the *same* reachable polygon, not into a
++  // neighboring room. Nudge inward to avoid accumulating exactly on a wall.
++  const candidates=[];
++  for(const poly of localAreas){
++    if(!covers(a,poly))continue;
++    for(const ring of poly)for(const [p,q] of edges(ring)){
++      const d=sub(q,p), len=dot(d,d);
++      if(!len)continue;
++      const t=Math.max(0,Math.min(1,dot(sub(b,p),d)/len));
++      const on=at(p,q,t), inward=at(on,a,.03);
++      const geo=[from[0]+inward[0]/(111195*Math.cos(from[1]*Math.PI/180)),from[1]+inward[1]/111195];
++      if(plausible(geo)&&dot(inward,direction)>=Math.hypot(...inward)*.5&&coveredLine(a,inward,[poly]))candidates.push(geo);
++    }
++  }
++  candidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
++  if(candidates.length>1 && haversineMeters(candidates[0],candidates[1])>.35
++    && Math.abs(haversineMeters(candidates[0],target)-haversineMeters(candidates[1],target))<.1)return null;
++  return candidates.length?{geo:toGeo(candidates[0]),corrected:true}:null;
++}
+diff --git a/tests/deadReckoning.test.js b/tests/deadReckoning.test.js
+index 1259638..a90cad2 100644
+--- a/tests/deadReckoning.test.js
++++ b/tests/deadReckoning.test.js
+@@ -240,3 +240,23 @@ test('tracker-approved GPS correction does not reset pedometer or replay a fix',
+   assert.deepEqual(deadReckoning.geoPosition, corrected);
+   assert.equal(deadReckoning.applyAcceptedWalkingGps(corrected, 3, now), false);
+ });
++
++test('geometry correction keeps anchor and step counters, increases error, rejects replay and stale step', async ()=>{
++  const sensors=setupSensors();
++  await deadReckoning.start(initialPosition);
++  sensors.emit('deviceorientationabsolute',{absolute:true,alpha:270});
++  simulateWalk(sensors,[9.8,9.8,10.5,12.4,13,11,9.6,9.7,9.8,9.8,9.8]);
++  const {stepCount,walkedDistance,distanceSinceAnchor,anchorTimestamp,positionTimestamp,positionAccuracy}=deadReckoning;
++  const raw={...deadReckoning.geoPosition};
++  const corrected={...raw,lng:raw.lng-.000003};
++  assert.ok(stepCount>0);
++  assert.equal(deadReckoning.applyWalkableCorrection(corrected,positionTimestamp-1,.3,raw),false);
++  assert.ok(deadReckoning.applyWalkableCorrection(corrected,positionTimestamp,.3,raw));
++  assert.equal(deadReckoning.applyWalkableCorrection(corrected,positionTimestamp,.3,raw),false);
++  assert.equal(deadReckoning.stepCount,stepCount);
++  assert.equal(deadReckoning.walkedDistance,walkedDistance);
++  assert.equal(deadReckoning.distanceSinceAnchor,distanceSinceAnchor);
++  assert.equal(deadReckoning.anchorTimestamp,anchorTimestamp);
++  assert.equal(deadReckoning.positionAccuracy,positionAccuracy+.3);
++  assert.deepEqual(deadReckoning.geoPosition,corrected);
++});
+diff --git a/tests/walkableDr.test.js b/tests/walkableDr.test.js
+new file mode 100644
+index 0000000..67db9a2
+--- /dev/null
++++ b/tests/walkableDr.test.js
+@@ -0,0 +1,120 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { constrainWalkingDr, normalizeWalkableAreas } from '../src/utils/walkableDr.js';
++import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
++import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
++import { haversineMeters } from '../src/utils/routeSegments.js';
++
++const lat=36.287,lng=59.615;
++const xy=(x,y)=>[lng+x/(111195*Math.cos(lat*Math.PI/180)),lat+y/111195];
++const geo=(x,y)=>{const [lng,lat]=xy(x,y);return {lng,lat};};
++const rect=(x1,y1,x2,y2)=>[xy(x1,y1),xy(x2,y1),xy(x2,y2),xy(x1,y2),xy(x1,y1)];
++const route=[xy(0,0),xy(0,100)];
++const check=(previous,raw,areas,meters=1,coordinates=route,along=0)=>
++  constrainWalkingDr({previous,raw,areas,meters,coordinates,along});
++const raw=(x,y,heading)=>({...geo(x,y),heading});
++const distance=(a,b)=>haversineMeters([a.lng,a.lat],[b.lng,b.lat]);
++
++test('raw legal DR movement remains eligible for real rerouting',()=>{
++  const result=check(geo(0,0),raw(.8,0,90),[[rect(-2,-2,40,120)]]);
++  assert.equal(result.corrected,false);
++  assert.deepEqual(result.geo,geo(.8,0));
++});
++test('diagonal drift into a wall corrects and advances on the active path',()=>{
++  const result=check(geo(0,0),raw(.6,.8,37),[[rect(-2,-2,.2,120)]]);
++  assert.equal(result.corrected,true);
++  assert.ok(distance(result.geo,geo(0,1))<.03);
++  assert.ok(distance(result.geo,geo(0,0))>.9);
++});
++test('touching neighboring room cannot be entered without a route door',()=>{
++  const result=check(geo(0,0),raw(.8,0,90),[[rect(-2,-2,.2,5)],[rect(.2,-2,2,5)]]);
++  assert.ok(!result||result.geo.lng<=xy(.2,0)[0]);
++  assert.notEqual(result?.corrected,false);
++});
++test('a hole cannot be crossed even with legal endpoints',()=>{
++  const result=check(geo(0,0),raw(.9,0,90),[[rect(-2,-2,2,5),rect(.2,-1,.7,1)]]);
++  assert.notEqual(result?.corrected,false);
++  assert.ok(!result||result.geo.lng<xy(.2,0)[0]);
++});
++test('server-certified door route can cross touching polygons',()=>{
++  const line=[xy(0,0),xy(2,0)];
++  const result=check(geo(0,0),raw(.8,0,90),[[rect(-2,-2,.2,5)],[rect(.2,-2,2,5)]],.8,line);
++  assert.ok(result?.corrected);
++  assert.ok(distance(result.geo,geo(.8,0))<.03);
++});
++test('missing geometry permits only compatible route movement, not an invented side exit',()=>{
++  assert.equal(check(geo(0,0),raw(1,0,90),null),null);
++  assert.ok(check(geo(0,0),raw(.6,.8,37),null)?.corrected);
++  assert.equal(check(geo(0,0),raw(0,1,0),[]),null,'known blocked area is not offline fallback');
++});
++test('malformed geometry is rejected rather than being interpreted as an allowed area',()=>{
++  assert.equal(normalizeWalkableAreas({areas:[{type:'Polygon',coordinates:[[xy(0,0),xy(1,1)]]}]}),null);
++  assert.deepEqual(normalizeWalkableAreas({areas:[{type:'Polygon',coordinates:[rect(-1,-1,1,1)]}]}),[[rect(-1,-1,1,1)]]);
++});
++
++for (const gps of [true,false]) {
++ test('tracker never shows a wall-crossing DR sample or reroutes from it gps='+gps,()=>{
++  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:gps});
++  const tracker=new NavigationProgressTracker();
++  const steps=[{type:'stepStart',routeM:0,floor:0,segmentId:'leg'},{type:'stepArriveDestination',routeM:1,floor:0,segmentId:'leg'}];
++  let timestamp=100000,walked=0,last=geo(0,0),sample=null;
++  const anchor={...last,timestamp,accuracy:2};
++  function update(){
++    return tracker.update({coordinates:route,steps,currentStep:0,context:'leg',mode:'walk',floor:0,now:timestamp,
++      walkableAreas:[[rect(-1,-1,.25,120)]],
++      measurement:gps?null:sample,gpsWalk:gps?{anchor,dr:sample,distance:walked,stepTimestamp:sample?.timestamp}:null});
++  }
++  update();
++  for(let i=0;i<8;i++){
++   timestamp+=600;walked+=.7;
++   sample={lat:last.lat+.55/111195,lng:last.lng+.43/(111195*Math.cos(lat*Math.PI/180)),heading:38,accuracy:3,trusted:true,
++     source:'dead_reckoning',timestamp,positionTimestamp:timestamp,distanceSinceAnchor:walked};
++   const progress=update();
++   assert.ok(progress.geometryCorrection);
++   last=progress.geometryCorrection;
++   assert.ok(tracker.snappedGeo.lng<=xy(.25,0)[0]+1e-10);
++   assert.equal(progress.drReroute,undefined);
++   assert.equal(progress.arrived,false);
++  }
++  assert.ok(distance(tracker.snappedGeo,geo(0,0))>3);
++ });
++}
++
++for(const gps of [true,false]){
++ test('legal off-route DR retains rerouting after enough real movement gps='+gps,()=>{
++  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:gps,warning_uncertainty_m:100});
++  const tracker=new NavigationProgressTracker();
++  const steps=[{type:'stepStart',routeM:0,floor:0,segmentId:'leg'},{type:'stepArriveDestination',routeM:1,floor:0,segmentId:'leg'}];
++  let timestamp=100000,walked=0,sample=null,departure=null;
++  const anchor={...geo(0,0),timestamp,accuracy:2};
++  function update(){
++    return tracker.update({coordinates:route,steps,currentStep:0,context:'leg',mode:'walk',floor:0,now:timestamp,
++      walkableAreas:[[rect(-1,-1,100,120)]],
++      measurement:gps?null:sample,gpsWalk:gps?{anchor,dr:sample,distance:walked,stepTimestamp:sample?.timestamp}:null});
++  }
++  update();
++  for(let i=1;i<=70;i++){
++    timestamp+=600;walked+=.7;
++    sample={...geo(i*.7,0),heading:90,accuracy:2,trusted:true,source:'dead_reckoning',timestamp,positionTimestamp:timestamp,distanceSinceAnchor:walked};
++    const progress=update();
++    assert.equal(progress.geometryCorrection,undefined);
++    departure=progress.drReroute??departure;
++  }
++  assert.ok(departure,'real reachable departure remains enabled');
++ });
++}
++
++test('geometry request rejects a stale or wrong-floor response',async (t)=>{
++ const {fetchWalkableAreas}=await import('../src/services/walkableAreasService.js');
++ const original=globalThis.fetch;
++ t.after(()=>{globalThis.fetch=original;});
++ globalThis.fetch=async (url,options)=>{
++   assert.equal(options.cache,'no-store');
++   const q=new URL(url).searchParams;
++   return {ok:true,json:async()=>({floor:0,gender:'both',snapshot:q.get('snapshot'),areas:[]})};
++ };
++ assert.deepEqual(await fetchWalkableAreas(0,'both'),[]);
++ await assert.rejects(fetchWalkableAreas(1,'both'),/context changed/);
++ globalThis.fetch=async()=>({ok:true,json:async()=>({floor:0,gender:'both',snapshot:'old',areas:[]})});
++ await assert.rejects(fetchWalkableAreas(0,'both'),/context changed/);
++});
+diff --git a/vite.config.js b/vite.config.js
+index f0af347..cf7b907 100644
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -89,6 +89,7 @@ export default defineConfig({
+             // The app validates its own dated policy snapshot. Do not refresh it with an older cache entry.
+             // Keep both rules ahead of the generic API NetworkFirst handler.
+             urlPattern: ({ url }) => url.pathname === '/api/v1/navigation-settings'
++              || url.pathname === '/api/v1/routing/walkable-areas'
+               || (url.pathname === '/api/v1/landmark-view-image'
+                 && url.searchParams.get('source') === 'guidance_points'),
+             handler: 'NetworkOnly'

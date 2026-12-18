@@ -1,0 +1,125 @@
+import { haversineMeters, sliceLineByDistance } from './routeSegments.js';
+import { projectPointOnRoute } from './rngNavigation.js';
+
+// Work in local metres for robust segment/polygon tests (WGS84 input).
+const metric = ([lng, lat], origin) => [(lng - origin[0]) * 111195 * Math.cos(origin[1] * Math.PI / 180), (lat - origin[1]) * 111195];
+const cross = (a, b) => a[0]*b[1]-a[1]*b[0];
+const sub = (a,b) => [a[0]-b[0],a[1]-b[1]];
+const dot = (a,b) => a[0]*b[0]+a[1]*b[1];
+const at = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+const edges = ring => ring.slice(1).map((b,i)=>[ring[i],b]);
+const onEdge = (p,a,b) => {
+  const d=sub(b,a), q=sub(p,a), len=dot(d,d);
+  return len > 0 && Math.abs(cross(d,q)) <= 1e-6*Math.sqrt(len) && dot(q,d)>=-1e-8 && dot(q,d)<=len+1e-8;
+};
+function insideRing(p,ring) {
+  let inside=false;
+  for (const [a,b] of edges(ring)) {
+    if (onEdge(p,a,b)) return 0;
+    if ((a[1]>p[1]) !== (b[1]>p[1]) && p[0] < (b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0]) inside=!inside;
+  }
+  return inside?1:-1;
+}
+const covers = (p,poly) => insideRing(p,poly[0])>=0 && poly.slice(1).every(r=>insideRing(p,r)<0);
+function cuts(a,b,poly) {
+  const result=[0,1], d=sub(b,a);
+  for (const ring of poly) for(const [p,q] of edges(ring)){
+    const e=sub(q,p), den=cross(d,e);
+    if(Math.abs(den)<1e-10) continue;
+    const t=cross(sub(p,a),e)/den, u=cross(sub(p,a),d)/den;
+    if(t>0&&t<1&&u>=0&&u<=1) result.push(t);
+  }
+  return result;
+}
+function coveredLine(a,b,polys) {
+  if(!polys.some(p=>covers(a,p))||!polys.some(p=>covers(b,p)))return false;
+  const ts=polys.flatMap(p=>cuts(a,b,p)).sort((x,y)=>x-y);
+  return ts.slice(1).every((t,i)=>polys.some(p=>covers(at(a,b,(t+ts[i])/2),p)));
+}
+export function normalizeWalkableAreas(body) {
+  if(!Array.isArray(body?.areas))return null;
+  const result=[];
+  for(const g of body.areas){
+    const polygons=g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:null;
+    if(!Array.isArray(polygons))return null;
+    for(const poly of polygons){
+      if(!Array.isArray(poly)||!poly.length||poly.some(r=>!Array.isArray(r)||r.length<4||r.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite))||r[0].some((v,i)=>v!==r.at(-1)[i])))return null;
+      result.push(poly);
+    }
+  }
+  return result;
+}
+
+// Keep only polygons whose bounds touch the small motion envelope.
+function nearbyPolygons(areas, origin, distance) {
+  const scale=111195*Math.cos(origin[1]*Math.PI/180);
+  return (areas??[]).filter(poly=>{
+    let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
+    for(const p of poly[0]){
+      west=Math.min(west,p[0]); east=Math.max(east,p[0]);
+      south=Math.min(south,p[1]); north=Math.max(north,p[1]);
+    }
+    return origin[0]>=west-distance/scale && origin[0]<=east+distance/scale
+      && origin[1]>=south-distance/111195 && origin[1]<=north+distance/111195;
+  }).map(poly=>poly.map(r=>r.map(p=>metric(p,origin))));
+}
+
+export function canDisplayWalkableSnap(raw, target, areas) {
+  const origin=[raw.lng,raw.lat], end=[target.lng,target.lat];
+  const distance=haversineMeters(origin,end);
+  if(distance<=.05)return true;
+  if(!areas)return false;
+  return nearbyPolygons(areas,origin,distance).some(poly=>coveredLine([0,0],metric(end,origin),[poly]));
+}
+
+// Never cross between different area polygons just because their boundaries touch.
+// The active server route is the only permitted exception (e.g. at a door).
+export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters}) {
+  if(!raw||!previous||!Number.isFinite(raw.heading)||!Number.isFinite(meters)||meters<=0) return null;
+  const from=[previous.lng,previous.lat], target=[raw.lng,raw.lat];
+  if(![...from,...target].every(Number.isFinite))return null;
+  const local=p=>metric(p,from), a=[0,0], b=local(target);
+  const localAreas=nearbyPolygons(areas,from,meters+.15);
+  const reachable=p=>localAreas.some(poly=>coveredLine(a,local(p),[poly]));
+  const heading=raw.heading*Math.PI/180, direction=[Math.sin(heading),Math.cos(heading)];
+  const plausible=p=>{const d=local(p);return Math.hypot(...d)<=meters+.12 && dot(d,direction)>.04;};
+  const toGeo=p=>({lat:p[1],lng:p[0]});
+  const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-3),maxAlong:along+3,clipToWindow:true});
+  // Advance only along the current certified leg, within actual step budget.
+  const routeCandidates=[];
+  if(route && route.lateralDistanceM<=.35 && !route.candidates.some(p=>Math.abs(p.alongDistanceM-route.alongDistanceM)>1.5 && p.lateralDistanceM<=.35)){
+    for(const sign of [-1,1]){
+      const next=Math.max(0,Math.min(route.totalDistanceM,route.alongDistanceM+sign*meters));
+      const path=sliceLineByDistance(coordinates,Math.min(next,route.alongDistanceM),Math.max(next,route.alongDistanceM));
+      if(sign<0)path.reverse();
+      const p=path.at(-1);
+      if(!p||!plausible(p)||dot(local(p),direction)<Math.hypot(...local(p))*.5)continue;
+      if(areas!==null && (!coveredLine(a,local(path[0]),localAreas)||path.slice(1).some((q,i)=>!coveredLine(local(path[i]),local(q),localAreas))))continue;
+      routeCandidates.push(p);
+    }
+  }
+  if(plausible(target)&&reachable(target))return {geo:toGeo(target),corrected:false};
+  // Keep the sensor on the certified route only if the step agrees with its
+  // direction, and the known current geometry does not prohibit the segment.
+  const sorted=routeCandidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
+  if(sorted.length===1)return {geo:toGeo(sorted[0]),corrected:true};
+  if(sorted.length>1)return null;
+  // Slide along the boundary of the *same* reachable polygon, not into a
+  // neighboring room. Nudge inward to avoid accumulating exactly on a wall.
+  const candidates=[];
+  for(const poly of localAreas){
+    if(!covers(a,poly))continue;
+    for(const ring of poly)for(const [p,q] of edges(ring)){
+      const d=sub(q,p), len=dot(d,d);
+      if(!len)continue;
+      const t=Math.max(0,Math.min(1,dot(sub(b,p),d)/len));
+      const on=at(p,q,t), inward=at(on,a,.03);
+      const geo=[from[0]+inward[0]/(111195*Math.cos(from[1]*Math.PI/180)),from[1]+inward[1]/111195];
+      if(plausible(geo)&&dot(inward,direction)>=Math.hypot(...inward)*.5&&coveredLine(a,inward,[poly]))candidates.push(geo);
+    }
+  }
+  candidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
+  if(candidates.length>1 && haversineMeters(candidates[0],candidates[1])>.35
+    && Math.abs(haversineMeters(candidates[0],target)-haversineMeters(candidates[1],target))<.1)return null;
+  return candidates.length?{geo:toGeo(candidates[0]),corrected:true}:null;
+}
