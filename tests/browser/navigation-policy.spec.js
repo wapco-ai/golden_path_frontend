@@ -137,6 +137,21 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     };
   }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
+  // These synthetic routes model an open walkable courtyard. Echo the
+  // requested floor/gender/snapshot so the real geometry client is exercised.
+  const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
+  const margin = Math.max(0.005, length / 50000);
+  await page.route('**/api/v1/routing/walkable-areas?*', route => {
+    const { searchParams } = new URL(route.request().url());
+    return route.fulfill({ json: {
+      floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
+      snapshot: searchParams.get('snapshot'),
+      areas: [{ type: 'Polygon', coordinates: [[
+        [lng-margin, lat-margin], [lng+margin, lat-margin],
+        [lng+margin, lat+margin], [lng-margin, lat+margin], [lng-margin, lat-margin]
+      ]] }]
+    } });
+  });
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
     policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled, ...limits }, version: 1, walk_speed_mps: 1.2
   } }));
@@ -1100,19 +1115,24 @@ for (const retry of [false, true]) {
 
 test('manual origin with distant GPS walks beyond 6m, reroutes once and retains drift', async ({ page }) => {
   test.setTimeout(120000);
-  const calls = await recoveryTrip(page, { warning_uncertainty_m: 17 });
+  // The DR uncertainty circle must clear the 15 m departure corridor;
+  // 31 diagonal steps only reach 15.3 m with >16 m of uncertainty.
+  const calls = await recoveryTrip(page, { warning_uncertainty_m: 29.5 });
   const panel = page.locator('.rng-walk-sheet');
   await walk(page, 20, 45);
   await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('9.9');
   await expect(panel).toHaveCount(0);
   expect(calls).toHaveLength(0);
-  await walk(page, 11, 45);
+  await walk(page, 67, 45); // 87 steps: uncertainty still overlaps the corridor.
+  expect(calls).toHaveLength(0);
+  await expect(panel).toHaveCount(0);
+  await walk(page, 1, 45); // 88 steps: the entire uncertainty circle clears it.
   await expect.poll(() => calls.length).toBe(1);
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
   expect(calls[0].origin.lon).toBeGreaterThan(59.61515);
   expect(calls[0].destination).toMatchObject({ lon: 59.615, floor: 0 });
   await expect(panel).toHaveCount(0);
-  await walk(page, 4, 0);
+  await walk(page, 5, 0);
   await expect(panel).toHaveAttribute('data-phase', 'confirm');
   await panel.locator('.rng-sheet-main').click();
   await walk(page, 4, 0);

@@ -98,7 +98,7 @@ export class NavigationProgressTracker {
         this.display = walkingDisplay({ coordinates, raw, routeM: this.routeM, steps: input.routeSteps,
           segmentId: step.segmentId, course: this.displayCourse, now,
           trend: progress.walkingFix ? this.gpsTrend : null, wasMatched: prior?.matched,
-          detached: Boolean(this.walkDeparture || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
+          detached: Boolean(this.geometrySample?.wallSlide || this.walkDeparture || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
             || (this.drOffset && !progress.estimate && !progress.walkingFix)) });
         if (this.display) {
           // A visual snap must not jump over a wall, even when within marker tolerance.
@@ -129,22 +129,32 @@ export class NavigationProgressTracker {
     const estimated = progress.estimate;
     if (estimated) {
       const remaining = total - this.along;
-      const direct = haversineMeters([estimated.lng, estimated.lat], coordinates.at(-1));
+      const raw = this.geometryCorrection?.expected ?? estimated;
+      const direct = haversineMeters([raw.lng, raw.lat], coordinates.at(-1));
       const policy = getNavigationPolicy();
       const radius = policy.arrival_radius_m;
+      // A tiny route-only adjustment is ordinary heading/coordinate noise.
+      // It may offer manual confirmation, never automatic arrival or a new
+      // reroute origin. A known wall or a large projection remains ineligible.
+      const arrivalCorrectionOK = !this.geometryCorrection || (
+        estimated.routeConstrained === true && this.geometryCorrection.correction <= .12
+        && estimated.trusted === true && !estimated.bridged && !this.walkIssue
+        && this.displayCourse?.samples >= Math.max(3, getNavigationOptions().heading_recovery_samples)
+        && headingDifference(this.displayCourse.heading, bearingAtRouteM(coordinates, 1))
+          <= Math.min(30, policy.heading_tolerance_deg));
       // Drift can leave the raw pedestrian estimate beside the endpoint even
       // when the last directed steps complete the line. Offer confirmation
       // only. Never promote a projected point to a fix or an automatic arrival.
       const nearBySteps = remaining <= Math.min(radius, 2 * policy.step_length_m)
         && direct <= Math.min(2 * radius, policy.reroute_distance_m)
         && estimated.trusted === true && !estimated.bridged && !this.walkIssue
-        && !this.geometryCorrection && !this.drDeparture && !this.walkDeparture && !this.lateralFix
+        && arrivalCorrectionOK && !this.drDeparture && !this.walkDeparture && !this.lateralFix
         && progress.nextStep === steps.length - 1
         && before !== null && (this.along > before || (this.estimatedNear && this.along === before))
         && this.displayCourse?.samples >= Math.max(3, getNavigationOptions().heading_recovery_samples)
         && headingDifference(this.displayCourse.heading, bearingAtRouteM(coordinates, 1))
           <= Math.min(30, policy.heading_tolerance_deg);
-      this.estimatedNear = !this.geometryCorrection && end?.type === 'stepArriveDestination'
+      this.estimatedNear = arrivalCorrectionOK && end?.type === 'stepArriveDestination'
         && end.segmentId === steps[currentStep]?.segmentId && !steps.slice(currentStep).some(s => s.type === 'stepChangeFloor')
         && normalizeFloor(floor) !== null && (normalizeFloor(end.floor) ?? normalizeFloor(floor)) === normalizeFloor(floor)
         && ((remaining <= radius && direct <= radius) || nearBySteps);
@@ -442,13 +452,17 @@ export class NavigationProgressTracker {
     this.walkEstimated = true;
     this.walkArrival = null;
     if (walkableAreas !== undefined) {
-      if (!dr?.trusted || dr.timestamp !== stepTimestamp) return unchanged;
+      // A loaded polygon snapshot is authoritative and requires a trusted DR
+      // anchor. If geometry is temporarily unavailable, constrain movement
+      // to the active server route only; never allow a free-form DR position.
+      if ((Array.isArray(walkableAreas) && !dr?.trusted) || dr?.timestamp !== stepTimestamp) return unchanged;
       dr = this.constrainDr(dr, coordinates, walked, walkableAreas);
       if (!dr) return unchanged;
     }
-    const direction = dr && dr.trusted !== false && dr.timestamp === stepTimestamp ? dr.heading : null;
+    const direction = dr && (dr.trusted !== false || dr.routeConstrained === true)
+      && dr.timestamp === stepTimestamp ? dr.heading : null;
     const accepted = this.acceptStep(dr, direction, stepTimestamp, coordinates, now, policy, walked);
-    if (!this.geometryCorrection && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
+    if (!dr?.routeConstrained && !this.geometryCorrection && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
       const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now);
       if (drReroute) return { ...unchanged, drReroute };
     }
@@ -494,11 +508,12 @@ export class NavigationProgressTracker {
         return null;
       }
     }
-    const estimate = { ...point, ...result.geo, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
+    const estimate = { ...point, ...result.geo, wallSlide: result.wallSlide === true,
+      routeConstrained: areas === null, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
     this.drGeometryPosition = this.geometrySample = estimate;
     // Keep a legal corrected marker even before direction samples qualify to
     // advance the current instruction.
-    this.snappedGeo = { ...result.geo };
+    if (result.corrected) this.snappedGeo = { ...result.geo };
     return estimate;
   }
 
@@ -709,15 +724,18 @@ export class NavigationProgressTracker {
     this.distance = measurement.distanceSinceAnchor;
     if (delta <= 0 || !['walk', 'walking'].includes(mode) || steps?.[currentStep]?.type === 'stepChangeFloor') return unchanged;
     if (walkableAreas !== undefined) {
-      if (!measurement.trusted || measurement.positionTimestamp !== measurement.timestamp) return unchanged;
+      // With polygons, require a trusted anchor before applying area-level
+      // movement. Without a snapshot, constrain DR to the active route only.
+      if ((Array.isArray(walkableAreas) && !measurement.trusted)
+        || measurement.positionTimestamp !== measurement.timestamp) return unchanged;
       measurement = this.constrainDr(measurement, coordinates, delta, walkableAreas);
       if (!measurement) return unchanged;
     }
     const direction = measurement.positionTimestamp === measurement.timestamp && isNavigationGeo(measurement)
-      && measurement.trusted !== false ? measurement.heading : null;
+      && (measurement.trusted !== false || measurement.routeConstrained === true) ? measurement.heading : null;
     const accepted = this.acceptStep(measurement, direction, measurement.timestamp, coordinates, now, policy, delta);
     // Older distance-only events can advance the guide but cannot supply a new origin.
-    const drReroute = !this.geometryCorrection && this.observeDrDeparture(measurement,
+    const drReroute = !measurement.routeConstrained && !this.geometryCorrection && this.observeDrDeparture(measurement,
       measurement.trusted === true ? direction : null, coordinates, policy, now);
     if (drReroute) {
       this.updateDiscrepancy(measurement, coordinates, this.along, policy);
@@ -741,9 +759,21 @@ export class NavigationProgressTracker {
         minAlong: previousAlong, maxAlong: previousAlong + accepted.meters, clipToWindow: true
       });
     if (this.geometrySample && (!constrainedProjection || constrainedProjection.lateralDistanceM > policy.reroute_distance_m)) return unchanged;
-    this.along = constrainedProjection?.alongDistanceM ?? accepted.turn?.alongDistanceM ?? Math.min(total, previousAlong + accepted.meters);
+    const directedAlong = accepted.turn?.alongDistanceM ?? Math.min(total, previousAlong + accepted.meters);
+    const [directedPoint] = sliceLineByDistance(coordinates, directedAlong, directedAlong);
+    // In a known open area, retain the directed-step guide (including bends).
+    // Only use it when the displayed point is reachable without a wall snap.
+    // Corrected or offline movement advances solely by its bounded projection.
+    const legalDirected = this.geometrySample && !this.geometryCorrection && !measurement.routeConstrained
+      && directedPoint && canDisplayWalkableSnap(measurement,
+        { lng: directedPoint[0], lat: directedPoint[1] }, walkableAreas);
+    this.along = legalDirected || !this.geometrySample ? directedAlong : constrainedProjection.alongDistanceM;
     const [point] = sliceLineByDistance(coordinates, this.along, this.along);
-    if (point) this.snappedGeo = this.geometrySample ?? this.drOffset ?? { lng: point[0], lat: point[1] };
+    if (point) {
+      const match = { lng: point[0], lat: point[1] };
+      this.snappedGeo = this.drOffset ?? (this.geometrySample && !canDisplayWalkableSnap(measurement, match, walkableAreas)
+        ? this.geometrySample : match);
+    }
     if (total > 0) this.routeM = this.along / total;
     const displayProjection = total > 0
       ? { alongDistanceM: this.along, totalDistanceM: total, lateralDistanceM: 0 } : null;

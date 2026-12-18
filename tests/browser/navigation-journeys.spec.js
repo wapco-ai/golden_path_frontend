@@ -60,6 +60,11 @@ async function setup(page,scenario){
     const url=new URL(route.request().url()),path=url.pathname;
     let json={status:'NO_MATCH',groups:[],data:[],features:[],items:[]};
     if(path.endsWith('/navigation-settings'))json={policy:{...v19,gps_enabled:enabled},version:19,walk_speed_mps:1.2};
+    else if(path.endsWith('/routing/walkable-areas'))json={
+      floor:Number(url.searchParams.get('floor')),gender:url.searchParams.get('gender'),
+      snapshot:url.searchParams.get('snapshot'),
+      areas:[{type:'Polygon',coordinates:[[[59.60,36.27],[59.63,36.27],[59.63,36.30],[59.60,36.30],[59.60,36.27]]]}]
+    };
     else if(path.endsWith('/floors'))json=[{floor:0,label:'همکف',sort_order:0},{floor:-1,label:'منفی ۱',sort_order:-1}];
     else if(path.endsWith('/groups/subgroups'))json={subGroups:{}};
     else if(path.endsWith('/landmark-places')){
