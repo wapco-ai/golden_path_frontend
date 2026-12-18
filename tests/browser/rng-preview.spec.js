@@ -173,7 +173,7 @@ test('server door steps use nearby bends and the map shows a purple route with w
       map.getLayer('remaining-route-turn-outline') ? map.getPaintProperty('remaining-route-turn-outline', 'line-color') : null,
       map.getLayer('remaining-route-turn-head') ? map.getPaintProperty('remaining-route-turn-head', 'fill-color') : null,
     ];
-  })).toEqual(['#7436CC', 18, 14, '#172235', ['case', ['get', 'primary'], 'white', '#d2eeff']]);
+  })).toEqual(['#7436CC', 12, 14, '#172235', ['case', ['get', 'primary'], 'white', '#d2eeff']]);
 
   const instruction = await page.locator('.instruction-text').textContent();
   await page.getByRole('button', { name: 'گام‌های مسیر', exact: true }).click();
