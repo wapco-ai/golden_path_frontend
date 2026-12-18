@@ -29,3 +29,51 @@ before the server activates it.
 Resolve stale commits and failed checks before publishing. Keep the server's
 entry-file protection enabled and use `94.101.176.78` for production checks.
 Follow the [production release guide](docs/frontend-production-release.md).
+
+
+# Golden Path Development Rules
+
+## Scope
+- Work only on the current local repository.
+- Treat local working files as the source of truth.
+- Do not create parallel projects, clones or worktrees.
+- Preserve existing uncommitted changes.
+- Never reset, overwrite or discard unrelated changes.
+- No push, merge, deployment or database migration
+  without explicit authorization.
+
+## Token Efficiency
+- Inspect only files relevant to the requested task.
+- Use targeted searches and limited line ranges.
+- Do not read entire large files unnecessarily.
+- Do not repeatedly inspect unchanged files.
+- Avoid unnecessary web searches.
+- Avoid parallel agents unless explicitly requested.
+- Do not reproduce source code in the response.
+- Do not generate documents unless requested.
+- Keep routine progress updates minimal.
+- Limit final reports to 150 words unless necessary.
+
+## Implementation
+- Complete one defined milestone at a time.
+- Make minimal, focused changes.
+- Reuse existing functions and architecture.
+- Avoid unrelated refactoring.
+- Avoid formatting unchanged code.
+- Do not add dependencies unless necessary.
+- Preserve existing navigation policies and settings.
+- Do not weaken existing tests to make them pass.
+
+## Testing
+- Add regression tests for changed behavior.
+- Run targeted tests after each change.
+- Show only test summaries and relevant failures.
+- Run the full suite at integration milestones.
+- Never claim unexecuted tests passed.
+
+## Reporting
+- Report changed files.
+- Report test results.
+- Report remaining risks.
+- Report blockers briefly.
+- Respond in Persian.
