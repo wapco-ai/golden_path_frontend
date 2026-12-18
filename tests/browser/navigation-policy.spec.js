@@ -354,6 +354,26 @@ test('a 5km GPS discrepancy and modest compass drift offer confirmation at the e
   await confirmEstimatedArrival(page);
 });
 
+test('S5: GPS recovers on the active leg after an outage and two bends', async ({ page }) => {
+  await setup(page, 60, false, true, null, false, true, null, true, null, 'final-bends');
+  const progress = page.getByTestId('step-diagnostic-progress');
+  const send = async (north, east) => {
+    await page.clock.runFor(1600);
+    await page.evaluate(([n,e]) => window.sendWalkingGps(n, 3, e), [north,east]);
+    await page.clock.runFor(250);
+  };
+  for (let i=0;i<3;i++) await send(0,0);
+  await expect(progress).toHaveText('0.0');
+  await page.clock.fastForward(70000);
+  for (let i=0;i<2;i++) {
+    await send(30,20);
+    await expect(progress).toHaveText('0.0');
+  }
+  await send(30,20);
+  await expect(progress).toHaveText('50.0');
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+});
+
 test('walking through weak and missing GPS keeps the guide moving and confirms GPS recovery and arrival', async ({ page }) => {
   test.setTimeout(90000);
   await setup(page, 46, true, false, null, false, true, null, true);
