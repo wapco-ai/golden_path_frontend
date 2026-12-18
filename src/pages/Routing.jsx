@@ -1973,6 +1973,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         }
         if (controller.signal.aborted || document.hidden || pauseRef.current !== paused) return;
         resetProgress(dr.routeM ?? frame.routeM, dr.distance ?? 0, dr.snappedGeo ?? frame.geo, dr.discrepancy);
+        // The sensor resumes at its estimated position, not at a visually
+        // snapped route marker (which may be metres away).
+        progressTracker.current.drGeometryPosition = geo;
         if (frame.markerGeo && frame.routeM === (dr.routeM ?? frame.routeM)) {
           progressTracker.current.display = { routeM: frame.routeM, geo: frame.markerGeo,
             matched: frame.markerMatched, heading: frame.mapHeading, reason: 'resume' };
@@ -2006,6 +2009,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
           : 'Are you still at the exact pause location? If you moved, cancel and scan a nearby QR.')) return;
       if (document.hidden) return;
       resetProgress(paused.dr.routeM, paused.dr.distance, paused.dr.snappedGeo, paused.dr.discrepancy);
+      progressTracker.current.drGeometryPosition = paused.dr.geo;
       updatePause(null);
       setPositionClock(Date.now());
       if (!advancedDeadReckoningService.resume()) {

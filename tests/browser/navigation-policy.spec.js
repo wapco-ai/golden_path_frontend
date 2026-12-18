@@ -137,6 +137,21 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     };
   }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
+  // These synthetic routes model an open walkable courtyard. Echo the
+  // requested floor/gender/snapshot so the real geometry client is exercised.
+  const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
+  const margin = Math.max(0.005, length / 50000);
+  await page.route('**/api/v1/routing/walkable-areas?*', route => {
+    const { searchParams } = new URL(route.request().url());
+    return route.fulfill({ json: {
+      floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
+      snapshot: searchParams.get('snapshot'),
+      areas: [{ type: 'Polygon', coordinates: [[
+        [lng-margin, lat-margin], [lng+margin, lat-margin],
+        [lng+margin, lat+margin], [lng-margin, lat+margin], [lng-margin, lat-margin]
+      ]] }]
+    } });
+  });
   await page.route('**/api/v1/navigation-settings', route => route.fulfill({ json: {
     policy: { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: gpsEnabled, ...limits }, version: 1, walk_speed_mps: 1.2
   } }));

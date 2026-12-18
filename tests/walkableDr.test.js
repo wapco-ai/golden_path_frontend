@@ -227,3 +227,37 @@ test('missing polygon snapshot allows only route-constrained blind DR, not free-
   assert.equal(blocked.along,0);
   assert.deepEqual(blocked.snappedGeo,before,'unverified lateral movement must not create an exit');
 });
+
+test('offline diagonal steps retain their longitudinal component', () => {
+  const result = check(geo(0,0),raw(.495,.495,45),null,.7);
+  assert.ok(result?.corrected);
+  assert.ok(distance(result.geo,geo(0,.495))<.02);
+});
+
+for (const gps of [true,false]) {
+ test('offline aligned DR may ask for arrival, but never arrives automatically gps='+gps,()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:gps});
+  const tracker=new NavigationProgressTracker();
+  const coordinates=[xy(0,0),xy(0,10)];
+  const steps=[{type:'stepStart',routeM:0,floor:0,segmentId:'leg'},{type:'stepArriveDestination',routeM:1,floor:0,segmentId:'leg'}];
+  let timestamp=100000,walked=0,last=geo(0,0),sample=null,asked=false;
+  const anchor={...last,timestamp,accuracy:2};
+  function update(){
+    return tracker.update({coordinates,steps,currentStep:0,context:'leg',mode:'walk',floor:0,now:timestamp,
+      walkableAreas:null,measurement:gps?null:sample,
+      gpsWalk:gps?{anchor,dr:sample,distance:walked,stepTimestamp:sample?.timestamp}:null});
+  }
+  update();
+  for(let i=0;i<14;i++){
+    timestamp+=600;walked+=.7;
+    sample={...geo(0,0),lng:last.lng,lat:last.lat+.7/111195,heading:0,accuracy:3,trusted:true,
+      source:'dead_reckoning',timestamp,positionTimestamp:timestamp,distanceSinceAnchor:walked};
+    const progress=update();
+    assert.equal(progress.arrived,false);
+    assert.ok(!progress.drReroute);
+    asked ||= Boolean(progress.askArrival);
+    last=progress.geometryCorrection??sample;
+  }
+  assert.ok(asked,'trusted aligned steps can request human confirmation');
+ });
+}

@@ -100,7 +100,17 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       const next=Math.max(0,Math.min(route.totalDistanceM,route.alongDistanceM+sign*meters));
       const path=sliceLineByDistance(coordinates,Math.min(next,route.alongDistanceM),Math.max(next,route.alongDistanceM));
       if(sign<0)path.reverse();
-      const p=path.at(-1);
+      let p=path.at(-1);
+      if(areas===null){
+        // With no area data, preserve only the measured longitudinal
+        // component. Do not turn a diagonal step into a full forward stride.
+        const projection=projectPointOnRoute(target,coordinates,{
+          minAlong:Math.min(next,route.alongDistanceM),
+          maxAlong:Math.max(next,route.alongDistanceM),clipToWindow:true
+        });
+        if(!projection)continue;
+        p=[projection.geo.lng,projection.geo.lat];
+      }
       if(!p||!plausible(p)||dot(local(p),direction)<Math.hypot(...local(p))*.5)continue;
       if(areas!==null && (!coveredLine(a,local(path[0]),localAreas)||path.slice(1).some((q,i)=>!coveredLine(local(path[i]),local(q),localAreas))))continue;
       routeCandidates.push(p);
