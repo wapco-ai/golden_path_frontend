@@ -116,3 +116,16 @@ test('DR drift overlapping the route corridor cannot authorize rerouting', () =>
     assert.equal(t.tracker.drDeparture, null);
   }
 });
+
+test('diagonal departure waits until the uncertainty circle clears the route corridor', () => {
+  setNavigationPolicy({ ...policy, warning_uncertainty_m: 29.5 });
+  const t = trip();
+  for (let i = 1; i <= 87; i++) {
+    const meters = i * .7 / Math.sqrt(2);
+    assert.equal(t.step(meters, meters, 45).drReroute, undefined);
+  }
+  const meters = 88 * .7 / Math.sqrt(2);
+  assert.ok(t.step(meters, meters, 45).drReroute);
+  assert.ok(stepUncertainty(10 + 89 * .7 * .3, 0, getNavigationPolicy()) < 29.5);
+  assert.ok(stepUncertainty(10 + 93 * .7 * .3, 0, getNavigationPolicy()) >= 29.5);
+});
