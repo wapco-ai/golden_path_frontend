@@ -1,5 +1,7 @@
-import { haversineMeters, sliceLineByDistance } from './routeSegments.js';
+import { getLineDistanceMeters, haversineMeters, sliceLineByDistance } from './routeSegments.js';
 import { projectPointOnRoute } from './rngNavigation.js';
+import { normalizeFloor } from './floors.js';
+import { ambiguousProjection } from './walkingMotion.js';
 
 // Work in local metres for robust segment/polygon tests (WGS84 input).
 const metric = ([lng, lat], origin) => [(lng - origin[0]) * 111195 * Math.cos(origin[1] * Math.PI / 180), (lat - origin[1]) * 111195];
@@ -79,9 +81,91 @@ export function canDisplayWalkableSnap(raw, target, areas) {
   return startingPolygons([0,0],nearbyPolygons(areas,origin,distance)).some(poly=>coveredLine([0,0],metric(end,origin),[poly]));
 }
 
+// A GPS point or a proposed connector must lie in an allowed area. Unlike
+// visual snapping, even coincident points cannot bypass a known exclusion.
+export function legalWalkableConnection(from, to, areas) {
+  if (!Array.isArray(areas) || !from || !to) return false;
+  const a=[from.lng,from.lat], b=[to.lng,to.lat];
+  if (![...a,...b].every(Number.isFinite)) return false;
+  const polys=nearbyPolygons(areas,a,haversineMeters(a,b));
+  return startingPolygons([0,0],polys).some(poly=>coveredLine([0,0],metric(b,a),[poly]));
+}
+
+// Only server route events carrying a real door identifier and coordinate
+// may authorize a transition across distinct permitted polygons.
+export function certifiedRouteDoors(steps, coordinates, segmentId, floor) {
+  const total=getLineDistanceMeters(coordinates);
+  return (steps??[]).flatMap(display=>{
+    const step=display.routeStep??display;
+    const stepFloor=normalizeFloor(step.floor);
+    if(step.type!=='stepPassDoor' || step.segmentId!==segmentId
+      || (normalizeFloor(floor)===null || (stepFloor!==null && stepFloor!==normalizeFloor(floor))
+        || (segmentId!=null && stepFloor===null))
+      || !Number.isInteger(Number(step.doorId)) || Number(step.doorId)<=0
+      || !Number.isFinite(step.routeM) || step.routeM<0 || step.routeM>1) return [];
+    const point=[step.coord?.lon,step.coord?.lat];
+    if(!point.every(Number.isFinite))return [];
+    const along=step.routeM*total;
+    const [expected]=sliceLineByDistance(coordinates,along,along);
+    return expected && haversineMeters(point,expected)<=.75 ? [along] : [];
+  });
+}
+
+// Walk the certified polyline in order, splitting at polygon boundaries.
+// Touching polygons alone are not connected: a switch requires a certified
+// door at that exact crossing. An excluded interval can never be bridged.
+export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
+  if(!Array.isArray(areas)||!Number.isFinite(from)||!Number.isFinite(to))return false;
+  const start=Math.min(from,to), end=Math.max(from,to);
+  const path=sliceLineByDistance(coordinates,start,end);
+  if(!path.length)return false;
+  const origin=path[0];
+  const polys=nearbyPolygons(areas,origin,end-start+.1);
+  const local=p=>metric(p,origin);
+  const actualStart=from<=to ? path[0] : path.at(-1);
+  if (!startingPolygons(local(actualStart),polys).length
+    && !doors.some(d=>Math.abs(d-from)<=.75))return false;
+  let owners=null, along=start;
+  const usedDoors=new Set();
+  for(let i=1;i<path.length;i++){
+    const a=local(path[i-1]),b=local(path[i]);
+    const length=haversineMeters(path[i-1],path[i]);
+    if(length<1e-6)continue;
+    const ts=polys.flatMap(p=>cuts(a,b,p)).sort((x,y)=>x-y);
+    for(let j=1;j<ts.length;j++){
+      if(ts[j]-ts[j-1]<1e-9)continue;
+      const mid=at(a,b,(ts[j]+ts[j-1])/2);
+      const next=polys.filter(p=>covers(mid,p));
+      if(!next.length)return false;
+      const compatible=owners?.filter(p=>next.includes(p));
+      if(owners&&!compatible.length){
+        const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
+        if(door===undefined)return false;
+        usedDoors.add(door);
+      }
+      owners=compatible?.length ? compatible : next;
+    }
+    along+=length;
+  }
+  return polys.some(p=>covers(local(path[0]),p))&&polys.some(p=>covers(local(path.at(-1)),p));
+}
+
+export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infinity) {
+  if(!legalWalkableConnection(to,to,areas))return false;
+  if(!from)return true;
+  if(legalWalkableConnection(from,to,areas))return haversineMeters([from.lng,from.lat],[to.lng,to.lat])<=budget;
+  const a=projectPointOnRoute([from.lng,from.lat],coordinates);
+  const b=projectPointOnRoute([to.lng,to.lat],coordinates);
+  return Boolean(a&&b&&!ambiguousProjection(a,a,1)&&!ambiguousProjection(b,b,1)
+    && a.lateralDistanceM+b.lateralDistanceM+Math.abs(a.alongDistanceM-b.alongDistanceM)<=budget
+    &&legalWalkableConnection(from,a.geo,areas)
+    &&legalWalkableConnection(to,b.geo,areas)
+    &&legalRouteInterval(coordinates,a.alongDistanceM,b.alongDistanceM,areas,doors));
+}
+
 // Never cross between different area polygons just because their boundaries touch.
 // The active server route is the only permitted exception (e.g. at a door).
-export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters}) {
+export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters, doors=[], boundaries=doors}) {
   if(!raw||!previous||!Number.isFinite(raw.heading)||!Number.isFinite(meters)||meters<=0) return null;
   const from=[previous.lng,previous.lat], target=[raw.lng,raw.lat];
   if(![...from,...target].every(Number.isFinite))return null;
@@ -112,7 +196,11 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
         p=[projection.geo.lng,projection.geo.lat];
       }
       if(!p||!plausible(p)||dot(local(p),direction)<Math.hypot(...local(p))*.5)continue;
-      if(areas!==null && (!coveredLine(a,local(path[0]),localAreas)||path.slice(1).some((q,i)=>!coveredLine(local(path[i]),local(q),localAreas))))continue;
+      if(areas!==null && (!startingAreas.length && !doors.some(d=>Math.abs(d-route.alongDistanceM)<=.75)))continue;
+      if(areas!==null && (!(haversineMeters(from,path[0])<=.05 || startingAreas.some(poly=>coveredLine(a,local(path[0]),[poly])))
+        || !legalRouteInterval(coordinates,route.alongDistanceM,next,areas,doors)))continue;
+      if(areas===null && boundaries.some(d=>d>=Math.min(next,route.alongDistanceM)-.05
+        &&d<=Math.max(next,route.alongDistanceM)+.05))continue;
       routeCandidates.push(p);
     }
   }

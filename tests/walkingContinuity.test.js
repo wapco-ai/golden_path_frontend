@@ -585,3 +585,49 @@ test('stationary position cannot authorize a displaced replacement route origin'
   assert.equal(rerouteProgress(origin, origin, line([[0], [100]]), route, v19), 0);
   assert.equal(rerouteProgress(origin, origin, line([[20], [100]]), route, v19), null);
 });
+
+test('S6: GPS recovery crosses only a certified door within the elapsed budget', () => {
+  const polygon=(south,north)=>[line([[south,-5],[south,5],[north,5],[north,-5],[south,-5]])];
+  const areas=[polygon(-5,50),polygon(50,300)];
+  const door={type:'stepPassDoor',fromM:.2,routeM:.2,segmentId:1,floor:0,doorId:42,coord:{lat:point(50).lat,lon:lng}};
+  for (const authorized of [false,true]) {
+    const t=walk(v19,[[0],[250]],[route[0],{...door,doorId:authorized?42:null},end],areas);
+    for(let n=0;n<=20;n+=2)t.gps(n,0,1,1000);
+    t.wait(70000);
+    for(let i=0;i<2;i++)assert.equal(t.gps(150,0,3).walkingFix,undefined);
+    const recovered=t.gps(150,0,3);
+    assert.equal(Boolean(recovered.walkingFix),authorized);
+    close(t.tracker.along,authorized?150:20);
+    assert.equal(recovered.arrived,false);
+  }
+});
+
+test('S6: explicit wrong-floor GPS cannot update progress or departure',()=>{
+  setNavigationPolicy(v19);
+  const tracker=new NavigationProgressTracker();
+  const anchor={...point(0),accuracy:3,timestamp:100000,floor:0};
+  const coordinates=line([[0],[100]]);
+  const emit=(fix,now)=>tracker.update({coordinates,steps:route,currentStep:0,context:'floor0',mode:'walk',floor:0,now,
+    gpsWalk:{anchor,trustedAnchor:anchor,fix,distance:0}});
+  emit(null,100000);
+  for(let i=1;i<=5;i++){
+    const p=emit({...point(20),timestamp:100000+2000*i,accuracy:3,floor:1},100000+2000*i);
+    assert.equal(p.walkingFix,undefined);
+    assert.equal(p.rerouteFix,undefined);
+    assert.equal(p.arrived,false);
+  }
+  close(tracker.along,0);
+});
+
+test('S6: replacement routes must preserve floor, legal origin connector and current access',()=>{
+  const polygon=(west,east)=>[line([[-5,west],[-5,east],[100,east],[100,west],[-5,west]])];
+  const areas=[polygon(-5,1),polygon(1,8)];
+  const origin={...point(0),timestamp:1000,accuracy:3,floor:0};
+  const context={floor:0,routeFloor:0,destinationFloor:0,routeDestinationFloor:0,areas};
+  assert.equal(rerouteProgress(origin,origin,line([[0],[100]]),route,v19,context),0);
+  assert.equal(rerouteProgress(origin,origin,line([[0,2],[100,2]]),route,v19,context),null);
+  assert.equal(rerouteProgress(origin,origin,line([[0],[100]]),route,v19,{...context,routeFloor:1}),null);
+  assert.equal(rerouteProgress(origin,origin,line([[0],[100]]),route,v19,{...context,routeDestinationFloor:1}),null);
+  assert.equal(rerouteProgress(origin,origin,line([[0],[100]]),route,v19,{...context,areas:[]}),null);
+  assert.equal(rerouteProgress(origin,origin,line([[0,.5],[100,.5]]),route,v19,{...context,areas:null}),null);
+});

@@ -1,5 +1,7 @@
 import { isNavigationGeo, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
+import { getPointFloor, normalizeFloor } from './floors.js';
+import { legalWalkableConnection, legalRouteInterval } from './walkableDr.js';
 import { haversineMeters } from './routeSegments.js';
 
 // Preserve independent GPS/DR quality gates. Treat a source switch at the
@@ -24,7 +26,7 @@ export function isCurrentDeparture(tracker, episode, estimated) {
 
 // Match a late response to the most recent validated observation. Never use a
 // later floor, a shortcut through a door, or an adjacent return leg as a start.
-export function rerouteProgress(requested, latest, coordinates, steps, policy) {
+export function rerouteProgress(requested, latest, coordinates, steps, policy, context) {
   // A stationary user does not imply the server resolved the requested origin.
   // Refuse a route whose first point is outside the origin tolerance.
   const start = coordinates?.[0];
@@ -35,8 +37,28 @@ export function rerouteProgress(requested, latest, coordinates, steps, policy) {
     || !Number.isFinite(requested.accuracy) || requested.accuracy < 0
     || !Number.isFinite(toleranceAtOrigin)
     || haversineMeters([requested.lng, requested.lat], start) > toleranceAtOrigin) return null;
+  if (context) {
+    const floor = normalizeFloor(context.floor);
+    const routeFloor = normalizeFloor(context.routeFloor);
+    const destinationFloor = normalizeFloor(context.destinationFloor);
+    if (floor === null || routeFloor !== floor || destinationFloor === null
+      || normalizeFloor(context.routeDestinationFloor) !== destinationFloor
+      || getPointFloor(steps[0], routeFloor) !== floor
+      || getPointFloor(steps.at(-1), context.routeDestinationFloor) !== destinationFloor
+      || getPointFloor(requested, floor) !== floor || getPointFloor(latest, floor) !== floor) return null;
+    const origin = {lng: start[0], lat: start[1]};
+    if (Array.isArray(context.areas) ? !legalWalkableConnection(requested, origin, context.areas)
+      : haversineMeters([requested.lng, requested.lat], start) > .05) return null;
+    if (Array.isArray(context.areas) && !legalWalkableConnection(requested, latest, context.areas)) return null;
+  }
   const displacement = haversineMeters([requested.lng, requested.lat], [latest.lng, latest.lat]);
-  if (displacement < .5) return 0;
+  if (displacement < .5) {
+    const origin = {lng: start[0], lat: start[1]};
+    if (context && (Array.isArray(context.areas)
+      ? !legalWalkableConnection(latest, origin, context.areas)
+      : haversineMeters([latest.lng, latest.lat], start) > .05)) return null;
+    return 0;
+  }
   const projected = projectPointOnRoute([latest.lng, latest.lat], coordinates);
   if (!projected) return null;
   const elapsed = Math.max(0, latest.timestamp - requested.timestamp) / 1000;
@@ -49,5 +71,9 @@ export function rerouteProgress(requested, latest, coordinates, steps, policy) {
   if (steps.some(step => step.segmentId === steps[0]?.segmentId
     && ['stepPassDoor', 'stepChangeFloor', 'stepUseStairs'].includes(step.type)
     && (!Number.isFinite(step.routeM) || step.routeM <= projected.routeM))) return null;
+  if (context && (Array.isArray(context.areas)
+    ? !legalWalkableConnection(latest, projected.geo, context.areas)
+      || !legalRouteInterval(coordinates, 0, projected.alongDistanceM, context.areas)
+    : projected.lateralDistanceM > .05 || projected.alongDistanceM > .5)) return null;
   return projected.routeM;
 }
