@@ -98,7 +98,7 @@ export class NavigationProgressTracker {
         this.display = walkingDisplay({ coordinates, raw, routeM: this.routeM, steps: input.routeSteps,
           segmentId: step.segmentId, course: this.displayCourse, now,
           trend: progress.walkingFix ? this.gpsTrend : null, wasMatched: prior?.matched,
-          detached: Boolean(this.walkDeparture || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
+          detached: Boolean(this.geometrySample?.wallSlide || this.walkDeparture || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
             || (this.drOffset && !progress.estimate && !progress.walkingFix)) });
         if (this.display) {
           // A visual snap must not jump over a wall, even when within marker tolerance.
@@ -494,7 +494,7 @@ export class NavigationProgressTracker {
         return null;
       }
     }
-    const estimate = { ...point, ...result.geo, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
+    const estimate = { ...point, ...result.geo, wallSlide: result.wallSlide === true, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
     this.drGeometryPosition = this.geometrySample = estimate;
     // Keep a legal corrected marker even before direction samples qualify to
     // advance the current instruction.

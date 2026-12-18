@@ -118,3 +118,72 @@ test('geometry request rejects a stale or wrong-floor response',async (t)=>{
  globalThis.fetch=async()=>({ok:true,json:async()=>({floor:0,gender:'both',snapshot:'old',areas:[]})});
  await assert.rejects(fetchWalkableAreas(0,'both'),/context changed/);
 });
+
+test('repeated oblique wall impacts continue in the measured tangential direction',()=>{
+  const areas=[[rect(-2,-2,.2,120)],[rect(.2,-2,4,120)]];
+  let last=geo(.17,0);
+  for(let i=0;i<20;i++){
+    const sample={lng:last.lng+.68/(111195*Math.cos(lat*Math.PI/180)),lat:last.lat+.15/111195,heading:Math.atan2(.68,.15)*180/Math.PI};
+    const result=check(last,sample,areas,.7,route,0);
+    assert.ok(result?.corrected,'oblique impact must not freeze at the wall');
+    assert.ok(result.geo.lng<xy(.2,0)[0]);
+    assert.ok(result.geo.lat>last.lat);
+    assert.ok(distance(last,result.geo)<=.82);
+    last=result.geo;
+  }
+  assert.ok(distance(last,geo(.17,0))>2.5);
+});
+
+test('head-on wall impact stops without fabricating lateral movement',()=>{
+  const areas=[[rect(-2,-2,.2,120)],[rect(.2,-2,4,120)]];
+  const last=geo(.18,0);
+  assert.equal(check(last,raw(.88,0,90),areas,.7),null);
+});
+
+test('ambiguous shared boundary cannot authorize movement into either room',()=>{
+  const areas=[[rect(-2,-2,.2,120)],[rect(.2,-2,4,120)]];
+  assert.equal(check(geo(.2,0),raw(.9,0,90),areas,.7),null);
+});
+
+test('oblique drift along a hole slides outside it and cannot cross it',()=>{
+  const area=[[rect(-2,-2,10,120),rect(.2,-1,3,100)]];
+  let last=geo(.17,0);
+  for(let i=0;i<10;i++){
+    const sample={lng:last.lng+.68/(111195*Math.cos(lat*Math.PI/180)),lat:last.lat+.15/111195,heading:Math.atan2(.68,.15)*180/Math.PI};
+    const result=check(last,sample,area,.7);
+    assert.ok(result?.corrected);
+    assert.ok(result.geo.lng<xy(.2,0)[0]);
+    last=result.geo;
+  }
+  assert.ok(last.lat>xy(0,1)[1]);
+});
+
+for(const gps of [true,false]){
+ test('wall correction moves the rendered marker without falsely advancing guidance gps='+gps,()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:gps});
+  const tracker=new NavigationProgressTracker();
+  const steps=[{type:'stepStart',routeM:0,floor:0,segmentId:'leg'},{type:'stepArriveDestination',routeM:1,floor:0,segmentId:'leg'}];
+  let timestamp=100000,walked=0,last=geo(0,0),sample=null;
+  const anchor={...last,timestamp,accuracy:2};
+  function update(){
+    return tracker.update({coordinates:route,steps,currentStep:0,context:'leg',mode:'walk',floor:0,now:timestamp,
+      walkableAreas:[[rect(-1,-1,.2,120)],[rect(.2,-1,4,120)]],
+      measurement:gps?null:sample,gpsWalk:gps?{anchor,dr:sample,distance:walked,stepTimestamp:sample?.timestamp}:null});
+  }
+  update();
+  for(let i=0;i<20;i++){
+    timestamp+=600;walked+=.7;
+    sample={lng:last.lng+.68/(111195*Math.cos(lat*Math.PI/180)),lat:last.lat+.15/111195,heading:Math.atan2(.68,.15)*180/Math.PI,
+      accuracy:3,trusted:true,source:'dead_reckoning',timestamp,positionTimestamp:timestamp,distanceSinceAnchor:walked};
+    const p=update();
+    assert.ok(p.geometryCorrection);
+    assert.equal(p.drReroute,undefined);
+    assert.equal(p.arrived,false);
+    last=p.geometryCorrection;
+    assert.ok(tracker.display.geo.lng<xy(.2,0)[0]);
+    assert.ok(distance(tracker.display.geo,last)<.02);
+  }
+  assert.ok(tracker.display.geo.lat>xy(0,2)[1]);
+  assert.ok(tracker.along<.1,'corrected display is not a trusted instruction advance');
+ });
+}

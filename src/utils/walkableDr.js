@@ -64,12 +64,19 @@ function nearbyPolygons(areas, origin, distance) {
   }).map(poly=>poly.map(r=>r.map(p=>metric(p,origin))));
 }
 
+// A point exactly on a shared wall has no unambiguous owning area.
+function startingPolygons(point, polys) {
+  const containing=polys.filter(poly=>covers(point,poly));
+  const interior=containing.filter(poly=>insideRing(point,poly[0])>0);
+  return interior.length ? interior : containing.length===1 ? containing : [];
+}
+
 export function canDisplayWalkableSnap(raw, target, areas) {
   const origin=[raw.lng,raw.lat], end=[target.lng,target.lat];
   const distance=haversineMeters(origin,end);
   if(distance<=.05)return true;
   if(!areas)return false;
-  return nearbyPolygons(areas,origin,distance).some(poly=>coveredLine([0,0],metric(end,origin),[poly]));
+  return startingPolygons([0,0],nearbyPolygons(areas,origin,distance)).some(poly=>coveredLine([0,0],metric(end,origin),[poly]));
 }
 
 // Never cross between different area polygons just because their boundaries touch.
@@ -80,7 +87,8 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   if(![...from,...target].every(Number.isFinite))return null;
   const local=p=>metric(p,from), a=[0,0], b=local(target);
   const localAreas=nearbyPolygons(areas,from,meters+.15);
-  const reachable=p=>localAreas.some(poly=>coveredLine(a,local(p),[poly]));
+  const startingAreas=startingPolygons(a,localAreas);
+  const reachable=p=>startingAreas.some(poly=>coveredLine(a,local(p),[poly]));
   const heading=raw.heading*Math.PI/180, direction=[Math.sin(heading),Math.cos(heading)];
   const plausible=p=>{const d=local(p);return Math.hypot(...d)<=meters+.12 && dot(d,direction)>.04;};
   const toGeo=p=>({lat:p[1],lng:p[0]});
@@ -104,22 +112,49 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const sorted=routeCandidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
   if(sorted.length===1)return {geo:toGeo(sorted[0]),corrected:true};
   if(sorted.length>1)return null;
-  // Slide along the boundary of the *same* reachable polygon, not into a
-  // neighboring room. Nudge inward to avoid accumulating exactly on a wall.
+  // Find the first wall actually hit by the proposed motion. Project only
+  // onto that wall; other nearby boundaries may belong to a different
+  // corridor. Keep the tangential component of the measured displacement
+  // even when the compass points mostly into the wall.
   const candidates=[];
-  for(const poly of localAreas){
-    if(!covers(a,poly))continue;
+  if (Math.hypot(...b)>meters+.12) return null;
+  for(const poly of startingAreas){
+    if(coveredLine(a,b,[poly]))continue;
+    const ts=cuts(a,b,poly).sort((x,y)=>x-y);
+    const first=ts.findIndex((t,i)=>i>0 && !covers(at(a,b,(t+ts[i-1])/2),poly));
+    if(first<0)continue;
+    const contact=at(a,b,ts[first-1]);
     for(const ring of poly)for(const [p,q] of edges(ring)){
+      if(!onEdge(contact,p,q))continue;
       const d=sub(q,p), len=dot(d,d);
       if(!len)continue;
-      const t=Math.max(0,Math.min(1,dot(sub(b,p),d)/len));
-      const on=at(p,q,t), inward=at(on,a,.03);
-      const geo=[from[0]+inward[0]/(111195*Math.cos(from[1]*Math.PI/180)),from[1]+inward[1]/111195];
-      if(plausible(geo)&&dot(inward,direction)>=Math.hypot(...inward)*.5&&coveredLine(a,inward,[poly]))candidates.push(geo);
+      const length=Math.sqrt(len), tangent=d.map(v=>v/length);
+      // A perpendicular impact supplies no evidence for choosing either
+      // direction along the wall. Stop at contact instead of inventing a turn.
+      const component=dot(sub(b,contact),tangent);
+      const measured=dot(direction,tangent);
+      const t=Math.max(0,Math.min(1,dot(sub(contact,p),d)/len));
+      const slide=Math.abs(component)>=Math.min(.08,meters*.15)
+        && Math.abs(measured)>=.15 && component*measured>0;
+      const end=slide ? Math.max(0,Math.min(1,t+component/length)) : t;
+      const on=at(p,q,end);
+      // A fixed small inward clearance avoids repeatedly converging to the
+      // boundary. Test both normals because hole rings may use either winding.
+      for(const sign of [-1,1]){
+        const inward=[on[0]-sign*.02*tangent[1],on[1]+sign*.02*tangent[0]];
+        const geo=[from[0]+inward[0]/(111195*Math.cos(from[1]*Math.PI/180)),from[1]+inward[1]/111195];
+        if(Math.hypot(...inward)<=meters+.12 && Math.hypot(...inward)>.04
+          && (slide ? dot(inward,direction)>0 : plausible(geo)) && coveredLine(a,inward,[poly])){
+          // Movement along the wall must agree with the recorded tangential
+          // direction, and the correction may never exceed the step budget.
+          if(slide && dot(sub(inward,contact),tangent)*measured < -1e-6)continue;
+          candidates.push(geo);
+        }
+      }
     }
   }
   candidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
   if(candidates.length>1 && haversineMeters(candidates[0],candidates[1])>.35
     && Math.abs(haversineMeters(candidates[0],target)-haversineMeters(candidates[1],target))<.1)return null;
-  return candidates.length?{geo:toGeo(candidates[0]),corrected:true}:null;
+  return candidates.length?{geo:toGeo(candidates[0]),corrected:true,wallSlide:true}:null;
 }
