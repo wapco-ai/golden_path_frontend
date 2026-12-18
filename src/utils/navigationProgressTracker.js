@@ -366,7 +366,7 @@ export class NavigationProgressTracker {
       const trusted = this.walkTrustedPosition;
       const elapsed = trusted ? (fix.timestamp - trusted.timestamp) / 1000 : 0;
       const nearest = precise ? projectPointOnRoute([fix.lng, fix.lat], coordinates) : null;
-      const recovery = precise && this.longRecoveryProjection(fix, coordinates, total, policy, nearest, steps, currentStep);
+      const recovery = precise && this.longRecoveryProjection(fix, coordinates, total, policy, nearest, steps, currentStep, walkableAreas);
       // Extend the elapsed-time check near a recent DR position or a
       // separately verified, unambiguous same-leg recovery candidate.
       const nearEstimate = precise && elapsed > 60 && this.walkEstimated && dr?.trusted
@@ -411,7 +411,18 @@ export class NavigationProgressTracker {
         const supported = precise && this.walkEstimated && candidate && dr?.trusted && !dr.bridged
           && isFresh(dr.timestamp, now) && isNavigationGeo(dr) && gap(fix, dr) <= fix.accuracy + policy.step_length_m
           && headingDifference(dr.heading, candidate.heading) <= policy.heading_tolerance_deg;
-        const projection = recovery || (precise ? this.projectWalkingFix(fix, coordinates, total, policy, candidate, supported, steps, currentStep) : null);
+        let projection = recovery || (precise ? this.projectWalkingFix(fix, coordinates, total, policy, candidate, supported, steps, currentStep) : null);
+        // The narrow DR/route window must not bypass the elapsed network
+        // budget during recovery either (e.g. after a wrong DR shortcut).
+        const reference = this.walkFix ?? this.walkAnchor;
+        if (projection && this.walkEstimated && reference && trusted
+          && fix.timestamp - reference.timestamp > 5000 && reference.timestamp === trusted.timestamp) {
+          const outsideLocalWindow = Math.abs(projection.alongDistanceM - reference.along)
+            > policy.route_window_m + 5 * WALK_SPEED_MPS;
+          if (!this.withinRecoveryNetworkBudget(fix, projection, reference, trusted, coordinates)
+            || (outsideLocalWindow && walkableAreas !== undefined
+              && !canDisplayWalkableSnap(fix, projection.geo, walkableAreas))) projection = null;
+        }
         this.gpsTrend = projection ? gpsTrend(this.gpsTrend?.recent ?? [], fix, projection, policy) : null;
         if (!projection) {
           this.walkEstimated = true;
@@ -655,21 +666,39 @@ export class NavigationProgressTracker {
     return advance < moved * Math.cos(policy.heading_tolerance_deg * Math.PI / 180);
   }
 
-  // A larger elapsed-time budget is only admissible on a unique continuous
-  // route leg. This is not permission to snap across a wall, door or floor.
-  longRecoveryProjection(fix, coordinates, total, policy, nearest, steps, currentStep) {
+  // The certified active server leg is a directed sequence of graph edges.
+  // Arc distance includes bends and detours; a short straight chord is not
+  // evidence that the pedestrian could have traversed those edges.
+  withinRecoveryNetworkBudget(fix, projection, reference, trusted, coordinates) {
+    if (!Number.isFinite(reference?.along) || !Number.isFinite(trusted?.accuracy)
+      || !Number.isFinite(fix.accuracy)) return false;
+    const elapsed = (fix.timestamp - trusted.timestamp) / 1000;
+    const routeElapsed = (fix.timestamp - reference.timestamp) / 1000;
+    if (elapsed < 0 || routeElapsed < 0) return false;
+    const [start] = sliceLineByDistance(coordinates, reference.along, reference.along);
+    if (!start) return false;
+    const startOffset = haversineMeters([trusted.lng, trusted.lat], start);
+    const networkDistance = startOffset + Math.abs(projection.alongDistanceM - reference.along)
+      + projection.lateralDistanceM;
+    const tolerance = trusted.accuracy + fix.accuracy;
+    return gap(fix, trusted) <= elapsed * WALK_SPEED_MPS + tolerance
+      && networkDistance <= routeElapsed * WALK_SPEED_MPS + tolerance;
+  }
+
+  // A larger elapsed-time budget is admissible on a unique continuous
+  // server leg, including bends, but never by jumping to a parallel branch.
+  longRecoveryProjection(fix, coordinates, total, policy, nearest, steps, currentStep, walkableAreas) {
     const reference = this.walkFix ?? this.walkAnchor;
     const trusted = this.walkTrustedPosition;
     if (!this.walkEstimated || !reference || !trusted || !nearest || !(total > 0)
-      || !Number.isFinite(reference.along) || !Number.isFinite(trusted.accuracy)
+      || reference.timestamp !== trusted.timestamp
       || nearest.lateralDistanceM > fix.accuracy
-      || ambiguousProjection(nearest, nearest, fix.accuracy * 2)) return null;
-    const elapsed = (fix.timestamp - trusted.timestamp) / 1000;
-    const routeElapsed = (fix.timestamp - reference.timestamp) / 1000;
-    if (elapsed < 0 || routeElapsed <= 5) return null;
-    const tolerance = trusted.accuracy + fix.accuracy;
-    if (gap(fix, trusted) > elapsed * WALK_SPEED_MPS + tolerance
-      || Math.abs(nearest.alongDistanceM - reference.along) > routeElapsed * WALK_SPEED_MPS + tolerance) return null;
+      || ambiguousProjection(nearest, nearest, fix.accuracy * 2)
+      || fix.timestamp - reference.timestamp <= 5000
+      || !this.withinRecoveryNetworkBudget(fix, nearest, reference, trusted, coordinates)) return null;
+    // Do not accept a projection through a known wall. Offline, only an
+    // effectively on-route fix can use the expanded network window.
+    if (walkableAreas !== undefined && !canDisplayWalkableSnap(fix, nearest.geo, walkableAreas)) return null;
     const from = Math.min(reference.along, this.along, nearest.alongDistanceM);
     const to = Math.max(reference.along, this.along, nearest.alongDistanceM);
     if (steps.some(step => {
@@ -678,8 +707,6 @@ export class NavigationProgressTracker {
       const boundary = getStepStartRouteM(step, coordinates);
       return boundary == null || (boundary * total >= from && boundary * total <= to);
     })) return null;
-    const path = sliceLineByDistance(coordinates, from, to);
-    if (!path.every((p, i) => !i || headingDifference(bearingAtRouteM([path[i - 1], p], 0), nearest.heading) <= 30)) return null;
     return nearest;
   }
 

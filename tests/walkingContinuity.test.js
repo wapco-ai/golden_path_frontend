@@ -22,7 +22,7 @@ const close = (actual, expected, tolerance = .05) => assert.ok(Math.abs(actual -
 const end = { type: 'stepArriveDestination', fromM: 1, segmentId: 1, floor: 0 };
 const route = [{ type: 'stepStart', fromM: 0, segmentId: 1, floor: 0 }, end];
 
-function walk(policy = v19, shape = [[0], [500]], steps = route) {
+function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas) {
   assert.ok(setNavigationPolicy(policy));
   const tracker = new NavigationProgressTracker();
   const coordinates = line(shape);
@@ -31,7 +31,7 @@ function walk(policy = v19, shape = [[0], [500]], steps = route) {
   if (!policy.gps_enabled) tracker.snappedGeo = { lat, lng };
   function update() {
     const result = tracker.update({ coordinates, steps, currentStep: index, context: 'walk|0', mode: 'walk', now,
-      floor: 0, measurement: policy.gps_enabled ? null : dr,
+      floor: 0, walkableAreas, measurement: policy.gps_enabled ? null : dr,
       gpsWalk: policy.gps_enabled ? { anchor, trustedAnchor: anchor, fix, dr, distance, stepTimestamp } : null });
     index = result.nextStep;
     return result;
@@ -441,9 +441,9 @@ test('a forward GPS track recovers after a gap larger than 21 m, without crossin
     for (let n = 22; n <= 44; n += 2) t.gps(n, 0, 14, 1000);
     for (let n = 46; n <= 50; n += 2) {
       const reading = kind === 'turn' ? t.gps(30, n - 30, 3, 1000) : t.gps(n, 0, 3, 1000);
-      assert.equal(Boolean(reading.walkingFix), kind === 'straight' && n === 50, kind);
+      assert.equal(Boolean(reading.walkingFix), ['straight', 'turn'].includes(kind) && n === 50, kind);
     }
-    close(t.tracker.along, kind === 'straight' ? 50 : 20);
+    close(t.tracker.along, ['straight', 'turn'].includes(kind) ? 50 : 20);
   }
 });
 
@@ -528,6 +528,47 @@ test('long GPS outage admits forward and backward recovery only after three fres
     assert.ok(t.gps(to).walkingFix);
     close(t.tracker.along, to);
   }
+});
+
+test('S5: GPS returns around two bends within the elapsed network budget', () => {
+  const shape = [[0,0], [100,0], [100,50], [200,50]];
+  const t = walk(v19, shape, route, null);
+  for (let n = 0; n <= 20; n += 2) t.gps(n, 0, 3, 1000);
+  t.wait(70000);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(t.gps(150,50).walkingFix, undefined);
+    close(t.tracker.along,20);
+    t.wait(100); // Same GPS timestamp is not an independent sample.
+  }
+  const recovered = t.gps(150,50);
+  assert.ok(recovered.walkingFix);
+  assert.equal(recovered.arrived,false);
+  close(t.tracker.along,200,.1);
+});
+
+test('S5: a short chord cannot skip a long U-shaped network detour', () => {
+  const t = walk(v19, [[0,0],[150,0],[150,20],[0,20],[0,80]], route, null);
+  for (let i=0;i<3;i++) t.gps(0,0,3,1000);
+  t.wait(60000);
+  for (let i=0;i<3;i++) {
+    const p=t.gps(0,60,3);
+    assert.equal(p.walkingFix,undefined);
+    assert.equal(p.rerouteFix,undefined);
+  }
+  close(t.tracker.along,0);
+});
+
+test('S5: GPS recovery cannot snap from an adjacent room through a wall', () => {
+  const polygon=(west,east)=>[line([[-5,west],[-5,east],[300,east],[300,west],[-5,west]])];
+  const areas=[polygon(-5,1),polygon(1,8)];
+  const t=walk(v19,[[0],[250]],route,areas);
+  for(let n=0;n<=20;n+=2)t.gps(n,0,1,1000);
+  t.wait(70000);
+  for(let i=0;i<3;i++)assert.equal(t.gps(150,2,3).walkingFix,undefined);
+  close(t.tracker.along,20);
+  for(let i=0;i<2;i++)assert.equal(t.gps(150,0,3).walkingFix,undefined);
+  assert.ok(t.gps(150,0,3).walkingFix);
+  close(t.tracker.along,150);
 });
 
 test('duration budget cannot jump to an unreachable route point', () => {
