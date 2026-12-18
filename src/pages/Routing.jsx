@@ -1545,7 +1545,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         const areas = await fetchWalkableAreas(sessionFloor, gender, controller.signal);
         if (active) walkableSnapshot.current = { floor: sessionFloor, gender, routeGeo, areas, at: Date.now() };
       } catch {
-        // Fall back to the certified active route, not an unrestricted DR origin.
+        // An access snapshot that failed to refresh cannot certify a door.
+        if (active) walkableSnapshot.current = null;
       } finally { inFlight = false; }
     };
     void refresh();
@@ -1680,7 +1681,15 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const latest = estimated ? episode.latest : tracker.walkDeparture;
       if (!isFresh(latest.timestamp)) return;
       const coordinates = activeRouteCoordinates(result.geo, result.steps[0]);
-      const fraction = rerouteProgress(requested, latest, coordinates, result.steps, policy);
+      const snapshot = walkableSnapshot.current;
+      const areas = snapshot && snapshot.floor === sessionFloor && snapshot.gender === gender && snapshot.routeGeo === routeGeo
+        && Date.now() - snapshot.at <= 30000 ? snapshot.areas : null;
+      const segments = result.geo?.properties?.segments;
+      const firstFloor = getPointFloor(segments?.[0], result.geo?.properties?.floor ?? result.steps[0]?.floor);
+      const lastFloor = getPointFloor(segments?.at(-1), result.geo?.properties?.floor ?? result.steps.at(-1)?.floor);
+      const fraction = rerouteProgress(requested, latest, coordinates, result.steps, policy, {
+        floor: sessionFloor, routeFloor: firstFloor, destinationFloor, routeDestinationFloor: lastFloor, areas
+      });
       if (fraction === null) {
         // One replacement request per episode while moving. Never install a
         // stale result on top of a newer position, even after the retry.

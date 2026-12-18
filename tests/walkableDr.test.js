@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { constrainWalkingDr, normalizeWalkableAreas } from '../src/utils/walkableDr.js';
+import { constrainWalkingDr, normalizeWalkableAreas, certifiedRouteDoors, legalRouteInterval, legalWalkingFix } from '../src/utils/walkableDr.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { haversineMeters } from '../src/utils/routeSegments.js';
@@ -10,8 +10,8 @@ const xy=(x,y)=>[lng+x/(111195*Math.cos(lat*Math.PI/180)),lat+y/111195];
 const geo=(x,y)=>{const [lng,lat]=xy(x,y);return {lng,lat};};
 const rect=(x1,y1,x2,y2)=>[xy(x1,y1),xy(x2,y1),xy(x2,y2),xy(x1,y2),xy(x1,y1)];
 const route=[xy(0,0),xy(0,100)];
-const check=(previous,raw,areas,meters=1,coordinates=route,along=0)=>
-  constrainWalkingDr({previous,raw,areas,meters,coordinates,along});
+const check=(previous,raw,areas,meters=1,coordinates=route,along=0,doors=[])=>
+  constrainWalkingDr({previous,raw,areas,meters,coordinates,along,doors});
 const raw=(x,y,heading)=>({...geo(x,y),heading});
 const distance=(a,b)=>haversineMeters([a.lng,a.lat],[b.lng,b.lat]);
 
@@ -38,7 +38,7 @@ test('a hole cannot be crossed even with legal endpoints',()=>{
 });
 test('server-certified door route can cross touching polygons',()=>{
   const line=[xy(0,0),xy(2,0)];
-  const result=check(geo(0,0),raw(.8,0,90),[[rect(-2,-2,.2,5)],[rect(.2,-2,2,5)]],.8,line);
+  const result=check(geo(0,0),raw(.8,0,90),[[rect(-2,-2,.2,5)],[rect(.2,-2,2,5)]],.8,line,0,[.2]);
   assert.ok(result?.corrected);
   assert.ok(distance(result.geo,geo(.8,0))<.03);
 });
@@ -261,3 +261,22 @@ for (const gps of [true,false]) {
   assert.ok(asked,'trusted aligned steps can request human confirmation');
  });
 }
+
+test('S6: touching areas are not traversable without a verified door, even on the route',()=>{
+  const line=[xy(0,0),xy(2,0)];
+  const areas=[[rect(-2,-2,.2,5)],[rect(.2,-2,2,5)]];
+  const step={type:'stepPassDoor',segmentId:'leg',floor:0,doorId:42,routeM:.1,coord:{lon:xy(.2,0)[0],lat:lat}};
+  const doors=certifiedRouteDoors([step],line,'leg',0);
+  assert.equal(doors.length,1);
+  for(const invalid of [{...step,doorId:null},{...step,floor:1},{...step,segmentId:'other'},{...step,coord:{lon:lng,lat:lat+.001}}]){
+    assert.deepEqual(certifiedRouteDoors([invalid],line,'leg',0),[]);
+  }
+  assert.equal(legalRouteInterval(line,0,1,areas,[]),false);
+  assert.equal(legalRouteInterval(line,0,1,areas,doors),true);
+  assert.equal(legalWalkingFix(geo(0,0),geo(1,0),line,areas,[]),false);
+  assert.equal(legalWalkingFix(geo(0,0),geo(1,0),line,areas,doors,2),true);
+  assert.equal(legalWalkingFix(geo(0,0),geo(1,0),line,areas,doors,.5),false);
+  assert.ok(!check(geo(0,0),raw(.8,0,90),areas,.8,line)?.geo || check(geo(0,0),raw(.8,0,90),areas,.8,line).geo.lng<=xy(.2,0)[0]);
+  assert.equal(legalRouteInterval(line,0,1,[[rect(-2,-2,.2,5)],[rect(.4,-2,2,5)]],doors),false);
+  assert.equal(check(geo(0,0),raw(.8,0,90),null,.8,line,0,doors),null);
+});
