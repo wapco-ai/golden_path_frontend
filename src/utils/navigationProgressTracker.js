@@ -442,11 +442,15 @@ export class NavigationProgressTracker {
     this.walkEstimated = true;
     this.walkArrival = null;
     if (walkableAreas !== undefined) {
-      if (!dr?.trusted || dr.timestamp !== stepTimestamp) return unchanged;
+      // A loaded polygon snapshot is authoritative and requires a trusted DR
+      // anchor. If geometry is temporarily unavailable, constrain movement
+      // to the active server route only; never allow a free-form DR position.
+      if ((Array.isArray(walkableAreas) && !dr?.trusted) || dr?.timestamp !== stepTimestamp) return unchanged;
       dr = this.constrainDr(dr, coordinates, walked, walkableAreas);
       if (!dr) return unchanged;
     }
-    const direction = dr && dr.trusted !== false && dr.timestamp === stepTimestamp ? dr.heading : null;
+    const direction = dr && (dr.trusted !== false || dr.routeConstrained === true)
+      && dr.timestamp === stepTimestamp ? dr.heading : null;
     const accepted = this.acceptStep(dr, direction, stepTimestamp, coordinates, now, policy, walked);
     if (!this.geometryCorrection && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
       const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now);
@@ -494,7 +498,8 @@ export class NavigationProgressTracker {
         return null;
       }
     }
-    const estimate = { ...point, ...result.geo, wallSlide: result.wallSlide === true, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
+    const estimate = { ...point, ...result.geo, wallSlide: result.wallSlide === true,
+      routeConstrained: areas === null, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
     this.drGeometryPosition = this.geometrySample = estimate;
     // Keep a legal corrected marker even before direction samples qualify to
     // advance the current instruction.
@@ -709,12 +714,15 @@ export class NavigationProgressTracker {
     this.distance = measurement.distanceSinceAnchor;
     if (delta <= 0 || !['walk', 'walking'].includes(mode) || steps?.[currentStep]?.type === 'stepChangeFloor') return unchanged;
     if (walkableAreas !== undefined) {
-      if (!measurement.trusted || measurement.positionTimestamp !== measurement.timestamp) return unchanged;
+      // With polygons, require a trusted anchor before applying area-level
+      // movement. Without a snapshot, constrain DR to the active route only.
+      if ((Array.isArray(walkableAreas) && !measurement.trusted)
+        || measurement.positionTimestamp !== measurement.timestamp) return unchanged;
       measurement = this.constrainDr(measurement, coordinates, delta, walkableAreas);
       if (!measurement) return unchanged;
     }
     const direction = measurement.positionTimestamp === measurement.timestamp && isNavigationGeo(measurement)
-      && measurement.trusted !== false ? measurement.heading : null;
+      && (measurement.trusted !== false || measurement.routeConstrained === true) ? measurement.heading : null;
     const accepted = this.acceptStep(measurement, direction, measurement.timestamp, coordinates, now, policy, delta);
     // Older distance-only events can advance the guide but cannot supply a new origin.
     const drReroute = !this.geometryCorrection && this.observeDrDeparture(measurement,
