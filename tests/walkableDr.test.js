@@ -187,3 +187,43 @@ for(const gps of [true,false]){
   assert.ok(tracker.along<.1,'corrected display is not a trusted instruction advance');
  });
 }
+
+
+test('missing polygon snapshot allows only route-constrained blind DR, not free-form movement',()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:false});
+  const tracker=new NavigationProgressTracker();
+  tracker.snappedGeo=geo(0,0);
+  tracker.along=0;
+  tracker.routeM=0;
+  tracker.context='leg';
+  tracker.timestamp=99999;
+  const steps=[{type:'stepStart',routeM:0,floor:0,segmentId:'leg'},{type:'stepArriveDestination',routeM:1,floor:0,segmentId:'leg'}];
+  let timestamp=100000,walked=0;
+  let last=geo(0,0);
+  for(let i=0;i<6;i++){
+    timestamp+=600;
+    walked+=.7;
+    const point={...geo(0,walked),heading:0,accuracy:8,trusted:false,source:'dead_reckoning',
+      timestamp,positionTimestamp:timestamp,distanceSinceAnchor:walked};
+    const progress=tracker.update({coordinates:route,steps,currentStep:0,context:'leg',mode:'walk',floor:0,now:timestamp,
+      walkableAreas:null,measurement:point});
+    assert.ok(tracker.snappedGeo);
+    assert.ok(distance(tracker.snappedGeo,last)<=.82);
+    assert.equal(progress.drReroute,undefined);
+    last=tracker.snappedGeo;
+  }
+  assert.ok(tracker.along>1,'route-aligned motion should eventually advance guidance');
+  const blocked=new NavigationProgressTracker();
+  blocked.snappedGeo=geo(0,0);
+  blocked.along=0;
+  blocked.routeM=0;
+  blocked.context='leg';
+  blocked.timestamp=199999;
+  const before=blocked.snappedGeo;
+  const offRoute={...geo(.8,.1),heading:90,accuracy:8,trusted:false,source:'dead_reckoning',
+    timestamp:200600,positionTimestamp:200600,distanceSinceAnchor:.7};
+  blocked.update({coordinates:route,steps,currentStep:0,context:'leg',mode:'walk',floor:0,now:200600,
+    walkableAreas:null,measurement:offRoute});
+  assert.equal(blocked.along,0);
+  assert.deepEqual(blocked.snappedGeo,before,'unverified lateral movement must not create an exit');
+});
