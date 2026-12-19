@@ -2100,6 +2100,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         // The sensor resumes at its estimated position, not at a visually
         // snapped route marker (which may be metres away).
         progressTracker.current.drGeometryPosition = geo;
+        // start() resets walkedDistance, while distanceSinceAnchor retains drift.
+        // Establish the baseline even if React batches the first step with resume.
+        if (restoreWalking) progressTracker.current.walkDistance = 0;
         if (frame.markerGeo && frame.routeM === (dr.routeM ?? frame.routeM)) {
           progressTracker.current.display = { routeM: frame.routeM, geo: frame.markerGeo,
             matched: frame.markerMatched, heading: frame.mapHeading, reason: 'resume' };
@@ -2390,6 +2393,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const anchor = qrAnchorRef.current;
     const trustedQr = anchor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE);
     walkingStart.current = start || null;
+    if (gpsWalking) {
+      progressTracker.current.walkDistance = 0;
+      setDrStep({ timestamp: null, distance: 0 });
+    }
     // A selected origin may predate activation. Allow one sensor interval
     // without extending the actual age of the anchor.
     resumeTrackingGraceUntil.current = Date.now() + policy.measurement_max_age_ms;

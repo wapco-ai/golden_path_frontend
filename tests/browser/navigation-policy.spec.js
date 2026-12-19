@@ -2006,7 +2006,8 @@ test('after a call a GPS walk retains the original reference for steps without a
   await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   await walk(page, 10);
-  expect(Number(await progress.textContent())).toBeCloseTo(9, 0);
+  // Wait for the tenth sensor event to reach the DOM, with the exact distance.
+  await expect(progress).toHaveText('9.0');
   await hide(true);
   const second = await page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation));
   expect(second.dr.anchorTimestamp).toBe(saved.dr.anchorTimestamp);
