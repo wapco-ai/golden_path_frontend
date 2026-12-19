@@ -1,3 +1,4 @@
+import { traceNavigation } from './navigationTrace.js';
 import { getLineDistanceMeters, haversineMeters, sliceLineByDistance } from './routeSegments.js';
 import { projectPointOnRoute } from './rngNavigation.js';
 import { normalizeFloor } from './floors.js';
@@ -98,16 +99,23 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor) {
   return (steps??[]).flatMap(display=>{
     const step=display.routeStep??display;
     const stepFloor=normalizeFloor(step.floor);
-    if(step.type!=='stepPassDoor' || step.segmentId!==segmentId
+    if(step.type!=='stepPassDoor') return [];
+    const detail={doorId:step.doorId,stepFloor,stepSegment:step.segmentId,floor,segmentId,routeM:step.routeM,coord:step.coord};
+    if(step.segmentId!==segmentId
       || (normalizeFloor(floor)===null || (stepFloor!==null && stepFloor!==normalizeFloor(floor))
         || (segmentId!=null && stepFloor===null))
       || !Number.isInteger(Number(step.doorId)) || Number(step.doorId)<=0
-      || !Number.isFinite(step.routeM) || step.routeM<0 || step.routeM>1) return [];
+      || !Number.isFinite(step.routeM) || step.routeM<0 || step.routeM>1) {
+      traceNavigation('door.rejected',{...detail,reason:'door-context-or-metadata'});
+      return [];
+    }
     const point=[step.coord?.lon,step.coord?.lat];
-    if(!point.every(Number.isFinite))return [];
+    if(!point.every(Number.isFinite)){traceNavigation('door.rejected',{...detail,reason:'invalid-coordinate'});return [];}
     const along=step.routeM*total;
     const [expected]=sliceLineByDistance(coordinates,along,along);
-    return expected && haversineMeters(point,expected)<=.75 ? [along] : [];
+    const discrepancy=expected && haversineMeters(point,expected);
+    if(!expected || !(discrepancy<=.75)) traceNavigation('door.rejected',{...detail,reason:'access-point-not-on-route',expected,discrepancy});
+    return expected && discrepancy<=.75 ? [along] : [];
   });
 }
 
@@ -115,16 +123,17 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor) {
 // Touching polygons alone are not connected: a switch requires a certified
 // door at that exact crossing. An excluded interval can never be bridged.
 export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
-  if(!Array.isArray(areas)||!Number.isFinite(from)||!Number.isFinite(to))return false;
+  const reject=(reason,extra={})=>{traceNavigation('geometry.intervalRejected',{reason,from,to,doors,...extra});return false;};
+  if(!Array.isArray(areas)||!Number.isFinite(from)||!Number.isFinite(to))return reject('invalid-context');
   const start=Math.min(from,to), end=Math.max(from,to);
   const path=sliceLineByDistance(coordinates,start,end);
-  if(!path.length)return false;
+  if(!path.length)return reject('empty-route');
   const origin=path[0];
   const polys=nearbyPolygons(areas,origin,end-start+.1);
   const local=p=>metric(p,origin);
   const actualStart=from<=to ? path[0] : path.at(-1);
   if (!startingPolygons(local(actualStart),polys).length
-    && !doors.some(d=>Math.abs(d-from)<=.75))return false;
+    && !doors.some(d=>Math.abs(d-from)<=.75))return reject('start-outside-or-ambiguous',{actualStart});
   let owners=null, along=start;
   const usedDoors=new Set();
   for(let i=1;i<path.length;i++){
@@ -136,18 +145,19 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
       if(ts[j]-ts[j-1]<1e-9)continue;
       const mid=at(a,b,(ts[j]+ts[j-1])/2);
       const next=polys.filter(p=>covers(mid,p));
-      if(!next.length)return false;
+      if(!next.length)return reject('uncovered-interval',{atM:along+ts[j-1]*length});
       const compatible=owners?.filter(p=>next.includes(p));
       if(owners&&!compatible.length){
         const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
-        if(door===undefined)return false;
+        if(door===undefined)return reject('no-certified-door',{atM:along+ts[j-1]*length});
         usedDoors.add(door);
       }
       owners=compatible?.length ? compatible : next;
     }
     along+=length;
   }
-  return polys.some(p=>covers(local(path[0]),p))&&polys.some(p=>covers(local(path.at(-1)),p));
+  const covered=polys.some(p=>covers(local(path[0]),p))&&polys.some(p=>covers(local(path.at(-1)),p));
+  return covered || reject('endpoint-outside');
 }
 
 export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infinity) {
@@ -166,9 +176,10 @@ export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infi
 // Never cross between different area polygons just because their boundaries touch.
 // The active server route is the only permitted exception (e.g. at a door).
 export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters, doors=[], boundaries=doors}) {
-  if(!raw||!previous||!Number.isFinite(raw.heading)||!Number.isFinite(meters)||meters<=0) return null;
+  const decision=(reason,result=null,extra={})=>{traceNavigation('geometry.step',{reason,raw,previous,along,meters,doors,boundaries,result,...extra});return result;};
+  if(!raw||!previous||!Number.isFinite(raw.heading)||!Number.isFinite(meters)||meters<=0) return decision('invalid-step');
   const from=[previous.lng,previous.lat], target=[raw.lng,raw.lat];
-  if(![...from,...target].every(Number.isFinite))return null;
+  if(![...from,...target].every(Number.isFinite))return decision('invalid-coordinate');
   const local=p=>metric(p,from), a=[0,0], b=local(target);
   const localAreas=nearbyPolygons(areas,from,meters+.15);
   const startingAreas=startingPolygons(a,localAreas);
@@ -204,12 +215,13 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       routeCandidates.push(p);
     }
   }
-  if(plausible(target)&&reachable(target))return {geo:toGeo(target),corrected:false};
+  const context={areas:areas===null?'unavailable':areas?.length,localAreas:localAreas.length,startingAreas:startingAreas.length,routeAlong:route?.alongDistanceM,routeOffset:route?.lateralDistanceM};
+  if(plausible(target)&&reachable(target))return decision('legal-raw',{geo:toGeo(target),corrected:false},context);
   // Keep the sensor on the certified route only if the step agrees with its
   // direction, and the known current geometry does not prohibit the segment.
   const sorted=routeCandidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
-  if(sorted.length===1)return {geo:toGeo(sorted[0]),corrected:true};
-  if(sorted.length>1)return null;
+  if(sorted.length===1)return decision('route-correction',{geo:toGeo(sorted[0]),corrected:true},context);
+  if(sorted.length>1)return decision('ambiguous-route',null,context);
   // A small lateral error may put a straight step against the jamb. Move
   // only to a unique, reachable access point within this measured stride.
   // Crossing needs a separate step and a fresh access check.
@@ -222,7 +234,7 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       const [entry]=sliceLineByDistance(coordinates,door,door);
       if (entry && plausible(entry) && Math.hypot(...local(entry))<=meters+.01
         && reachable(entry) && legalRouteInterval(coordinates,route.alongDistanceM,door,areas,doors)) {
-        return {geo:toGeo(entry),corrected:true};
+        return decision('door-approach',{geo:toGeo(entry),corrected:true},{...context,door});
       }
     }
   }
@@ -231,7 +243,7 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   // corridor. Keep the tangential component of the measured displacement
   // even when the compass points mostly into the wall.
   const candidates=[];
-  if (Math.hypot(...b)>meters+.12) return null;
+  if (Math.hypot(...b)>meters+.12) return decision('step-budget-exceeded',null,context);
   for(const poly of startingAreas){
     if(coveredLine(a,b,[poly]))continue;
     const ts=cuts(a,b,poly).sort((x,y)=>x-y);
@@ -269,6 +281,6 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   }
   candidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
   if(candidates.length>1 && haversineMeters(candidates[0],candidates[1])>.35
-    && Math.abs(haversineMeters(candidates[0],target)-haversineMeters(candidates[1],target))<.1)return null;
-  return candidates.length?{geo:toGeo(candidates[0]),corrected:true,wallSlide:true}:null;
+    && Math.abs(haversineMeters(candidates[0],target)-haversineMeters(candidates[1],target))<.1)return decision('ambiguous-wall',null,context);
+  return candidates.length?decision('wall-slide',{geo:toGeo(candidates[0]),corrected:true,wallSlide:true},context):decision('no-legal-candidate',null,context);
 }

@@ -378,3 +378,34 @@ test('verified perpendicular steps release the marker before rerouting is safe',
   assert.equal(tracker.display.matched,false);
   assert.ok(distance(tracker.display.geo,geo(2.8,0))<.01);
 });
+
+test('field diagnostics are opt-in and explain a blocked door and DR reroute without changing decisions', t=>{
+  const originalWindow=globalThis.window;
+  const lines=[];
+  t.mock.method(console,'info',line=>lines.push(line));
+  t.after(()=>{
+    if(originalWindow===undefined) delete globalThis.window;
+    else globalThis.window=originalWindow;
+  });
+  const doorLine=[xy(0,0),xy(2,0)];
+  const areas=[[rect(-2,-2,.2,5)],[rect(.2,-2,2,5)]];
+  const previous=geo(0,0), sample=raw(.8,0,90);
+  globalThis.window={location:{search:''}};
+  const blocked=check(previous,sample,areas,.8,doorLine,0,[]);
+  assert.equal(lines.length,0);
+  globalThis.window.location.search='?nav-debug=1';
+  assert.deepEqual(check(previous,sample,areas,.8,doorLine,0,[]),blocked);
+  const tracker=new NavigationProgressTracker();
+  const policy={...DEFAULT_NAVIGATION_POLICY,gps_enabled:true};
+  setNavigationPolicy(policy);
+  tracker.observeDrDeparture({...geo(0,0),timestamp:100000,accuracy:2,trusted:true},0,route,policy,100000);
+  const events=lines.map(line=>{
+    assert.ok(line.startsWith('[GP-NAV] '));
+    return JSON.parse(line.slice('[GP-NAV] '.length));
+  });
+  assert.ok(events.some(e=>e.event==='geometry.intervalRejected' && e.reason==='no-certified-door'));
+  assert.ok(events.some(e=>e.event==='geometry.step' && e.result?.corrected!==false));
+  assert.ok(events.some(e=>e.event==='dr.departureBlocked' && e.reason==='insufficient-offset'
+    && e.rerouteDistance===policy.reroute_distance_m));
+  assert.ok(events.every((e,i)=>Number.isFinite(e.at)&&e.seq>0&&(i===0||e.seq>events[i-1].seq)));
+});

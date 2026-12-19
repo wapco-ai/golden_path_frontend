@@ -1,3 +1,4 @@
+import { navigationTraceEnabled, traceNavigation } from '../utils/navigationTrace.js';
 import { watchWalkableAreas } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
@@ -555,6 +556,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         }, 80);
         return;
       }
+      traceNavigation('sensor.event',data);
       clearTimeout(headingTimer);
       headingTimer = null;
       if (Number.isFinite(data.positionTimestamp) && validGeo(data.geoPosition)
@@ -1317,6 +1319,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     } : null;
   const effectiveHeading = navigationFrame.heading;
   const markerGeo = navigationFrame.markerGeo ?? navigationFrame.geo;
+  useEffect(() => {
+    if (isRoutingActive) traceNavigation('marker.frame',{geo:markerGeo,mode:navigationFrame.mode,floor:navigationFrame.floor,
+      matched:navigationFrame.markerMatched,reason:navigationFrame.markerReason,routeM:navigationFrame.routeM});
+  }, [isRoutingActive, markerGeo?.lat, markerGeo?.lng, navigationFrame.mode, navigationFrame.floor,
+    navigationFrame.markerMatched, navigationFrame.markerReason, navigationFrame.routeM]);
   const navigationLocation = useMemo(() => markerGeo
     ? [markerGeo.lat, markerGeo.lng] : userLocation,
     [markerGeo?.lat, markerGeo?.lng, userLocation]);
@@ -1596,6 +1603,13 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     return () => { active = false; navigator.geolocation.clearWatch(watchId); };
   }, []);
 
+  useEffect(() => {
+    if (!navigationTraceEnabled()) return;
+    traceNavigation('route.context',{active:isRoutingActive,paused:isPaused,demo:isDemoMode,floor:sessionFloor,mode:transportMode,
+      gpsEnabled:policy.gps_enabled,policy,options:getNavigationOptions(),
+      steps:routeSteps.map(s=>{const step=s.routeStep??s;return {type:step.type,segmentId:step.segmentId,floor:step.floor,
+        routeM:step.routeM,fromM:step.fromM,doorId:step.doorId,coord:step.coord};})});
+  }, [routeGeo,routeSteps,sessionFloor,transportMode,isRoutingActive,isPaused,isDemoMode,policy]);
   const walkableSnapshot = useRef(null);
   useEffect(() => {
     walkableSnapshot.current = null;
@@ -1651,6 +1665,17 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       context: `${pauseKey}|${step?.segmentId ?? ''}|${step?.floor ?? sessionFloor}`,
       floor: sessionFloor, mode: transportMode, now
     });
+    if (navigationTraceEnabled() && (gpsWalking || blindWalking)) {
+      traceNavigation('walking.decision',{step:currentStep,nextStep:progress.nextStep,stepType:step?.type,segment:step?.segmentId,
+        floor:sessionFloor,gpsEnabled:policy.gps_enabled,useDr,measurement,walkingDr,fix,drStep,anchorAt:dr.anchorTimestamp,
+        heading:dr.getHeading(now),accuracy:drAccuracy,active:isDrActive,sensor:dr.getStepDiagnostics(),
+        snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
+        along:tracker.along,routeM:tracker.routeM,display:tracker.display,position:tracker.snappedGeo,
+        routeDistance:tracker.routeDistance,issue:tracker.walkIssue,course:tracker.drCourse,
+        correction:progress.geometryCorrection,estimate:progress.estimate,departure:progress.drReroute??progress.rerouteFix,
+        uncertainty:stepUncertainty(drAccuracy,dr.distanceSinceAnchor,policy),rerouteDistance:policy.reroute_distance_m,
+        warningLimit:policy.warning_uncertainty_m,source:tracker.walkingPositionSource(now,Number.isFinite(dr.getHeading(now)))});
+    }
     if (progress.geometryCorrection) {
       const { lat, lng, timestamp, correction, expected } = progress.geometryCorrection;
       dr.applyWalkableCorrection({ lat, lng }, timestamp, correction, expected);
@@ -1696,6 +1721,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     // A change of source cannot create a duplicate in the same departure area.
     const pending = walkingRerouteRequest.current;
     if (pending && (!routeRequests.valid(pending.ticket) || !isCurrentDeparture(tracker, pending.episode, pending.estimated))) {
+      traceNavigation('reroute.cancel',{reason:'departure-or-request-context-changed',estimated:pending.estimated});
       cancelReroute(true);
     }
     const departure = progress.rerouteFix ?? progress.drReroute;
@@ -1723,12 +1749,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       } }));
     }
     if (!departure || routeRequests.current || walkingRerouteRequest.current || correctionRequest.current || document.hidden
-      || repeated) return;
+      || repeated) {
+      if (departure) traceNavigation('reroute.blocked',{origin:departure,estimated,owner:routeRequests.current?.kind,
+        pending:Boolean(walkingRerouteRequest.current),correction:Boolean(correctionRequest.current),hidden:document.hidden,repeated,cooldownMs});
+      return;
+    }
     const controller = new AbortController();
     const episode = estimated ? tracker.drDeparture : tracker.walkDeparture?.since;
-    if (episode == null || !isCurrentDeparture(tracker, episode, estimated)) return;
+    if (episode == null || !isCurrentDeparture(tracker, episode, estimated)) {traceNavigation('reroute.blocked',{reason:'invalid-departure-episode',estimated});return;}
     const ticket = routeRequests.begin('walking', { controller });
-    if (!ticket) return;
+    if (!ticket) {traceNavigation('reroute.blocked',{reason:'request-owner-unavailable'});return;}
     const pendingRequest = { episode, estimated, ticket, abort: () => controller.abort() };
     walkingRerouteRequest.current = pendingRequest;
     controller.signal.addEventListener('abort', () => {
@@ -1745,20 +1775,23 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         coordinates: [point.lat, point.lng], floor: sessionFloor,
         source: estimated ? 'dead_reckoning' : 'gps', timestamp: point.timestamp, accuracy: point.accuracy
       });
-      if (!routeRequests.valid(ticket) || !isCurrentDeparture(tracker, episode, estimated)) return;
+      if (!routeRequests.valid(ticket) || !isCurrentDeparture(tracker, episode, estimated)) {traceNavigation('reroute.rejected',{reason:'stale-before-request'});return;}
+      traceNavigation('reroute.request',{origin:asOrigin(requested),destinationFloor,estimated,retry,mode:transportMode});
+      const requestedAt=Date.now();
       const result = await requestRouting({
         origin: asOrigin(requested), destination: { ...destination, floor: destinationFloor },
         mode: transportMode, gender, lang: language, signal: controller.signal, maxAlternatives: 0
       });
+      traceNavigation('reroute.response',{elapsedMs:Date.now()-requestedAt,steps:result.steps?.length,nearbyOrigin:Boolean(result.geo?.properties?.nearbyOrigin),floor:result.geo?.properties?.floor});
       const active = useRouteStore.getState();
       if (!routeRequests.valid(ticket) || document.hidden || pauseRef.current || !isCurrentDeparture(tracker, episode, estimated)
         || active.routeGeo !== routeGeo || active.destination !== destination || active.transportMode !== transportMode
-        || active.gender !== gender || getSessionFloor() !== sessionFloor) return;
+        || active.gender !== gender || getSessionFloor() !== sessionFloor) {traceNavigation('reroute.rejected',{reason:'stale-response-context'});return;}
       if (!getRouteCoordinates(result.geo).length || !result.steps.length
         || result.geo?.properties?.nearbyOrigin
-        || !matchesWalkingDestination(result.geo, result.steps, { ...destination, floor: destinationFloor }, policy)) return;
+        || !matchesWalkingDestination(result.geo, result.steps, { ...destination, floor: destinationFloor }, policy)) {traceNavigation('reroute.rejected',{reason:'invalid-route-nearby-origin-or-destination',points:getRouteCoordinates(result.geo).length,steps:result.steps.length,nearbyOrigin:Boolean(result.geo?.properties?.nearbyOrigin)});return;}
       const latest = estimated ? episode.latest : tracker.walkDeparture;
-      if (!isFresh(latest.timestamp)) return;
+      if (!isFresh(latest.timestamp)) {traceNavigation('reroute.rejected',{reason:'stale-latest-position',latest});return;}
       const coordinates = activeRouteCoordinates(result.geo, result.steps[0]);
       const snapshot = walkableSnapshot.current;
       const areas = snapshot && snapshot.floor === sessionFloor && snapshot.gender === gender && snapshot.routeGeo === routeGeo
@@ -1770,6 +1803,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         floor: sessionFloor, routeFloor: firstFloor, destinationFloor, routeDestinationFloor: lastFloor, areas
       });
       if (fraction === null) {
+        traceNavigation('reroute.rejected',{reason:'reroute-progress',requested,latest,firstFloor,lastFloor,destinationFloor,floor:sessionFloor,polygons:areas?.length??null,retry});
         // One replacement request per episode while moving. Never install a
         // stale result on top of a newer position, even after the retry.
         if (retry) {
@@ -1778,7 +1812,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         }
         return;
       }
-      if (!routeRequests.commit(ticket)) return;
+      if (!routeRequests.commit(ticket)) {traceNavigation('reroute.rejected',{reason:'commit-owner-invalid'});return;}
+      traceNavigation('reroute.committed',{fraction,latest,estimated});
       previousRoute.current = result.geo;
       qrAnchorRef.current = null;
       if (!estimated) lastDrFix.current = null;
@@ -1806,6 +1841,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, asOrigin(latest));
     };
     refresh(departure, true).catch(error => {
+      traceNavigation('reroute.failed',{name:error?.name,status:error?.response?.status,aborted:controller.signal.aborted});
       if (!controller.signal.aborted) console.warn('Walking route recalculation failed', error);
     }).finally(() => {
       routeRequests.release(ticket);
