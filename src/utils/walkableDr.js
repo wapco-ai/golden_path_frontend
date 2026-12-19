@@ -262,11 +262,21 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-3),maxAlong:along+3,clipToWindow:true});
   // Advance only along the current certified leg, within actual step budget.
   const routeCandidates=[];
-  if(route && route.lateralDistanceM<=.35 && !route.candidates.some(p=>Math.abs(p.alongDistanceM-route.alongDistanceM)>1.5 && p.lateralDistanceM<=.35)){
+  const routeOffsetLimitM = .35;
+  const routeCorrection = {
+    reason: !route ? 'no-route-projection' : route.lateralDistanceM > routeOffsetLimitM ? 'route-offset-exceeds-limit'
+      : route.candidates.some(p=>Math.abs(p.alongDistanceM-route.alongDistanceM)>1.5 && p.lateralDistanceM<=routeOffsetLimitM)
+        ? 'ambiguous-route-projection' : 'candidates-evaluated',
+    offsetLimitM: routeOffsetLimitM,
+    attempts: []
+  };
+  if (routeCorrection.reason === 'candidates-evaluated') {
     for(const sign of [-1,1]){
       const next=Math.max(0,Math.min(route.totalDistanceM,route.alongDistanceM+sign*meters));
       const path=sliceLineByDistance(coordinates,Math.min(next,route.alongDistanceM),Math.max(next,route.alongDistanceM));
       if(sign<0)path.reverse();
+      const attempt = { direction: sign < 0 ? 'reverse' : 'forward', targetAlongM: next };
+      routeCorrection.attempts.push(attempt);
       let p=path.at(-1);
       if(areas===null){
         // With no area data, preserve only the measured longitudinal
@@ -275,20 +285,36 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
           minAlong:Math.min(next,route.alongDistanceM),
           maxAlong:Math.max(next,route.alongDistanceM),clipToWindow:true
         });
-        if(!projection)continue;
+        if (!projection) {
+          attempt.reason = 'no-target-projection';
+          continue;
+        }
         p=[projection.geo.lng,projection.geo.lat];
       }
-      if(!p||!plausible(p)||dot(local(p),direction)<Math.hypot(...local(p))*.5)continue;
-      if (areas!==null && !startingAreas.length && route.lateralDistanceM>.01) continue;
-      if(areas!==null && (!startingAreas.length && !doors.some(d=>Math.abs(d-route.alongDistanceM)<=.75)))continue;
-      if(areas!==null && (!(haversineMeters(from,path[0])<=.000001 || startingAreas.some(poly=>coveredLine(a,local(path[0]),[poly])))
-        || !legalRouteInterval(coordinates,route.alongDistanceM,next,areas,doors)))continue;
-      if(areas===null && boundaries.some(d=>d>=Math.min(next,route.alongDistanceM)-.05
-        &&d<=Math.max(next,route.alongDistanceM)+.05))continue;
+      const displacement = p && local(p);
+      const distanceM = displacement && Math.hypot(...displacement);
+      const forwardM = displacement && dot(displacement, direction);
+      Object.assign(attempt,{ distanceM, forwardM, distanceLimitM: meters+.12, minForwardM: .04, minHeadingCosine: .5 });
+      if (!p) attempt.reason = 'no-route-endpoint';
+      else if (!plausible(p)) attempt.reason = distanceM > meters+.12 ? 'step-distance-exceeds-limit' : 'insufficient-forward-motion';
+      else if (forwardM < distanceM*.5) attempt.reason = 'heading-disagrees-with-route';
+      else if (areas!==null && !startingAreas.length && route.lateralDistanceM>.01)
+        attempt.reason = 'outside-starting-area';
+      else if (areas!==null && !startingAreas.length && !doors.some(d=>Math.abs(d-route.alongDistanceM)<=.75))
+        attempt.reason = 'no-certified-door-at-start';
+      else if (areas!==null && !(haversineMeters(from,path[0])<=.000001 || startingAreas.some(poly=>coveredLine(a,local(path[0]),[poly]))))
+        attempt.reason = 'route-projection-unreachable';
+      else if (areas!==null && !legalRouteInterval(coordinates,route.alongDistanceM,next,areas,doors))
+        attempt.reason = 'route-interval-rejected';
+      else if (areas===null && boundaries.some(d=>d>=Math.min(next,route.alongDistanceM)-.05
+        &&d<=Math.max(next,route.alongDistanceM)+.05))
+        attempt.reason = 'boundary-without-geometry';
+      if (attempt.reason) continue;
+      attempt.reason = 'eligible';
       routeCandidates.push(p);
     }
   }
-  const context={areas:areas===null?'unavailable':areas?.length,localAreas:localAreas.length,startingAreas:startingAreas.length,routeAlong:route?.alongDistanceM,routeOffset:route?.lateralDistanceM};
+  const context={areas:areas===null?'unavailable':areas?.length,localAreas:localAreas.length,startingAreas:startingAreas.length,routeAlong:route?.alongDistanceM,routeOffset:route?.lateralDistanceM,routeCorrection};
   if(plausible(target)&&reachable(target))return decision('legal-raw',{geo:toGeo(target),corrected:false},context);
   // Keep the sensor on the certified route only if the step agrees with its
   // direction, and the known current geometry does not prohibit the segment.
@@ -298,15 +324,55 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   // A small lateral error may put a straight step against the jamb. Move
   // only to a unique, reachable access point within this measured stride.
   // Crossing needs a separate step and a fresh access check.
-  if (route && areas !== null && startingAreas.length && route.lateralDistanceM <= meters
-    && !ambiguousProjection(route,route,meters)) {
-    const nearby = doors.filter(d=>Math.abs(d-route.alongDistanceM)<=meters
-      && Math.abs(d-along)<=meters+.75);
-    if (nearby.length===1) {
-      const door=nearby[0];
+  const doorApproach = {
+    reason: !route ? 'no-route-projection' : areas === null ? 'geometry-unavailable'
+      : !startingAreas.length ? 'no-starting-area' : route.lateralDistanceM > meters ? 'route-offset-exceeds-stride'
+      : ambiguousProjection(route,route,meters) ? 'ambiguous-route-projection' : 'doors-evaluated',
+    routeOffsetLimitM: meters,
+    projectedAlongLimitM: meters,
+    progressAlongLimitM: meters+.75,
+    entryDistanceLimitM: meters+.01,
+    minForwardM: .04,
+    candidates: doors.map(door=>({
+      ...credentials.get(doors)?.records.get(door),
+      alongM: door,
+      fromProjectionM: route ? Math.abs(door-route.alongDistanceM) : null,
+      fromProgressM: Math.abs(door-along)
+    }))
+  };
+  context.doorApproach = doorApproach;
+  if (doorApproach.reason === 'doors-evaluated') {
+    const nearby = doorApproach.candidates.filter(door=>door.fromProjectionM<=meters && door.fromProgressM<=meters+.75);
+    if (!nearby.length) doorApproach.reason = doors.length ? 'certified-door-outside-window' : 'no-certified-door';
+    else if (nearby.length>1) doorApproach.reason = 'multiple-certified-doors-in-window';
+    else {
+      const door=nearby[0].alongM;
       const [entry]=sliceLineByDistance(coordinates,door,door);
-      if (entry && plausible(entry) && Math.hypot(...local(entry))<=meters+.01
-        && reachable(entry) && legalRouteInterval(coordinates,route.alongDistanceM,door,areas,doors)) {
+      doorApproach.entryDistanceM = entry ? Math.hypot(...local(entry)) : null;
+      doorApproach.entryForwardM = entry ? dot(local(entry),direction) : null;
+      if (!entry) doorApproach.reason = 'no-door-entry-point';
+      else if (doorApproach.entryDistanceM>doorApproach.entryDistanceLimitM) {
+        doorApproach.reason = 'entry-beyond-step-budget';
+        const scope = credentials.get(doors);
+        const grant = scope?.records.get(door);
+        // A short approach within the origin polygon can reduce lateral drift
+        // over two steps. The actual boundary crossing still needs its own step.
+        if (snapshots.has(areas) && scope?.areas===areas && scope.coordinates===coordinates
+          && grant && route.alongDistanceM<door
+          && doorApproach.entryForwardM>.04
+          && startingAreas.some(poly=>areaIds.get(poly)===grant.fromAreaId && coveredLine(a,local(entry),[poly]))
+          && legalRouteInterval(coordinates,route.alongDistanceM,door,areas,doors)) {
+          const approach=at(from,entry,meters/doorApproach.entryDistanceM);
+          if (plausible(approach) && reachable(approach)) {
+            return decision('door-partial-approach',{geo:toGeo(approach),corrected:true},{...context,door});
+          }
+        }
+      }
+      else if (!plausible(entry)) doorApproach.reason = 'entry-not-forward';
+      else if (!reachable(entry)) doorApproach.reason = 'entry-unreachable-from-starting-area';
+      else if (!legalRouteInterval(coordinates,route.alongDistanceM,door,areas,doors)) doorApproach.reason = 'entry-route-interval-rejected';
+      else {
+        doorApproach.reason = 'eligible';
         return decision('door-approach',{geo:toGeo(entry),corrected:true},{...context,door});
       }
     }
