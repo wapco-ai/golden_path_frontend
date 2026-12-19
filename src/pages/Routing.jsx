@@ -1244,6 +1244,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       time: formatDurationFromSeconds(durationSeconds),
       durationSeconds,
       coordinates: segment.coordinates,
+	  segmentId: step?.segmentId,
+      floor: step?.floor,
       fromM: segment.fromM,
       toM: segment.toM,
       // This instruction describes the event at the end of the segment.
@@ -1485,6 +1487,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         fromM: s.fromM,
         toM: s.toM,
         routeM: s.routeM,
+		segmentId: s.segmentId,
         floor: s.floor,
         landmark: landmarkName,
         services: s.services || {},

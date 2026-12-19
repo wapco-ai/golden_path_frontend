@@ -279,14 +279,15 @@ export class NavigationProgressTracker {
     }
     this.observationFloor = normalizeFloor(floor);
     const walking = ['walk', 'walking'].includes(mode);
+	const activeStep = steps?.[currentStep];
     const wrongFloor = point => normalizeFloor(point?.floor) !== null && normalizeFloor(point.floor) !== normalizeFloor(floor);
-    if (walking && (wrongFloor(steps?.[currentStep]) || wrongFloor(measurement) || wrongFloor(gpsWalk?.fix)
-      || wrongFloor(gpsWalk?.dr) || wrongFloor(gpsWalk?.anchor) || wrongFloor(gpsWalk?.trustedAnchor))) {
+    if (walking && (wrongFloor(activeStep) || wrongFloor(activeStep?.routeStep) || wrongFloor(measurement) || wrongFloor(gpsWalk?.fix)
+		|| wrongFloor(gpsWalk?.dr) || wrongFloor(gpsWalk?.anchor) || wrongFloor(gpsWalk?.trustedAnchor))) {
       this.walkRecovery = this.walkDeparture = this.walkArrival = this.drDeparture = null;
       traceNavigation('dr.gate',{reason:'floor-mismatch',floor,stepFloor:steps?.[currentStep]?.floor,measurementFloor:measurement?.floor,fixFloor:gpsWalk?.fix?.floor,anchorFloor:gpsWalk?.anchor?.floor});
       return unchanged;
     }
-    const segment = steps?.[currentStep]?.segmentId;
+    const segment = activeStep?.segmentId ?? activeStep?.routeStep?.segmentId;
     const events = (routeSteps ?? steps ?? []).map(s=>s.routeStep??s);
     const ordered = events.filter(s=>s.type==='stepPassDoor' && s.segmentId===segment);
     this.routeDoors = ordered;
@@ -298,7 +299,7 @@ export class NavigationProgressTracker {
     this.guideDoors = walking && this.passedDoors && Array.isArray(walkableAreas)
       ? certifiedRouteDoors(ordered.slice(0,this.passedDoors+1),coordinates,segment,floor,walkableAreas,context)
       : doors;
-    const boundaries = (walking && walkableAreas !== undefined ? events : []).filter(s => s.segmentId === steps?.[currentStep]?.segmentId
+    const boundaries = (walking && walkableAreas !== undefined ? events : []).filter(s => s.segmentId === segment
       && ['stepPassDoor', 'stepChangeFloor', 'stepUseStairs'].includes(s.type)).map(s => {
         const fraction = s.routeM ?? getStepStartRouteM(s, coordinates);
         return Number.isFinite(fraction) ? fraction * total : this.along;
