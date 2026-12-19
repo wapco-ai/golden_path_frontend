@@ -130,6 +130,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const gpsResumeAnchor = useRef(null);
   const [pendingResume, setPendingResume] = useState(null);
   const pauseEvidence = useRef(walkingResumeEvidence(pausedNavigation?.startedAt ?? Infinity));
+  const resumeTrackingGraceUntil = useRef(0);
   const isPaused = Boolean(pausedNavigation);
   const updatePause = useCallback(value => {
     setResumeError(null);
@@ -2083,6 +2084,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             matched: frame.markerMatched, heading: frame.mapHeading, reason: 'resume' };
         }
         if (trustedWalk) {
+          // Allow sensors to reconnect after resuming without changing the trusted timestamp.
+          resumeTrackingGraceUntil.current = Date.now() + policy.measurement_max_age_ms;
           progressTracker.current.walkTrustedPosition = dr.reference ?? { ...geo, timestamp: dr.anchorTimestamp,
             accuracy: dr.accuracy ?? policy.manual_accuracy_m };
           progressTracker.current.walkEstimated = true;
@@ -2419,15 +2422,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     // the sheet never modify sensor accuracy or reset the reference.
     if (!walkingUi || reviewed || review) return;
     const tracker = progressTracker.current;
-    const sourcesExpired = gpsWalking && ['waiting', 'direction', 'reverse'].includes(walkingTrackingSource)
-      && walkingSourcesExpired(tracker.walkTrustedPosition, tracker.walkFix?.timestamp, tracker.walkDrAt,
+    const sourcesExpired = gpsWalking && positionClock >= resumeTrackingGraceUntil.current
+      && ['waiting', 'direction', 'reverse'].includes(walkingTrackingSource)
+      && walkingSourcesExpired(tracker.walkTrustedPosition, tracker.walkFix?.timestamp, isDrActive ? drTimestamp : null,
         positionClock, policy.measurement_max_age_ms);
     const uncertaintyHigh = Number.isFinite(drStep.timestamp) && Number.isFinite(uncertainty)
       && uncertainty >= policy.warning_uncertainty_m
       && (!gpsWalking || (tracker.walkEstimated && !tracker.walkDeparture?.confirmedAt));
     if (sourcesExpired || uncertaintyHigh) setReview('confirm');
   }, [walkingUi, reviewed, review, drStep, uncertainty, policy.warning_uncertainty_m, policy.measurement_max_age_ms,
-    gpsWalking, walkingTrackingSource, positionClock]);
+    gpsWalking, walkingTrackingSource, positionClock, isDrActive, drTimestamp]);
   const distanceWarning = !blindWalking && liveRouting && Boolean(destination?.coordinates) && !policy.gps_enabled
     && Number.isFinite(routeDistance) && routeDistance > policy.snap_distance_m;
   const openDistanceMessage = useCallback(() => {

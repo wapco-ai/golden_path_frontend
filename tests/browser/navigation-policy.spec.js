@@ -2035,9 +2035,10 @@ for (const scenario of ['distant', 'weak', 'missing', 'gps-lost', 'fresh', 'expi
     if (scenario === 'distant') await gps(0, 3, 1200);
     if (scenario === 'weak') await gps(7, 18);
     if (scenario === 'fresh') for (let i = 0; i < 3; i++) await gps(9, 3);
-    await page.evaluate(() => {
+    await page.evaluate(expired => {
       navigator.geolocation.getCurrentPosition = (_ok, fail) => fail({code: 2});
-    });
+      if (expired) navigator.geolocation.watchPosition = (_ok, fail) => { fail({code: 2}); return 2; };
+    }, scenario === 'expired');
     await page.getByRole('button', { name: 'ادامه مسیر', exact: true }).click();
     await page.clock.runFor(250);
     if (scenario === 'expired') {
