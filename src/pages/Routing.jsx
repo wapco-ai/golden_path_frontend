@@ -1,4 +1,4 @@
-import { navigationTraceEnabled, traceNavigation } from '../utils/navigationTrace.js';
+import { beginWalkingTrace, navigationTraceEnabled, traceNavigation } from '../utils/navigationTrace.js';
 import { watchWalkableAreas } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
@@ -1604,6 +1604,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   }, []);
 
   useEffect(() => {
+    if (isRoutingActive && !isDemoMode && !isPaused && ['walk','walking'].includes(transportMode)) {
+      return beginWalkingTrace();
+    }
+  }, [isRoutingActive, isDemoMode, isPaused, transportMode]);
+
+  useEffect(() => {
     if (!navigationTraceEnabled()) return;
     traceNavigation('route.context',{active:isRoutingActive,paused:isPaused,demo:isDemoMode,floor:sessionFloor,mode:transportMode,
       gpsEnabled:policy.gps_enabled,policy,options:getNavigationOptions(),
@@ -1648,6 +1654,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const geometry = walkableSnapshot.current;
     const walkableAreas = geometry && geometry.floor === sessionFloor && geometry.gender === gender && geometry.routeGeo === routeGeo
       && now - geometry.at <= 30000 ? geometry.areas : null;
+    // A line reconstructed from instruction coordinates is not a routing edge.
+    if ((gpsWalking || blindWalking) && routeGeo?.properties?.instructionOnly) {
+      traceNavigation('dr.departureBlocked',{reason:'uncertified-route',floor:sessionFloor});
+      return;
+    }
     const progress = progressTracker.current.update({
       walkableAreas,
       measurement, steps: routeData?.steps, routeSteps, currentStep,
@@ -1666,7 +1677,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       floor: sessionFloor, mode: transportMode, now
     });
     if (navigationTraceEnabled() && (gpsWalking || blindWalking)) {
-      traceNavigation('walking.decision',{step:currentStep,nextStep:progress.nextStep,stepType:step?.type,segment:step?.segmentId,
+      traceNavigation('walking.decision',{
+        decision:progress.arrived?'arrival':progress.rerouteFix||progress.drReroute?'reroute':progress.walkingFix?'gps':progress.estimate?'step':'hold',step:currentStep,nextStep:progress.nextStep,stepType:step?.type,segment:step?.segmentId,
         floor:sessionFloor,gpsEnabled:policy.gps_enabled,useDr,measurement,walkingDr,fix,drStep,anchorAt:dr.anchorTimestamp,
         heading:dr.getHeading(now),accuracy:drAccuracy,active:isDrActive,sensor:dr.getStepDiagnostics(),
         snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
@@ -1748,9 +1760,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         arrived: progress.arrived, repeated, pending: Boolean(walkingRerouteRequest.current)
       } }));
     }
-    if (!departure || routeRequests.current || walkingRerouteRequest.current || correctionRequest.current || document.hidden
+    if (!departure || !walkableAreas?.length || routeRequests.current || walkingRerouteRequest.current || correctionRequest.current || document.hidden
       || repeated) {
-      if (departure) traceNavigation('reroute.blocked',{origin:departure,estimated,owner:routeRequests.current?.kind,
+      if (departure) traceNavigation('reroute.blocked',{reason:!walkableAreas?.length?'no-live-access':'busy-or-cooldown',origin:departure,estimated,owner:routeRequests.current?.kind,
         pending:Boolean(walkingRerouteRequest.current),correction:Boolean(correctionRequest.current),hidden:document.hidden,repeated,cooldownMs});
       return;
     }
@@ -1796,6 +1808,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const snapshot = walkableSnapshot.current;
       const areas = snapshot && snapshot.floor === sessionFloor && snapshot.gender === gender && snapshot.routeGeo === routeGeo
         && Date.now() - snapshot.at <= 30000 ? snapshot.areas : null;
+      if (!areas?.length || result.geo?.properties?.instructionOnly) {
+        traceNavigation('reroute.rejected',{reason:'missing-access-or-routing-geometry'});
+        return;
+      }
       const segments = result.geo?.properties?.segments;
       const firstFloor = getPointFloor(segments?.[0], result.geo?.properties?.floor ?? result.steps[0]?.floor);
       const lastFloor = getPointFloor(segments?.at(-1), result.geo?.properties?.floor ?? result.steps.at(-1)?.floor);

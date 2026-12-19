@@ -409,3 +409,86 @@ test('field diagnostics are opt-in and explain a blocked door and DR reroute wit
     && e.rerouteDistance===policy.reroute_distance_m));
   assert.ok(events.every((e,i)=>Number.isFinite(e.at)&&e.seq>0&&(i===0||e.seq>events[i-1].seq)));
 });
+
+const grant = {doorId:42,accessId:7,floor:0,fromAreaId:1,toAreaId:2,bidirectional:false,point:xy(0,10)};
+const passage = {...grant,type:'stepPassDoor',segmentId:'leg',routeM:.1,coord:{lon:lng,lat:geo(0,10).lat}};
+const snapshot = (doors=[grant])=>normalizeWalkableAreas({floor:0,doors,
+  areas:[[-5,10],[10,20],[20,110]].map(([south,north],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[rect(-5,south,5,north)]
+  }))});
+
+test('directional credentials bind the live snapshot, route, area pair, access point and segment',()=>{
+  const areas=snapshot();
+  const certify=(step=passage,data=areas)=>certifiedRouteDoors([step],route,'leg',0,data);
+  const credentials=certify();
+  assert.ok(legalRouteInterval(route,9,11,areas,credentials));
+  assert.ok(!legalRouteInterval(route,11,9,areas,credentials));
+  assert.ok(!legalRouteInterval(route,10,9,areas,credentials));
+  assert.ok(!legalRouteInterval(route,9,11,snapshot([]),credentials));
+  assert.ok(!legalRouteInterval([...route],9,11,areas,credentials));
+  assert.ok(!legalRouteInterval(route,9,11,areas,[10]));
+  for (const change of [{doorId:43},{accessId:8},{floor:1},{segmentId:'other'},
+    {fromAreaId:2,toAreaId:1},{authorized:false},{services:{walking:false}}]) {
+    assert.equal(certify({...passage,...change}).length,0);
+  }
+  for(const grants of [[],[grant,grant],[{...grant,point:xy(1,10)}],[{...grant,floor:1}]]) {
+    assert.equal(certify(passage,snapshot(grants)).length,0);
+  }
+  assert.equal(legalWalkingFix(geo(0,11),geo(0,9),route,areas,credentials),false);
+  assert.equal(legalWalkingFix(geo(2,9),geo(2,11),route,areas,credentials),false);
+  const reverse=check(geo(0,10.3),raw(0,9.6,180),areas,.7,route,10.3,credentials);
+  assert.ok(!reverse || reverse.geo.lat>=geo(0,10).lat);
+});
+
+test('live snapshots allow lateral departure inside a room but no hole, wall or denied correction',()=>{
+  const areas=snapshot([]);
+  assert.equal(check(geo(0,5),raw(.7,5,90),areas,.7,route,5).corrected,false);
+  const blocked=check(geo(0,9.7),raw(0,10.4,0),areas,.7,route,9.7,certifiedRouteDoors([passage],route,'leg',0,areas));
+  assert.ok(!blocked || (blocked.geo.lat<geo(0,10).lat && distance(geo(0,9.7),blocked.geo)<=.71));
+  const perforated=normalizeWalkableAreas({areas:[{type:'Polygon',areaId:1,
+    coordinates:[rect(-5,-5,5,10),rect(-1,4,1,6)]}]});
+  assert.equal(legalRouteInterval(route,3,7,perforated),false);
+  assert.equal(normalizeWalkableAreas({areas:[{type:'Polygon',coordinates:[[xy(0,0),xy(0,1),xy(0,2),xy(0,0)]]}]}),null);
+});
+
+test('GPS recovery cannot skip the expected door or claim arrival across a revoked threshold',()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:true});
+  const second={...grant,doorId:43,accessId:8,fromAreaId:2,toAreaId:3,point:xy(0,20)};
+  const later={...passage,...second,routeM:.2,coord:{lon:lng,lat:geo(0,20).lat}};
+  const areas=snapshot([grant,second]);
+  const steps=[{type:'stepStart',floor:0,segmentId:'leg',routeM:0},passage,later,
+    {type:'stepArriveDestination',floor:0,segmentId:'leg',routeM:1}];
+  const tracker=new NavigationProgressTracker();
+  const anchor={...geo(0,0),timestamp:100000,accuracy:1};
+  const update=(now,fix,walkableAreas)=>tracker.update({coordinates:route,steps,currentStep:0,context:'leg',
+    mode:'walk',floor:0,now,walkableAreas,gpsWalk:{anchor,fix,distance:0}});
+  update(100000,null,areas);
+  for(const [batch,data] of [areas,snapshot([second]),null].entries()) {
+    for(let i=0;i<5;i++){
+      const now=180000+i*2000+batch*20000;
+      const result=update(now,{...geo(0,100),timestamp:now,accuracy:1},data);
+      assert.ok(!result.walkingFix && !result.arrived && !result.askArrival && !result.rerouteFix);
+      assert.equal(tracker.passedDoors,0);
+    }
+  }
+});
+
+test('two physical passages consume one grant each and keep the guide moving',()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:false});
+  const second={...grant,doorId:43,accessId:8,fromAreaId:2,toAreaId:3,point:xy(0,20)};
+  const areas=snapshot([grant,second]);
+  const steps=[{type:'stepStart',floor:0,segmentId:'leg',routeM:0},passage,
+    {...passage,...second,routeM:.2,coord:{lon:lng,lat:geo(0,20).lat}},
+    {type:'stepArriveDestination',floor:0,segmentId:'leg',routeM:1}];
+  const tracker=new NavigationProgressTracker();
+  let currentStep=0;
+  for(let i=1;i<=35;i++){
+    const now=100000+i*600;
+    const result=tracker.update({coordinates:route,steps,currentStep,context:'leg',mode:'walk',floor:0,
+      now,walkableAreas:areas,measurement:{...raw(0,i*.7,0),timestamp:now,positionTimestamp:now,
+        distanceSinceAnchor:i*.7,accuracy:3,trusted:true,source:'dead_reckoning'}});
+    assert.equal(tracker.passedDoors,Math.floor(i*.7/10),'step '+i);
+    currentStep=result.nextStep;
+  }
+  assert.ok(tracker.along>24);
+});

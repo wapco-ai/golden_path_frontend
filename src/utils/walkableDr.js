@@ -4,6 +4,15 @@ import { projectPointOnRoute } from './rngNavigation.js';
 import { normalizeFloor } from './floors.js';
 import { ambiguousProjection } from './walkingMotion.js';
 
+// Keep snapshot metadata attached to the exact geometry and route instances.
+// A refresh, route change or revoked grant cannot reuse a previous credential.
+const snapshots = new WeakMap();
+const areaIds = new WeakMap();
+const credentials = new WeakMap();
+const positiveId = id => Number.isSafeInteger(id) && id > 0;
+const validPoint = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)
+  && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90;
+
 // Work in local metres for robust segment/polygon tests (WGS84 input).
 const metric = ([lng, lat], origin) => [(lng - origin[0]) * 111195 * Math.cos(origin[1] * Math.PI / 180), (lat - origin[1]) * 111195];
 const cross = (a, b) => a[0]*b[1]-a[1]*b[0];
@@ -37,7 +46,7 @@ function cuts(a,b,poly) {
 function coveredLine(a,b,polys) {
   if(!polys.some(p=>covers(a,p))||!polys.some(p=>covers(b,p)))return false;
   const ts=polys.flatMap(p=>cuts(a,b,p)).sort((x,y)=>x-y);
-  return ts.slice(1).every((t,i)=>polys.some(p=>covers(at(a,b,(t+ts[i])/2),p)));
+  return ts.slice(1).every((t,i)=>polys.some(p=>covers(at(a,b,t),p) && covers(at(a,b,(t+ts[i])/2),p)));
 }
 export function normalizeWalkableAreas(body) {
   if(!Array.isArray(body?.areas))return null;
@@ -46,10 +55,13 @@ export function normalizeWalkableAreas(body) {
     const polygons=g?.type==='Polygon'?[g.coordinates]:g?.type==='MultiPolygon'?g.coordinates:null;
     if(!Array.isArray(polygons))return null;
     for(const poly of polygons){
-      if(!Array.isArray(poly)||!poly.length||poly.some(r=>!Array.isArray(r)||r.length<4||r.some(p=>!Array.isArray(p)||p.length!==2||!p.every(Number.isFinite))||r[0].some((v,i)=>v!==r.at(-1)[i])))return null;
+      if(!Array.isArray(poly)||!poly.length||poly.some(r=>!Array.isArray(r)||r.length<4||r.some(p=>!validPoint(p))||r[0].some((v,i)=>v!==r.at(-1)[i])))return null;
+      if (poly.some(r => !r.some((point,i) => i>0 && cross(sub(point,r[0]),sub(r[i-1],r[0])) !== 0))) return null;
+      areaIds.set(poly,g.areaId);
       result.push(poly);
     }
   }
+  snapshots.set(result, {floor:body.floor, grants:Array.isArray(body.doors) ? body.doors : []});
   return result;
 }
 
@@ -64,7 +76,11 @@ function nearbyPolygons(areas, origin, distance) {
     }
     return origin[0]>=west-distance/scale && origin[0]<=east+distance/scale
       && origin[1]>=south-distance/111195 && origin[1]<=north+distance/111195;
-  }).map(poly=>poly.map(r=>r.map(p=>metric(p,origin))));
+  }).map(poly=>{
+    const local=poly.map(r=>r.map(p=>metric(p,origin)));
+    areaIds.set(local,areaIds.get(poly));
+    return local;
+  });
 }
 
 // A point exactly on a shared wall has no unambiguous owning area.
@@ -77,7 +93,7 @@ function startingPolygons(point, polys) {
 export function canDisplayWalkableSnap(raw, target, areas) {
   const origin=[raw.lng,raw.lat], end=[target.lng,target.lat];
   const distance=haversineMeters(origin,end);
-  if(distance<=.05)return true;
+  if(distance<=.05 && !areas)return true;
   if(!areas)return false;
   return startingPolygons([0,0],nearbyPolygons(areas,origin,distance)).some(poly=>coveredLine([0,0],metric(end,origin),[poly]));
 }
@@ -94,29 +110,74 @@ export function legalWalkableConnection(from, to, areas) {
 
 // Only server route events carrying a real door identifier and coordinate
 // may authorize a transition across distinct permitted polygons.
-export function certifiedRouteDoors(steps, coordinates, segmentId, floor) {
-  const total=getLineDistanceMeters(coordinates);
-  return (steps??[]).flatMap(display=>{
-    const step=display.routeStep??display;
-    const stepFloor=normalizeFloor(step.floor);
-    if(step.type!=='stepPassDoor') return [];
-    const detail={doorId:step.doorId,stepFloor,stepSegment:step.segmentId,floor,segmentId,routeM:step.routeM,coord:step.coord};
-    if(step.segmentId!==segmentId
-      || (normalizeFloor(floor)===null || (stepFloor!==null && stepFloor!==normalizeFloor(floor))
-        || (segmentId!=null && stepFloor===null))
-      || !Number.isInteger(Number(step.doorId)) || Number(step.doorId)<=0
-      || !Number.isFinite(step.routeM) || step.routeM<0 || step.routeM>1) {
-      traceNavigation('door.rejected',{...detail,reason:'door-context-or-metadata'});
-      return [];
+export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas, routeKey, expectedIndex) {
+  const total = getLineDistanceMeters(coordinates);
+  const snapshot = snapshots.get(areas);
+  const doors = [];
+  const records = new Map();
+  credentials.set(doors, {records, coordinates, areas, routeKey});
+  let index = 0, prior = -Infinity;
+  for (const display of steps ?? []) {
+    const step = display.routeStep ?? display;
+    if (step.type !== 'stepPassDoor') continue;
+    if (step.segmentId !== segmentId) {
+      traceNavigation('door.rejected',{reason:'segment-mismatch',doorId:step.doorId,segmentId,floor});
+      continue;
     }
-    const point=[step.coord?.lon,step.coord?.lat];
-    if(!point.every(Number.isFinite)){traceNavigation('door.rejected',{...detail,reason:'invalid-coordinate'});return [];}
-    const along=step.routeM*total;
-    const [expected]=sliceLineByDistance(coordinates,along,along);
-    const discrepancy=expected && haversineMeters(point,expected);
-    if(!expected || !(discrepancy<=.75)) traceNavigation('door.rejected',{...detail,reason:'access-point-not-on-route',expected,discrepancy});
-    return expected && discrepancy<=.75 ? [along] : [];
-  });
+    const {doorId, accessId, fromAreaId, toAreaId, routeM} = step;
+    const detail = {doorId, accessId, fromAreaId, toAreaId, segmentId, floor, routeM, direction:'forward'};
+    const reject = reason => traceNavigation('door.rejected',{...detail,reason});
+    const stepFloor = normalizeFloor(step.floor);
+    const point = [step.coord?.lon,step.coord?.lat];
+    const along = routeM * total;
+    // A bad event invalidates the remaining sequence, never skip to a later door.
+    if (normalizeFloor(floor) === null || (step.floor != null || segmentId != null) && stepFloor !== normalizeFloor(floor)) {
+      reject('floor-mismatch'); break;
+    }
+    if (!positiveId(doorId) || !validPoint(point) || !Number.isFinite(routeM) || routeM<0 || routeM>1
+      || step.services?.walking === false || step.isAllowed === false || step.authorized === false) {
+      reject('invalid-or-denied-door'); break;
+    }
+    if (along <= prior) { reject('out-of-order'); doors.length=0; break; }
+    prior = along;
+    if (expectedIndex !== undefined && index++ !== expectedIndex) continue;
+    const [expected] = sliceLineByDistance(coordinates,along,along);
+    if (!expected || haversineMeters(point,expected) > .75) { reject('access-point-not-on-route'); break; }
+    if (areas !== undefined) {
+      const grants = snapshot?.grants.filter(g => g && g.doorId===doorId && g.accessId===accessId
+        && g.floor===floor && validPoint(g.point) && haversineMeters(point,g.point)<=.15
+        && ((g.fromAreaId===fromAreaId && g.toAreaId===toAreaId)
+          || (g.bidirectional===true && g.fromAreaId===toAreaId && g.toAreaId===fromAreaId)));
+      if (snapshot?.floor!==floor || ![accessId,fromAreaId,toAreaId].every(positiveId)
+        || fromAreaId===toAreaId || grants?.length!==1) {
+        reject('missing-directional-grant'); break;
+      }
+    }
+    records.set(along,detail);
+    doors.push(along);
+  }
+  return doors;
+}
+
+function permitsTransition(doors, coordinates, areas, from, to, atM, owners, next, usedDoors) {
+  const scope = credentials.get(doors);
+  const matches = doors.filter(d => Math.abs(d-atM)<=.75);
+  const door = matches[0];
+  const detail = scope?.records.get(door);
+  const reject = reason => {
+    traceNavigation('door.rejected',{...detail,reason,from,to,atM,direction:to<from?'reverse':'forward'});
+    return false;
+  };
+  if (to<=from) return reject('reverse-crossing');
+  if (matches.length!==1) return reject('missing-or-ambiguous-door');
+  if (scope && (scope.coordinates!==coordinates || (scope.areas!==undefined && scope.areas!==areas)))
+    return reject('stale-route-or-snapshot');
+  if (snapshots.has(areas)) {
+    if (!detail || scope.areas!==areas || !next.some(p=>areaIds.get(p)===detail.toAreaId)
+      || !owners.some(p=>areaIds.get(p)===detail.fromAreaId)) return reject('wrong-area-or-access');
+    if (doors.some(d=>d<door && d>=from-.001 && !usedDoors.has(d))) return reject('skipped-door');
+  }
+  return true;
 }
 
 // Walk the certified polyline in order, splitting at polygon boundaries.
@@ -126,6 +187,8 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
   const reject=(reason,extra={})=>{traceNavigation('geometry.intervalRejected',{reason,from,to,doors,...extra});return false;};
   if(!Array.isArray(areas)||!Number.isFinite(from)||!Number.isFinite(to))return reject('invalid-context');
   const start=Math.min(from,to), end=Math.max(from,to);
+  if (snapshots.has(areas) && doors.some(d=>d>start+.001 && d<end-.001) && to<from)
+    return reject('reverse-door');
   const path=sliceLineByDistance(coordinates,start,end);
   if(!path.length)return reject('empty-route');
   const origin=path[0];
@@ -134,6 +197,8 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
   const actualStart=from<=to ? path[0] : path.at(-1);
   if (!startingPolygons(local(actualStart),polys).length
     && !doors.some(d=>Math.abs(d-from)<=.75))return reject('start-outside-or-ambiguous',{actualStart});
+  const originOwners = polys.filter(p=>covers(local(actualStart),p));
+  const ambiguousStart = !startingPolygons(local(actualStart),polys).length;
   let owners=null, along=start;
   const usedDoors=new Set();
   for(let i=1;i<path.length;i++){
@@ -144,10 +209,13 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
     for(let j=1;j<ts.length;j++){
       if(ts[j]-ts[j-1]<1e-9)continue;
       const mid=at(a,b,(ts[j]+ts[j-1])/2);
-      const next=polys.filter(p=>covers(mid,p));
+      const next=polys.filter(p=>covers(mid,p) && covers(at(a,b,ts[j-1]),p) && covers(at(a,b,ts[j]),p));
       if(!next.length)return reject('uncovered-interval',{atM:along+ts[j-1]*length});
       const compatible=owners?.filter(p=>next.includes(p));
-      if(owners&&!compatible.length){
+      if((owners&&!compatible.length) || (!owners && ambiguousStart)){
+        const crossing = along+ts[j-1]*length;
+        if(!permitsTransition(doors,coordinates,areas,from,to,crossing,owners??originOwners,next,usedDoors))
+          return reject('no-certified-door',{atM:crossing});
         const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
         if(door===undefined)return reject('no-certified-door',{atM:along+ts[j-1]*length});
         usedDoors.add(door);
@@ -156,6 +224,8 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
     }
     along+=length;
   }
+  if (snapshots.has(areas) && doors.some(d=>d>start+.75 && d<end-.75 && !usedDoors.has(d)))
+    return reject('missing-area-transition');
   const covered=polys.some(p=>covers(local(path[0]),p))&&polys.some(p=>covers(local(path.at(-1)),p));
   return covered || reject('endpoint-outside');
 }
@@ -166,9 +236,11 @@ export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infi
   if(legalWalkableConnection(from,to,areas))return haversineMeters([from.lng,from.lat],[to.lng,to.lat])<=budget;
   const a=projectPointOnRoute([from.lng,from.lat],coordinates);
   const b=projectPointOnRoute([to.lng,to.lat],coordinates);
-  return Boolean(a&&b&&!ambiguousProjection(a,a,1)&&!ambiguousProjection(b,b,1)
+  return Boolean(a&&b && b.alongDistanceM>a.alongDistanceM
+    && a.lateralDistanceM<=.35 && b.lateralDistanceM<=.35
+    && !ambiguousProjection(a,a,1)&&!ambiguousProjection(b,b,1)
     && a.lateralDistanceM+b.lateralDistanceM+Math.abs(a.alongDistanceM-b.alongDistanceM)<=budget
-    &&legalWalkableConnection(from,a.geo,areas)
+    && (legalWalkableConnection(from,a.geo,areas) || (a.lateralDistanceM<.001 && doors.some(d=>Math.abs(d-a.alongDistanceM)<.01)))
     &&legalWalkableConnection(to,b.geo,areas)
     &&legalRouteInterval(coordinates,a.alongDistanceM,b.alongDistanceM,areas,doors));
 }
@@ -207,8 +279,9 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
         p=[projection.geo.lng,projection.geo.lat];
       }
       if(!p||!plausible(p)||dot(local(p),direction)<Math.hypot(...local(p))*.5)continue;
+      if (areas!==null && !startingAreas.length && route.lateralDistanceM>.01) continue;
       if(areas!==null && (!startingAreas.length && !doors.some(d=>Math.abs(d-route.alongDistanceM)<=.75)))continue;
-      if(areas!==null && (!(haversineMeters(from,path[0])<=.05 || startingAreas.some(poly=>coveredLine(a,local(path[0]),[poly])))
+      if(areas!==null && (!(haversineMeters(from,path[0])<=.000001 || startingAreas.some(poly=>coveredLine(a,local(path[0]),[poly])))
         || !legalRouteInterval(coordinates,route.alongDistanceM,next,areas,doors)))continue;
       if(areas===null && boundaries.some(d=>d>=Math.min(next,route.alongDistanceM)-.05
         &&d<=Math.max(next,route.alongDistanceM)+.05))continue;

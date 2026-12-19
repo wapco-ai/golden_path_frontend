@@ -510,6 +510,8 @@ class AdvancedDeadReckoningService {
       || timestamp !== this.positionTimestamp || timestamp !== this.stepTimestamp
       || timestamp === this._geometryCorrectionAt || !Number.isFinite(correction)
       || correction < 0 || !Number.isFinite(this.positionAccuracy)
+      || distance(expected, position) > correction + .01
+      || correction > 2 * this.stepLengthMeters + .15
       || distance(expected, this.geoPosition) > .01) return false;
     this._geometryCorrectionAt = timestamp;
     this.geoPosition = { ...position };
