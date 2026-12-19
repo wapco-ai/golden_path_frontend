@@ -427,6 +427,24 @@ const snapshot = (doors=[grant])=>normalizeWalkableAreas({floor:0,doors,
     type:'Polygon',areaId:i+1,coordinates:[rect(-5,south,5,north)]
   }))});
 
+test('DR can approach a certified door over two bounded steps before crossing',()=>{
+  const areas=snapshot();
+  const doors=certifiedRouteDoors([passage],route,'leg',0,areas);
+  const start=geo(.65,9.34);
+  const target=raw(.65,10.04,0);
+  const first=check(start,target,areas,.7,route,9.34,doors);
+  assert.ok(first?.corrected);
+  assert.ok(distance(start,first.geo)<=.71);
+  assert.ok(first.geo.lat<geo(0,10).lat);
+  assert.ok(distance(first.geo,geo(0,10))<.25);
+  const second=check(first.geo,raw(.16,10.54,0),areas,.7,route,9.34,doors);
+  assert.ok(second?.geo.lat>=geo(0,10).lat-1e-8);
+  const third=check(second.geo,raw(0,10.7,0),areas,.7,route,10,doors);
+  assert.ok(third?.geo.lat>geo(0,10).lat);
+  const revoked=check(start,target,snapshot([]),.7,route,9.34,doors);
+  assert.ok(!revoked || distance(revoked.geo,geo(0,10))>.25);
+});
+
 test('directional credentials bind the live snapshot, route, area pair, access point and segment',()=>{
   const areas=snapshot();
   const certify=(step=passage,data=areas)=>certifiedRouteDoors([step],route,'leg',0,data);
