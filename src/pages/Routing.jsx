@@ -1,4 +1,4 @@
-import { fetchWalkableAreas } from '../services/walkableAreasService.js';
+import { watchWalkableAreas } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
@@ -1600,23 +1600,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   useEffect(() => {
     walkableSnapshot.current = null;
     if (!isRoutingActive || isDemoMode || isPaused || !['walk', 'walking'].includes(transportMode)) return;
-    let active = true;
-    const controller = new AbortController();
-    let inFlight = false;
-    const refresh = async () => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const areas = await fetchWalkableAreas(sessionFloor, gender, controller.signal);
-        if (active) walkableSnapshot.current = { floor: sessionFloor, gender, routeGeo, areas, at: Date.now() };
-      } catch {
-        // An access snapshot that failed to refresh cannot certify a door.
-        if (active) walkableSnapshot.current = null;
-      } finally { inFlight = false; }
-    };
-    void refresh();
-    const interval = setInterval(refresh, 15000);
-    return () => { active = false; clearInterval(interval); controller.abort(); };
+    return watchWalkableAreas(sessionFloor, gender, areas => {
+      walkableSnapshot.current = areas === null ? null
+        : { floor: sessionFloor, gender, routeGeo, areas, at: Date.now() };
+    });
   }, [sessionFloor, gender, routeGeo, isRoutingActive, isDemoMode, isPaused, transportMode]);
 
   // fromM is the real segment boundary, including unequal two-step routes.
@@ -1728,6 +1715,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         position: tracker.display?.reason, offset: tracker.display?.offsetM, limit: tracker.display?.limitM,
         decision: tracker.walkIssue ?? (progress.lateralFix ? 'lateral' : progress.walkingFix ? 'gps'
           : progress.estimate ? 'step' : departure ? 'departure' : tracker.walkRecovery ? 'recovering' : 'hold'),
+        walkable: walkableAreas === null ? 'unavailable' : walkableAreas.length ? 'ready' : 'empty',
+        corrected: Boolean(progress.geometryCorrection), heading: dr.getHeading(now),
+        uncertainty: stepUncertainty(drAccuracy, dr.distanceSinceAnchor, policy),
+        rerouteDistance: policy.reroute_distance_m, warningLimit: policy.warning_uncertainty_m,
         arrived: progress.arrived, repeated, pending: Boolean(walkingRerouteRequest.current)
       } }));
     }

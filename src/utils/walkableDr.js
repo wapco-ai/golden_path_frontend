@@ -210,6 +210,22 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const sorted=routeCandidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
   if(sorted.length===1)return {geo:toGeo(sorted[0]),corrected:true};
   if(sorted.length>1)return null;
+  // A small lateral error may put a straight step against the jamb. Move
+  // only to a unique, reachable access point within this measured stride.
+  // Crossing needs a separate step and a fresh access check.
+  if (route && areas !== null && startingAreas.length && route.lateralDistanceM <= meters
+    && !ambiguousProjection(route,route,meters)) {
+    const nearby = doors.filter(d=>Math.abs(d-route.alongDistanceM)<=meters
+      && Math.abs(d-along)<=meters+.75);
+    if (nearby.length===1) {
+      const door=nearby[0];
+      const [entry]=sliceLineByDistance(coordinates,door,door);
+      if (entry && plausible(entry) && Math.hypot(...local(entry))<=meters+.01
+        && reachable(entry) && legalRouteInterval(coordinates,route.alongDistanceM,door,areas,doors)) {
+        return {geo:toGeo(entry),corrected:true};
+      }
+    }
+  }
   // Find the first wall actually hit by the proposed motion. Project only
   // onto that wall; other nearby boundaries may belong to a different
   // corridor. Keep the tangential component of the measured displacement

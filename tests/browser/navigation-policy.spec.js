@@ -7,7 +7,7 @@ import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationO
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
@@ -141,7 +141,12 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   // requested floor/gender/snapshot so the real geometry client is exercised.
   const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
   const margin = Math.max(0.005, length / 50000);
+  let failedAreas = false;
   await page.route('**/api/v1/routing/walkable-areas?*', route => {
+    if (failFirstAreas && !failedAreas) {
+      failedAreas = true;
+      return route.abort('failed');
+    }
     const { searchParams } = new URL(route.request().url());
     return route.fulfill({ json: {
       floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
@@ -484,7 +489,15 @@ test('Bab al-Reza QR walking in reverse with weak GPS and recovering without a p
   await walk(page, 16, 180);
   await page.clock.runFor(2000);
   const reverseMeters = await meters();
-  expect(reverseMeters).toBeCloseTo(0, 1);
+  // The QR origin stays the start of the route, but the marker must follow
+  // a sustained retreat on verified open ground even behind that origin.
+  const estimatedMeters = await page.evaluate(async lat => {
+    const { default: dr } = await import('/src/services/AdvancedDeadReckoningService.js');
+    return (dr.geoPosition.lat - lat) * 111195;
+  }, lat);
+  expect(reverseMeters).toBeLessThan(-10);
+  expect(reverseMeters).toBeCloseTo(estimatedMeters, 1);
+  await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('0.0');
   await expect(page.locator('.nav-decision')).toHaveCount(0);
   await expect(routing).toHaveAttribute('data-current-step', '0');
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
@@ -725,10 +738,10 @@ for (const count of [3, 16]) {
     await walk(page, 1, 90);
     await page.clock.runFor(800);
     const advanced = await mapCenter();
-    // Inside the corridor, do not move. Outside it, the raw DR marker
-    // follows exactly one new lateral step without advancing along the line.
+    // A confirmed perpendicular course on verified ground must keep moving
+    // by exactly one stride after the instruction changes.
     const east = (advanced[0] - before[0]) * 111195 * Math.cos(before[1] * Math.PI / 180);
-    expect(east).toBeCloseTo(count === 3 ? 0 : DEFAULT_NAVIGATION_POLICY.step_length_m, 2);
+    expect(east).toBeCloseTo(DEFAULT_NAVIGATION_POLICY.step_length_m, 2);
     expect(advanced[1]).toBeCloseTo(after[1], 7);
     await expect(state).toHaveAttribute('data-current-step', '1');
     expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
@@ -1025,13 +1038,13 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}, delayFirst = null) {
+async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false) {
   const calls = [];
   await setup(page, 120, false, true, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
     gps_progress_accuracy_m: 10, manual_accuracy_m: 10, reroute_distance_m: 15,
     route_window_m: 6, drift_per_meter: 0.3, ...limits
-  });
+  }, failFirstAreas);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
   await page.route('**/api/v1/routing/route', async route => {
     const body = route.request().postDataJSON();
@@ -2152,4 +2165,25 @@ test('compass bursts and repeated GPS at the start allow directed steps without 
   expect(Number(await page.getByTestId('step-diagnostic-progress').textContent())).toBeGreaterThan(3);
   await expect(page.locator('.rng-walk-sheet')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test('DR retries a lost walkable snapshot, follows a retreat and reroutes once on real departure', async ({page}) => {
+  test.setTimeout(120000);
+  const responses = [];
+  page.on('response', r => {
+    if (r.url().includes('/routing/walkable-areas?')) responses.push(r.status());
+  });
+  const calls = await recoveryTrip(page, {}, null, true);
+  await page.clock.runFor(2500);
+  await expect.poll(() => responses).toContain(200);
+  const progress = page.getByTestId('step-diagnostic-progress');
+  await walk(page, 20);
+  await expect(progress).toHaveText('14.0');
+  await walk(page, 6, 145);
+  await expect.poll(async () => Number(await progress.textContent())).toBeLessThan(11);
+  expect(calls).toHaveLength(0);
+  await walk(page, 60, 90);
+  await expect.poll(() => calls.length).toBe(1);
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
+  expect(calls[0].origin.lon).toBeGreaterThan(59.6152);
 });
