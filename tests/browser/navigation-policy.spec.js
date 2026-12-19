@@ -1133,6 +1133,31 @@ for (const retry of [false, true]) {
   });
 }
 
+test('S7: pausing cancels the in-flight walking replacement and keeps the old route', async ({ page }) => {
+  let release;
+  const delay = new Promise(resolve => { release = resolve; });
+  const calls = await recoveryTrip(page, {}, delay);
+  const send = async (n, e) => {
+    await page.clock.fastForward(1450);
+    await page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+    await page.clock.runFor(100);
+  };
+  const snapshot = () => page.evaluate(() => [sessionStorage.routeGeo, sessionStorage.routeSteps, sessionStorage.origin]);
+  const before = await snapshot();
+  try {
+    for (let n = 0; n <= 20; n += 2) await send(n, 12);
+    for (let n = 22; n <= 26; n += 2) await send(n, 16);
+    await expect.poll(() => calls.length).toBe(1);
+    await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+    release();
+    await page.clock.runFor(1500);
+    expect(await snapshot()).toEqual(before);
+    expect(calls).toHaveLength(1);
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+  } finally { release(); }
+});
+
 test('manual origin with distant GPS walks beyond 6m, reroutes once and retains drift', async ({ page }) => {
   test.setTimeout(120000);
   // The DR uncertainty circle must clear the 15 m departure corridor;
