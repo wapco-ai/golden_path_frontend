@@ -98,7 +98,7 @@ export class NavigationProgressTracker {
         this.display = walkingDisplay({ coordinates, raw, routeM: this.routeM, steps: input.routeSteps,
           segmentId: step.segmentId, course: this.displayCourse, now,
           trend: progress.walkingFix ? this.gpsTrend : null, wasMatched: prior?.matched,
-          detached: Boolean(this.geometrySample?.wallSlide || this.walkDeparture || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
+          detached: Boolean(this.geometrySample?.wallSlide || this.walkDeparture?.confirmedAt || this.walkRecovery?.lateral || progress.lateralFix || progress.rerouteFix || progress.drReroute
             || (this.drOffset && !progress.estimate && !progress.walkingFix)) });
         if (this.display) {
           // A visual snap must not jump over a wall, even when within marker tolerance.
@@ -400,13 +400,15 @@ export class NavigationProgressTracker {
         this.walkArrival = null;
       } else {
         const candidate = nearest ?? projectPointOnRoute([fix.lng, fix.lat], coordinates);
-        if (candidate?.lateralDistanceM > policy.reroute_distance_m) {
+        const offRoute = candidate?.lateralDistanceM > policy.reroute_distance_m;
+        const pendingDeparture = offRoute && freshWalkingFix(fix.timestamp, now)
+          && fix.accuracy <= policy.reroute_gps_accuracy_m;
+        if (offRoute) {
           this.gpsTrend = null;
           this.walkRecovery = null;
           this.walkArrival = null;
           this.walkEstimated = true;
-          const eligible = freshWalkingFix(fix.timestamp, now) && fix.accuracy <= policy.reroute_gps_accuracy_m;
-          if (eligible) this.drDeparture = null;
+          if (pendingDeparture) this.drDeparture = null;
           if (this.confirmWalkingDeparture(fix, now, policy, candidate.lateralDistanceM)) {
             this.drDeparture = null;
             this.drCourse = null;
@@ -415,69 +417,68 @@ export class NavigationProgressTracker {
             this.walkTrustedPosition = fix;
             return { ...unchanged, rerouteFix: fix };
           }
-          // A weak off-route fix must not consume a step from the same render.
-          if (eligible) {
-            // Show a plausible departure without using it as a new anchor.
-            this.snappedGeo = { lat: fix.lat, lng: fix.lng };
-            return unchanged;
+        }
+        // A plausible but unconfirmed departure is only a candidate. Keep
+        // the last rendered/trusted position and let independent DR steps
+        // continue below, without clearing the GPS confirmation episode.
+        if (!pendingDeparture) {
+          this.walkDeparture = null;
+          // For a missed bend, expand the longitudinal window only when the
+          // new GPS point and the actual DR track agree on a unique route leg.
+          const supported = precise && this.walkEstimated && candidate && dr?.trusted && !dr.bridged
+            && isFresh(dr.timestamp, now) && isNavigationGeo(dr) && gap(fix, dr) <= fix.accuracy + policy.step_length_m
+            && headingDifference(dr.heading, candidate.heading) <= policy.heading_tolerance_deg;
+          let projection = recovery || (precise ? this.projectWalkingFix(fix, coordinates, total, policy, candidate, supported, steps, currentStep) : null);
+          // The narrow DR/route window must not bypass the elapsed network
+          // budget during recovery either (e.g. after a wrong DR shortcut).
+          const reference = this.walkFix ?? this.walkAnchor;
+          if (projection && this.walkEstimated && reference && trusted
+            && fix.timestamp - reference.timestamp > 5000 && reference.timestamp === trusted.timestamp) {
+            const outsideLocalWindow = Math.abs(projection.alongDistanceM - reference.along)
+              > policy.route_window_m + 5 * WALK_SPEED_MPS;
+            if (!this.withinRecoveryNetworkBudget(fix, projection, reference, trusted, coordinates)
+              || (outsideLocalWindow && walkableAreas !== undefined
+                && !canDisplayWalkableSnap(fix, projection.geo, walkableAreas))) projection = null;
           }
-        }
-        this.walkDeparture = null;
-        // For a missed bend, expand the longitudinal window only when the
-        // new GPS point and the actual DR track agree on a unique route leg.
-        const supported = precise && this.walkEstimated && candidate && dr?.trusted && !dr.bridged
-          && isFresh(dr.timestamp, now) && isNavigationGeo(dr) && gap(fix, dr) <= fix.accuracy + policy.step_length_m
-          && headingDifference(dr.heading, candidate.heading) <= policy.heading_tolerance_deg;
-        let projection = recovery || (precise ? this.projectWalkingFix(fix, coordinates, total, policy, candidate, supported, steps, currentStep) : null);
-        // The narrow DR/route window must not bypass the elapsed network
-        // budget during recovery either (e.g. after a wrong DR shortcut).
-        const reference = this.walkFix ?? this.walkAnchor;
-        if (projection && this.walkEstimated && reference && trusted
-          && fix.timestamp - reference.timestamp > 5000 && reference.timestamp === trusted.timestamp) {
-          const outsideLocalWindow = Math.abs(projection.alongDistanceM - reference.along)
-            > policy.route_window_m + 5 * WALK_SPEED_MPS;
-          if (!this.withinRecoveryNetworkBudget(fix, projection, reference, trusted, coordinates)
-            || (outsideLocalWindow && walkableAreas !== undefined
-              && !canDisplayWalkableSnap(fix, projection.geo, walkableAreas))) projection = null;
-        }
-        if (projection && Array.isArray(walkableAreas) && total > 0) {
-          const from = reference?.along ?? this.along;
-          if (!legalRouteInterval(coordinates, from, projection.alongDistanceM, walkableAreas, doors)
-            || !canDisplayWalkableSnap(fix, projection.geo, walkableAreas)) projection = null;
-        }
-        if (projection && walkableAreas === null && this.walkEstimated && boundaries.some(d =>
-          d > Math.min(this.along, projection.alongDistanceM) && d <= Math.max(this.along, projection.alongDistanceM))) projection = null;
-        this.gpsTrend = projection ? gpsTrend(this.gpsTrend?.recent ?? [], fix, projection, policy) : null;
-        if (!projection) {
-          this.walkEstimated = true;
-          this.walkRecovery = null;
-          this.walkArrival = null;
-        } else if (!supported && this.lateralOnly(fix, projection, lastLateral, policy)) {
-          // A stationary offset or sideways motion is not evidence of walking along the route.
-          this.walkArrival = null;
-          if (this.walkFix) {
+          if (projection && Array.isArray(walkableAreas) && total > 0) {
+            const from = reference?.along ?? this.along;
+            if (!legalRouteInterval(coordinates, from, projection.alongDistanceM, walkableAreas, doors)
+              || !canDisplayWalkableSnap(fix, projection.geo, walkableAreas)) projection = null;
+          }
+          if (projection && walkableAreas === null && this.walkEstimated && boundaries.some(d =>
+            d > Math.min(this.along, projection.alongDistanceM) && d <= Math.max(this.along, projection.alongDistanceM))) projection = null;
+          this.gpsTrend = projection ? gpsTrend(this.gpsTrend?.recent ?? [], fix, projection, policy) : null;
+          if (!projection) {
             this.walkEstimated = true;
-            this.snappedGeo = { lat: fix.lat, lng: fix.lng };
-          }
-          if (this.confirmWalkingFix(fix, projection, true)) {
+            this.walkRecovery = null;
+            this.walkArrival = null;
+          } else if (!supported && this.lateralOnly(fix, projection, lastLateral, policy)) {
+            // A stationary offset or sideways motion is not evidence of walking along the route.
+            this.walkArrival = null;
+            if (this.walkFix) {
+              this.walkEstimated = true;
+              this.snappedGeo = { lat: fix.lat, lng: fix.lng };
+            }
+            if (this.confirmWalkingFix(fix, projection, true)) {
+              this.walkEstimated = true;
+              this.trackGpsRun(fix, lastLateral);
+              this.lateralFix = this.walkTrustedPosition = fix;
+              this.snappedGeo = { lat: fix.lat, lng: fix.lng };
+              this.drDeparture = this.drCourse = this.walkHeading = this.walkIssue = null;
+              this.walkDrAt = null;
+              return { ...unchanged, lateralFix: fix, preserveDr: Boolean(this.stationary.course) };
+            }
+          } else if (this.walkFix && !this.walkEstimated
+            && projection.alongDistanceM < this.along - policy.route_window_m) {
+            // A single backward jump must not reverse the guide. The regular
+            // recovery gate still permits a sustained return on this leg.
             this.walkEstimated = true;
-            this.trackGpsRun(fix, lastLateral);
-            this.lateralFix = this.walkTrustedPosition = fix;
-            this.snappedGeo = { lat: fix.lat, lng: fix.lng };
-            this.drDeparture = this.drCourse = this.walkHeading = this.walkIssue = null;
-            this.walkDrAt = null;
-            return { ...unchanged, lateralFix: fix, preserveDr: Boolean(this.stationary.course) };
+            this.walkArrival = null;
+            this.confirmWalkingFix(fix, projection);
+          } else if ((!this.walkEstimated && (this.walkFix || projection.alongDistanceM <= policy.route_window_m))
+            || this.confirmWalkingFix(fix, projection)) {
+            return this.applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy });
           }
-        } else if (this.walkFix && !this.walkEstimated
-          && projection.alongDistanceM < this.along - policy.route_window_m) {
-          // A single backward jump must not reverse the guide. The regular
-          // recovery gate still permits a sustained return on this leg.
-          this.walkEstimated = true;
-          this.walkArrival = null;
-          this.confirmWalkingFix(fix, projection);
-        } else if ((!this.walkEstimated && (this.walkFix || projection.alongDistanceM <= policy.route_window_m))
-          || this.confirmWalkingFix(fix, projection)) {
-          return this.applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy });
         }
       }
     }

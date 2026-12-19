@@ -1070,6 +1070,47 @@ test('parallel walking at 11m advances and the first confirmed crossing of 15m r
   expect(calls[0].maxAlternatives).toBe(0);
 });
 
+test('S9 A5: a single plausible off-route GPS must not move the rendered marker', async ({ page }) => {
+  await setup(page, 120, true, true, null, false, true, null, true, null, null,
+    { gps_progress_accuracy_m: 10, reroute_gps_accuracy_m: 10, reroute_distance_m: 15 });
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2000)));
+  const calls = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/api/v1/routing/route')) calls.push(request);
+  });
+  const send = async (n, e, wait = 1600) => {
+    await page.clock.runFor(wait);
+    await page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+    await page.clock.runFor(450);
+  };
+  const markerOffset = () => page.evaluate(() => {
+    const map = window.rngMap;
+    const projected = map.project([59.615, 36.287 + 12 / 111195]);
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const marker = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    return Math.hypot(marker.x + marker.width / 2 - canvas.x - projected.x,
+      marker.y + marker.height / 2 - canvas.y - projected.y);
+  });
+  for (const n of [0, 3, 6, 9, 12]) await send(n, 0);
+  const progress = page.getByTestId('step-diagnostic-progress');
+  await expect(progress).toHaveText('12.0');
+  await page.clock.runFor(2500);
+  expect(await markerOffset()).toBeLessThanOrEqual(3);
+  await send(12, 16, 2000); // Last accepted GPS is about 5 seconds old.
+  for (const time of [100, 500, 2200]) {
+    await page.clock.runFor(time);
+    expect(await markerOffset()).toBeLessThanOrEqual(3);
+    await expect(progress).toHaveText('12.0');
+    expect(calls).toHaveLength(0);
+  }
+  for (let i=0;i<3;i++) {
+    await send(12, 0);
+    expect(await markerOffset()).toBeLessThanOrEqual(3);
+  }
+  await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', 'gps');
+  expect(calls).toHaveLength(0);
+});
+
 test('walk recovers after 26m of weak GPS and keeps moving through lateral jitter', async ({ page }) => {
   const calls = await recoveryTrip(page, { marker_snap_m: 10 });
   const send = async (n, e, accuracy) => {
@@ -1133,6 +1174,34 @@ for (const retry of [false, true]) {
   });
 }
 
+test('S9 E6: return to the original route invalidates a delayed walking replacement', async ({ page }) => {
+  let release;
+  const delay = new Promise(resolve => { release = resolve; });
+  const calls = await recoveryTrip(page, {}, delay);
+  const send = async (n, e, wait=1450) => {
+    await page.clock.fastForward(wait);
+    await page.evaluate(([n, e]) => window.sendWalkingGps(n, 3, e), [n, e]);
+    await page.clock.runFor(100);
+  };
+  const saved = () => page.evaluate(() => [sessionStorage.routeGeo, sessionStorage.routeSteps, sessionStorage.origin, sessionStorage.destination]);
+  const before = await saved();
+  try {
+    for (let n=0;n<=20;n+=2) await send(n,12);
+    for (let n=22;n<=26;n+=2) await send(n,16);
+    await expect.poll(() => calls.length).toBe(1);
+    // Allow time for the measured pedestrian to actually travel back to the line.
+    await send(26,0,6000);
+    await send(26,0);
+    await send(26,0);
+    await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('26.0');
+    await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source','gps');
+    release();
+    await page.clock.runFor(1500);
+    expect(await saved()).toEqual(before);
+    expect(calls).toHaveLength(1);
+  } finally { release(); }
+});
+
 test('S7: pausing cancels the in-flight walking replacement and keeps the old route', async ({ page }) => {
   let release;
   const delay = new Promise(resolve => { release = resolve; });
@@ -1179,8 +1248,19 @@ test('manual origin with distant GPS walks beyond 6m, reroutes once and retains 
   await expect(panel).toHaveCount(0);
   await walk(page, 5, 0);
   await expect(panel).toHaveAttribute('data-phase', 'confirm');
+  const drState = () => page.evaluate(async () => {
+    const { default: dr } = await import('/src/services/AdvancedDeadReckoningService.js');
+    return [dr.anchorTimestamp, dr.positionAccuracy, dr.distanceSinceAnchor];
+  });
+  const beforeConfirm = await drState();
+  expect(beforeConfirm[1]).toBeGreaterThanOrEqual(29.5);
   await panel.locator('.rng-sheet-main').click();
+  expect(await drState()).toEqual(beforeConfirm);
   await walk(page, 4, 0);
+  const afterConfirm = await drState();
+  expect(afterConfirm[0]).toBe(beforeConfirm[0]);
+  expect(afterConfirm[1]).toBeGreaterThan(beforeConfirm[1]);
+  expect(afterConfirm[2]).toBeGreaterThan(beforeConfirm[2]);
   await expect(panel).toHaveCount(0);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   expect(calls).toHaveLength(1);
@@ -1318,6 +1398,10 @@ test('a multifloor final step is measured from the preceding walk step on the de
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   await expect(page.locator('[data-navigation-marker="arrived"]')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'))).toBe('0');
+  // A normal lift is not a timed escalator, despite a duration in its route segment.
+  await page.clock.fastForward(15000);
+  expect(await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'))).toBe('0');
+  await expect(routing).toHaveAttribute('data-current-step', '1');
   await page.getByRole('button', { name: 'تأیید رسیدن به طبقه مقصد' }).click();
   await expect(routing).toHaveAttribute('data-navigation-mode', 'live');
   expect(await page.evaluate(() => sessionStorage.getItem('haramCurrentFloor'))).toBe('1');
