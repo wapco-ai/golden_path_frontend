@@ -395,6 +395,10 @@ test('field diagnostics are opt-in and explain a blocked door and DR reroute wit
   assert.equal(lines.length,0);
   globalThis.window.location.search='?nav-debug=1';
   assert.deepEqual(check(previous,sample,areas,.8,doorLine,0,[]),blocked);
+    const entranceAreas=[[rect(-5,-5,5,10)],[rect(-5,10,5,25)]];
+  const entrance=certifiedRouteDoors([{type:'stepPassDoor',floor:0,doorId:42,routeM:.1,
+    coord:{lon:lng,lat:geo(0,10).lat}}],route,undefined,0);
+  check(geo(.6,9.5),raw(.6,10.2,0),entranceAreas,.7,route,9.5,entrance);
   const tracker=new NavigationProgressTracker();
   const policy={...DEFAULT_NAVIGATION_POLICY,gps_enabled:true};
   setNavigationPolicy(policy);
@@ -405,6 +409,12 @@ test('field diagnostics are opt-in and explain a blocked door and DR reroute wit
   });
   assert.ok(events.some(e=>e.event==='geometry.intervalRejected' && e.reason==='no-certified-door'));
   assert.ok(events.some(e=>e.event==='geometry.step' && e.result?.corrected!==false));
+  const entryAttempt=events.find(e=>e.event==='geometry.step' && e.doorApproach?.reason==='entry-beyond-step-budget');
+  assert.ok(entryAttempt);
+  assert.equal(entryAttempt.routeCorrection.reason,'route-offset-exceeds-limit');
+  assert.ok(entryAttempt.routeOffset>entryAttempt.routeCorrection.offsetLimitM);
+  assert.ok(entryAttempt.doorApproach.entryDistanceM>entryAttempt.doorApproach.entryDistanceLimitM);
+  assert.equal(entryAttempt.doorApproach.candidates[0].doorId,42);
   assert.ok(events.some(e=>e.event==='dr.departureBlocked' && e.reason==='insufficient-offset'
     && e.rerouteDistance===policy.reroute_distance_m));
   assert.ok(events.every((e,i)=>Number.isFinite(e.at)&&e.seq>0&&(i===0||e.seq>events[i-1].seq)));
