@@ -634,3 +634,17 @@ test('S6: replacement routes must preserve floor, legal origin connector and cur
   assert.equal(rerouteProgress(origin,origin,line([[0],[100]]),route,v19,{...context,areas:[]}),null);
   assert.equal(rerouteProgress(origin,origin,line([[0,.5],[100,.5]]),route,v19,{...context,areas:null}),null);
 });
+
+test('GPS recovery after a DR passage does not require crossing the consumed door again',()=>{
+  const grant={doorId:42,accessId:7,fromAreaId:1,toAreaId:2,floor:0,bidirectional:false,point:[lng,point(10).lat]};
+  const areas=normalizeWalkableAreas({floor:0,doors:[grant],areas:[[-5,10],[10,300]]
+    .map(([a,b],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[a,-5],[a,5],[b,5],[b,-5],[a,-5]])]}))});
+  const door={...grant,type:'stepPassDoor',fromM:.04,routeM:.04,segmentId:1,coord:{lat:point(10).lat,lon:lng}};
+  const t=walk(v19,[[0],[250]],[route[0],door,end],areas);
+  for(let i=1;i<=20;i++) t.step(.7*i);
+  assert.equal(t.tracker.passedDoors,1);
+  const fixes=[14,15,16,17].map(n=>t.gps(n,0,1));
+  assert.ok(fixes.some(result=>result.walkingFix));
+  assert.equal(t.tracker.passedDoors,1);
+  for(let i=0;i<4;i++)assert.ok(!t.gps(7,0,1).walkingFix);
+});

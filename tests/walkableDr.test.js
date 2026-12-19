@@ -472,3 +472,23 @@ test('GPS recovery cannot skip the expected door or claim arrival across a revok
     }
   }
 });
+
+test('two physical passages consume one grant each and keep the guide moving',()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:false});
+  const second={...grant,doorId:43,accessId:8,fromAreaId:2,toAreaId:3,point:xy(0,20)};
+  const areas=snapshot([grant,second]);
+  const steps=[{type:'stepStart',floor:0,segmentId:'leg',routeM:0},passage,
+    {...passage,...second,routeM:.2,coord:{lon:lng,lat:geo(0,20).lat}},
+    {type:'stepArriveDestination',floor:0,segmentId:'leg',routeM:1}];
+  const tracker=new NavigationProgressTracker();
+  let currentStep=0;
+  for(let i=1;i<=35;i++){
+    const now=100000+i*600;
+    const result=tracker.update({coordinates:route,steps,currentStep,context:'leg',mode:'walk',floor:0,
+      now,walkableAreas:areas,measurement:{...raw(0,i*.7,0),timestamp:now,positionTimestamp:now,
+        distanceSinceAnchor:i*.7,accuracy:3,trusted:true,source:'dead_reckoning'}});
+    assert.equal(tracker.passedDoors,Math.floor(i*.7/10),'step '+i);
+    currentStep=result.nextStep;
+  }
+  assert.ok(tracker.along>24);
+});

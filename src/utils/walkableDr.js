@@ -46,7 +46,7 @@ function cuts(a,b,poly) {
 function coveredLine(a,b,polys) {
   if(!polys.some(p=>covers(a,p))||!polys.some(p=>covers(b,p)))return false;
   const ts=polys.flatMap(p=>cuts(a,b,p)).sort((x,y)=>x-y);
-  return ts.slice(1).every((t,i)=>polys.some(p=>covers(at(a,b,(t+ts[i])/2),p)));
+  return ts.slice(1).every((t,i)=>polys.some(p=>covers(at(a,b,t),p) && covers(at(a,b,(t+ts[i])/2),p)));
 }
 export function normalizeWalkableAreas(body) {
   if(!Array.isArray(body?.areas))return null;
@@ -131,7 +131,7 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
     const point = [step.coord?.lon,step.coord?.lat];
     const along = routeM * total;
     // A bad event invalidates the remaining sequence, never skip to a later door.
-    if (normalizeFloor(floor) === null || (stepFloor !== null || segmentId != null) && stepFloor !== normalizeFloor(floor)) {
+    if (normalizeFloor(floor) === null || (step.floor != null || segmentId != null) && stepFloor !== normalizeFloor(floor)) {
       reject('floor-mismatch'); break;
     }
     if (!positiveId(doorId) || !validPoint(point) || !Number.isFinite(routeM) || routeM<0 || routeM>1
@@ -159,7 +159,7 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
   return doors;
 }
 
-function permitsTransition(doors, coordinates, areas, from, to, atM, owners, next) {
+function permitsTransition(doors, coordinates, areas, from, to, atM, owners, next, usedDoors) {
   const scope = credentials.get(doors);
   const matches = doors.filter(d => Math.abs(d-atM)<=.75);
   const door = matches[0];
@@ -175,7 +175,7 @@ function permitsTransition(doors, coordinates, areas, from, to, atM, owners, nex
   if (snapshots.has(areas)) {
     if (!detail || scope.areas!==areas || !next.some(p=>areaIds.get(p)===detail.toAreaId)
       || !owners.some(p=>areaIds.get(p)===detail.fromAreaId)) return reject('wrong-area-or-access');
-    if (doors.some(d=>d<door && d>=from-.001)) return reject('skipped-door');
+    if (doors.some(d=>d<door && d>=from-.001 && !usedDoors.has(d))) return reject('skipped-door');
   }
   return true;
 }
@@ -209,12 +209,12 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
     for(let j=1;j<ts.length;j++){
       if(ts[j]-ts[j-1]<1e-9)continue;
       const mid=at(a,b,(ts[j]+ts[j-1])/2);
-      const next=polys.filter(p=>covers(mid,p));
+      const next=polys.filter(p=>covers(mid,p) && covers(at(a,b,ts[j-1]),p) && covers(at(a,b,ts[j]),p));
       if(!next.length)return reject('uncovered-interval',{atM:along+ts[j-1]*length});
       const compatible=owners?.filter(p=>next.includes(p));
       if((owners&&!compatible.length) || (!owners && ambiguousStart)){
         const crossing = along+ts[j-1]*length;
-        if(!permitsTransition(doors,coordinates,areas,from,to,crossing,owners??originOwners,next))
+        if(!permitsTransition(doors,coordinates,areas,from,to,crossing,owners??originOwners,next,usedDoors))
           return reject('no-certified-door',{atM:crossing});
         const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
         if(door===undefined)return reject('no-certified-door',{atM:along+ts[j-1]*length});

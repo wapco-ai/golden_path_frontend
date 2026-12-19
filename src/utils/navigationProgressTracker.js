@@ -91,7 +91,7 @@ export class NavigationProgressTracker {
     }
     const accepted = this.geometrySample ?? progress.walkingFix;
     const gate = this.pendingDoor;
-    if (gate && accepted && physical && before !== null && Array.isArray(input.walkableAreas)
+    if (gate && this.liveDoor && accepted && physical && before !== null && Array.isArray(input.walkableAreas)
       && !legalWalkableConnection(physical,accepted,input.walkableAreas)) {
       // Only a validated physical transition consumes a door. Guide snaps,
       // projected distances and rejected GPS candidates cannot advance order.
@@ -142,7 +142,8 @@ export class NavigationProgressTracker {
     }
     const terminal = steps?.[progress.nextStep];
     const terminalFloor = normalizeFloor(terminal?.floor);
-    const arrived = !this.pendingDoor && input.walkableAreas !== null && progress.arrived && terminal?.type === 'stepArriveDestination'
+    const offlineWalk = ['walk','walking'].includes(input.mode) && input.walkableAreas === null;
+    const arrived = !this.pendingDoor && !offlineWalk && progress.arrived && terminal?.type === 'stepArriveDestination'
       && progress.nextStep === steps.length - 1
       && terminal.segmentId === steps[currentStep]?.segmentId
       && (terminalFloor === null || terminalFloor === normalizeFloor(floor));
@@ -287,9 +288,16 @@ export class NavigationProgressTracker {
     }
     const segment = steps?.[currentStep]?.segmentId;
     const events = (routeSteps ?? steps ?? []).map(s=>s.routeStep??s);
-    const ordered = this.routeDoors = events.filter(s=>s.type==='stepPassDoor' && s.segmentId===segment);
+    const ordered = events.filter(s=>s.type==='stepPassDoor' && s.segmentId===segment);
+    this.routeDoors = ordered;
     this.pendingDoor = walking && walkableAreas !== undefined ? ordered[this.passedDoors] : null;
     const doors = this.pendingDoor ? certifiedRouteDoors(ordered, coordinates, segment, floor, walkableAreas, context, this.passedDoors) : [];
+    this.liveDoor = doors.length === 1;
+    // A GPS anchor or the guide can lag behind physical DR crossings. Replay
+    // only the validated prefix for that history, never for a new movement.
+    this.guideDoors = walking && this.passedDoors && Array.isArray(walkableAreas)
+      ? certifiedRouteDoors(ordered.slice(0,this.passedDoors+1),coordinates,segment,floor,walkableAreas,context)
+      : doors;
     const boundaries = (walking && walkableAreas !== undefined ? events : []).filter(s => s.segmentId === steps?.[currentStep]?.segmentId
       && ['stepPassDoor', 'stepChangeFloor', 'stepUseStairs'].includes(s.type)).map(s => {
         const fraction = s.routeM ?? getStepStartRouteM(s, coordinates);
@@ -429,7 +437,7 @@ export class NavigationProgressTracker {
       const trusted = this.walkTrustedPosition;
       const elapsed = trusted ? (fix.timestamp - trusted.timestamp) / 1000 : 0;
       const nearest = precise ? projectPointOnRoute([fix.lng, fix.lat], coordinates) : null;
-      const recovery = precise && this.longRecoveryProjection(fix, coordinates, total, policy, nearest, steps, currentStep, walkableAreas, doors);
+      const recovery = precise && this.longRecoveryProjection(fix, coordinates, total, policy, nearest, steps, currentStep, walkableAreas, this.guideDoors);
       // Extend the elapsed-time check near a recent DR position or a
       // separately verified, unambiguous same-leg recovery candidate.
       const nearEstimate = precise && elapsed > 60 && this.walkEstimated && dr?.trusted
@@ -443,7 +451,7 @@ export class NavigationProgressTracker {
       const plausible = offlineAligned && (!Array.isArray(walkableAreas) || (physical
         && legalWalkingFix(physical,fix,coordinates,walkableAreas,doors,topologyBudget)))
         && isNavigationGeo(fix) && Number.isFinite(fix.accuracy) && fix.accuracy >= 0
-        && (!Array.isArray(walkableAreas) || legalWalkingFix(trusted, fix, coordinates, walkableAreas, doors, topologyBudget)) && (!trusted || (elapsed >= 0 && haversineMeters([fix.lng, fix.lat], [trusted.lng, trusted.lat])
+        && (!Array.isArray(walkableAreas) || legalWalkingFix(trusted, fix, coordinates, walkableAreas, this.guideDoors, topologyBudget)) && (!trusted || (elapsed >= 0 && haversineMeters([fix.lng, fix.lat], [trusted.lng, trusted.lat])
         <= (nearEstimate || recovery ? elapsed : Math.min(elapsed, 60)) * WALK_SPEED_MPS + trusted.accuracy + fix.accuracy));
       const lastLateral = this.lateralFix;
       this.lateralFix = null;
@@ -497,7 +505,7 @@ export class NavigationProgressTracker {
           }
           if (projection && Array.isArray(walkableAreas) && total > 0) {
             const from = reference?.along ?? this.along;
-            if (!legalRouteInterval(coordinates, from, projection.alongDistanceM, walkableAreas, doors)
+            if (!legalRouteInterval(coordinates, from, projection.alongDistanceM, walkableAreas, this.guideDoors)
               || !canDisplayWalkableSnap(fix, projection.geo, walkableAreas)) projection = null;
           }
           if (projection && walkableAreas === null && this.walkEstimated && boundaries.some(d =>
@@ -577,7 +585,7 @@ export class NavigationProgressTracker {
     if (!projection || projection.lateralDistanceM > policy.reroute_distance_m
       || headingDifference(dr.heading, projection.heading) > policy.heading_tolerance_deg
       || projection.alongDistanceM < this.along
-      || (Array.isArray(walkableAreas) && (!legalRouteInterval(coordinates, this.along, projection.alongDistanceM, walkableAreas, doors)
+      || (Array.isArray(walkableAreas) && (!legalRouteInterval(coordinates, this.along, projection.alongDistanceM, walkableAreas, this.guideDoors)
         || !canDisplayWalkableSnap(dr, projection.geo, walkableAreas)))) {
       this.walkDrAt = null;
       this.walkIssue = 'waiting';
@@ -923,7 +931,7 @@ export class NavigationProgressTracker {
     const proposedAlong = legalDirected || !this.geometrySample ? directedAlong : constrainedProjection.alongDistanceM;
     const [proposedPoint] = sliceLineByDistance(coordinates, proposedAlong, proposedAlong);
     if (Array.isArray(walkableAreas) && (!proposedPoint
-      || !legalRouteInterval(coordinates, previousAlong, proposedAlong, walkableAreas, doors)
+      || !legalRouteInterval(coordinates, previousAlong, proposedAlong, walkableAreas, this.guideDoors)
       || !canDisplayWalkableSnap(measurement, {lng: proposedPoint[0],lat: proposedPoint[1]}, walkableAreas))) {
       traceNavigation('dr.gate',{reason:'blind-illegal-progress-or-snap',previousAlong,proposedAlong,proposedPoint,measurement});return unchanged;
     }
