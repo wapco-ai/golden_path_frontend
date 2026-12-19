@@ -9,10 +9,10 @@ export async function fetchWalkableAreas(floor, gender, signal) {
   traceNavigation('geometry.response',{floor,snapshot,status:response.status,ok:response.ok});
   if (!response.ok) throw new Error('Walkable geometry unavailable');
   const body = await response.json();
-  if (Number(body.floor) !== floor || body.gender !== gender || body.snapshot !== snapshot) throw new Error('Walkable geometry context changed');
+  if (body?.floor !== floor || body.gender !== gender || body.snapshot !== snapshot) throw new Error('Walkable geometry context changed');
   const areas = normalizeWalkableAreas(body);
   if (!areas) throw new Error('Invalid walkable geometry');
-  traceNavigation('geometry.ready',{floor,snapshot,polygons:areas.length});
+  traceNavigation('geometry.ready',{floor,snapshot,polygons:areas.length,grants:body.doors?.length??0});
   return areas;
 }
 

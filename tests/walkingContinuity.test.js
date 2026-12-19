@@ -1,3 +1,4 @@
+import { normalizeWalkableAreas } from '../src/utils/walkableDr.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
@@ -588,8 +589,10 @@ test('stationary position cannot authorize a displaced replacement route origin'
 
 test('S6: GPS recovery crosses only a certified door within the elapsed budget', () => {
   const polygon=(south,north)=>[line([[south,-5],[south,5],[north,5],[north,-5],[south,-5]])];
-  const areas=[polygon(-5,50),polygon(50,300)];
-  const door={type:'stepPassDoor',fromM:.2,routeM:.2,segmentId:1,floor:0,doorId:42,coord:{lat:point(50).lat,lon:lng}};
+  const grant={doorId:42,accessId:7,fromAreaId:1,toAreaId:2,floor:0,bidirectional:false,point:[lng,point(50).lat]};
+  const areas=normalizeWalkableAreas({floor:0,doors:[grant],areas:[polygon(-5,50),polygon(50,300)]
+    .map((coordinates,i)=>({type:'Polygon',coordinates,areaId:i+1}))});
+  const door={...grant,type:'stepPassDoor',fromM:.2,routeM:.2,segmentId:1,floor:0,doorId:42,coord:{lat:point(50).lat,lon:lng}};
   for (const authorized of [false,true]) {
     const t=walk(v19,[[0],[250]],[route[0],{...door,doorId:authorized?42:null},end],areas);
     for(let n=0;n<=20;n+=2)t.gps(n,0,1,1000);

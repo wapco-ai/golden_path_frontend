@@ -179,7 +179,7 @@ const toGeoLine = (steps = []) => {
     .filter(Boolean);
 
   return coords.length
-    ? { type: 'Feature', geometry: { type: 'LineString', coordinates: coords } }
+    ? { type: 'Feature', properties: { instructionOnly: true }, geometry: { type: 'LineString', coordinates: coords } }
     : null;
 };
 
