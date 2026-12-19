@@ -260,3 +260,25 @@ test('geometry correction keeps anchor and step counters, increases error, rejec
   assert.equal(deadReckoning.positionAccuracy,positionAccuracy+.3);
   assert.deepEqual(deadReckoning.geoPosition,corrected);
 });
+
+test('compass bursts do not copy the path for live navigation listeners', async () => {
+  const sensors = setupSensors();
+  await deadReckoning.start(initialPosition);
+  let events = 0;
+  const remove = deadReckoning.addListener(data => {
+    if (data.type === 'orientationChanged') events++;
+    assert.equal(data.geoPath, undefined);
+  }, { includePath: false });
+  try {
+    for (let i=0; i<120; i++) sensors.emit('deviceorientationabsolute', { absolute: true, alpha: i });
+    assert.equal(events, 120);
+    assert.equal(deadReckoning.stepCount, 0);
+    let path;
+    const unsubscribe = deadReckoning.addListener(data => { path = data.geoPath; });
+    try {
+      sensors.emit('deviceorientationabsolute', { absolute: true, alpha: 180 });
+      assert.deepEqual(path, deadReckoning.geoPath);
+      assert.notEqual(path, deadReckoning.geoPath);
+    } finally { unsubscribe(); }
+  } finally { remove(); }
+});

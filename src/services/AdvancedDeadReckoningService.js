@@ -32,7 +32,7 @@ class AdvancedDeadReckoningService {
     this._awaitingMotion = false;
     this.geoPosition = null;
     this.geoPath = [];
-    this.listeners = new Set();
+    this.listeners = new Map();
     this._lastMagnitude = 0;
     this._lastStepAt = 0;
     this._stepArmed = true;
@@ -136,8 +136,8 @@ class AdvancedDeadReckoningService {
     };
   }
 
-  addListener(fn) {
-    this.listeners.add(fn);
+  addListener(fn, { includePath = true } = {}) {
+    this.listeners.set(fn, includePath);
     return () => this.listeners.delete(fn);
   }
 
@@ -147,7 +147,6 @@ class AdvancedDeadReckoningService {
       isActive: this.isActive,
       stepCount: this.stepCount,
       geoPosition: this.geoPosition,
-      geoPath: this.geoPath.slice(),
       positionTimestamp: this.positionTimestamp,
       stepTimestamp: this.stepTimestamp,
       positionAccuracy: this.positionAccuracy,
@@ -156,7 +155,13 @@ class AdvancedDeadReckoningService {
       walkedDistance: this.walkedDistance,
       heading: this.getHeading()
     };
-    this.listeners.forEach(cb => cb(data));
+    // Navigation consumes only the current point. Snapshot the full path only
+    // for clients that request it, once per event even with several clients.
+    let snapshot;
+    this.listeners.forEach((includePath, cb) => {
+      if (includePath) snapshot ??= { ...data, geoPath: this.geoPath.slice() };
+      cb(includePath ? snapshot : data);
+    });
   }
 
   async start(initialPosition, quality = {}) {

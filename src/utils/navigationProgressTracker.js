@@ -75,7 +75,7 @@ export class NavigationProgressTracker {
     this.geometryCorrection = null;
     this.geometrySample = null;
     const progress = this.updateObservation({ ...input, total });
-    if (progress.walkingFix || progress.lateralFix || progress.rerouteFix) {
+    if (!progress.preserveDr && (progress.walkingFix || progress.lateralFix || progress.rerouteFix)) {
       this.drGeometryPosition = progress.walkingFix ?? progress.lateralFix ?? progress.rerouteFix;
     }
     if (this.geometryCorrection) progress.geometryCorrection = this.geometryCorrection;
@@ -319,16 +319,28 @@ export class NavigationProgressTracker {
 
   // A new timestamp with a repeated coordinate is not independent evidence
   // of motion. Only sustained, directed steps may override such a fix.
+  withinStationaryRun(fix) {
+    const run = this.stationary;
+    if (!run) return false;
+    const distance = gap(fix, run.origin);
+    // Keep evidence across small excursions at the origin. A return to
+    // the original half-metre circle is still required before switching.
+    return distance <= STATIONARY_RADIUS_M || (run.atStart
+      && distance <= Math.min(1.5, fix.accuracy, run.origin.accuracy));
+  }
+
   frozenGps(fix, dr, stepTimestamp, walked, now, policy) {
     const run = this.stationary;
-    if (!run || gap(fix, run.origin) > STATIONARY_RADIUS_M) return false;
+    if (!this.withinStationaryRun(fix)) return false;
     if (run.frozen) return true;
     if (walked > 0) {
       const usable = dr?.trusted && !dr.bridged && dr.timestamp === stepTimestamp
         && Number.isFinite(dr.heading) && isFresh(stepTimestamp, now, policy.heading_max_age_ms);
       run.course = usable ? nextCourse(run.course, dr.heading, stepTimestamp, now, policy) : null;
+      run.meters = run.course?.samples > 1 ? run.meters + walked : usable ? walked : 0;
     }
-    if (run.course?.samples >= Math.max(STATIONARY_STEPS, getNavigationOptions().heading_recovery_samples) && isFresh(run.course.timestamp, now, policy.heading_max_age_ms)
+    if (gap(fix, run.origin) <= STATIONARY_RADIUS_M
+      && run.course?.samples >= Math.max(STATIONARY_STEPS, getNavigationOptions().heading_recovery_samples) && isFresh(run.course.timestamp, now, policy.heading_max_age_ms)
       && now - run.origin.timestamp >= STATIONARY_TIME_MS) {
       run.frozen = true;
       this.walkRecovery = null;
@@ -361,7 +373,11 @@ export class NavigationProgressTracker {
     }
     const precise = freshWalkingFix(fix?.timestamp, now) && isNavigationGeo(fix)
       && Number.isFinite(fix.accuracy) && fix.accuracy >= 0 && fix.accuracy <= policy.gps_progress_accuracy_m;
+    const alreadyFrozen = this.stationary?.frozen;
     const frozen = precise && this.frozenGps(fix, dr, stepTimestamp, walked, now, policy);
+    // The sensor kept walking while GPS repeated. Validate that displacement
+    // once against all confirmed steps, not just the final stride.
+    const stepBudget = frozen && !alreadyFrozen && walked > 0 ? this.stationary.meters : walked;
     if (newStep && dr?.trusted && !dr.bridged && dr.timestamp === stepTimestamp && Number.isFinite(dr.heading)
       && isFresh(stepTimestamp, now)) this.unmatchedDistance += walked;
     if (frozen) {
@@ -492,12 +508,12 @@ export class NavigationProgressTracker {
       // anchor. If geometry is temporarily unavailable, constrain movement
       // to the active server route only; never allow a free-form DR position.
       if ((Array.isArray(walkableAreas) && !dr?.trusted) || dr?.timestamp !== stepTimestamp) return unchanged;
-      dr = this.constrainDr(dr, coordinates, walked, walkableAreas, doors, boundaries);
+      dr = this.constrainDr(dr, coordinates, stepBudget, walkableAreas, doors, boundaries);
       if (!dr) return unchanged;
     }
     const direction = dr && (dr.trusted !== false || dr.routeConstrained === true)
       && dr.timestamp === stepTimestamp ? dr.heading : null;
-    const accepted = this.acceptStep(dr, direction, stepTimestamp, coordinates, now, policy, walked);
+    const accepted = this.acceptStep(dr, direction, stepTimestamp, coordinates, now, policy, stepBudget);
     if (!dr?.routeConstrained && !this.geometryCorrection && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
       const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now);
       if (drReroute) return { ...unchanged, drReroute };
@@ -628,9 +644,9 @@ export class NavigationProgressTracker {
 
   trackGpsRun(fix, previous) {
     this.unmatchedDistance = 0;
-    if (!this.stationary || gap(this.stationary.origin, fix) > STATIONARY_RADIUS_M
+    if (!this.withinStationaryRun(fix)
       || !freshWalkingFix(previous?.timestamp, fix.timestamp)) {
-      this.stationary = { origin: fix, frozen: false, course: null };
+      this.stationary = { origin: fix, frozen: false, course: null, atStart: this.along <= STATIONARY_RADIUS_M && !previous && !this.walkFix };
     }
   }
 

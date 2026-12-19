@@ -23,7 +23,7 @@ import { recordStartPosition, directAccess, waitForStartFix, isCurrentSelection,
 import { START, canKeepFirstLeg } from '../utils/startFix';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import { RngCorrectionSheet, RngProgressBar, RngWalkPill, walkLabels } from '../components/map/RngWalkFeedback';
-import { stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress, matchesWalkingDestination, walkingSourcesExpired } from '../utils/walkingRecovery';
+import { stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress, matchesWalkingDestination, walkingSourcesExpired, reviewRecovery } from '../utils/walkingRecovery';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
@@ -105,7 +105,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [correcting, setCorrecting] = useState(false);
   const correctionRequest = useRef(null);
   const [correctionError, setCorrectionError] = useState(null);
+  const reviewFixes = useRef(null);
   const clearReview = useCallback(() => {
+    reviewFixes.current = null;
     setReviewed(false);
     setReview(null);
     setCorrectionError(null);
@@ -257,7 +259,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const permissionMissing = gpsPermission === 'denied';
   const [is3DView, setIs3DView] = useState(Boolean(pausedNavigation));
   const [drPosition, setDrPosition] = useState(null);
-  const [drGeoPath, setDrGeoPath] = useState([]);
   const [showAlternativeRoutesOnMap, setShowAlternativeRoutesOnMap] = useState(false);
   const [isDrActive, setIsDrActive] = useState(advancedDeadReckoningService.isActive);
   const [hasPreciseGps, setHasPreciseGps] = useState(false);
@@ -543,7 +544,19 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   }, []);
 
   useEffect(() => {
+    // Keep every step and GPS event synchronous. Coalesce only compass paints.
+    let headingTimer = null;
     const remove = advancedDeadReckoningService.addListener(data => {
+      if (data.type === 'orientationChanged') {
+        if (headingTimer === null) headingTimer = setTimeout(() => {
+          headingTimer = null;
+          const heading = advancedDeadReckoningService.getHeading();
+          if (Number.isFinite(heading)) setUserHeading(heading);
+        }, 80);
+        return;
+      }
+      clearTimeout(headingTimer);
+      headingTimer = null;
       if (Number.isFinite(data.positionTimestamp) && validGeo(data.geoPosition)
         && Number.isFinite(data.positionAccuracy) && data.positionAccuracy <= DR_MAX_UNCERTAINTY) {
         lastDrFix.current = {
@@ -559,11 +572,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         ? previous : { timestamp: data.stepTimestamp, distance: data.walkedDistance });
       setDrAccuracy(data.positionAccuracy);
       if (data.geoPosition) setDrPosition(data.geoPosition);
-      if (data.geoPath) setDrGeoPath(data.geoPath);
       if (Number.isFinite(data.heading)) {
         setUserHeading(data.heading);
       }
-    });
+    }, { includePath: false });
     mountedRef.current = true;
     const timer = setInterval(() => setPositionClock(Date.now()), 1000);
     const onVisibility = () => {
@@ -587,6 +599,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       mountedRef.current = false;
+      clearTimeout(headingTimer);
       remove();
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -1670,7 +1683,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (progress.nextStep !== currentStep) setCurrentStep(progress.nextStep);
     const confirmedFix = progress.walkingFix ?? progress.lateralFix ?? progress.rerouteFix;
     if (confirmedFix) {
-      if (!correctionRequest.current && routeRequests.current?.kind !== 'qr') clearReview();
+      if (reviewed || review === 'confirm') {
+        reviewFixes.current = reviewRecovery(reviewFixes.current, progress.walkingFix?.timestamp,
+          Math.min(WALK_FIX_MS, policy.measurement_max_age_ms));
+        if (reviewFixes.current?.samples >= getNavigationOptions().gps_recovery_samples
+          && !correctionRequest.current && routeRequests.current?.kind !== 'qr') clearReview();
+      }
       const { lat, lng, accuracy, timestamp } = confirmedFix;
       gpsFixRef.current = confirmedFix;
       gpsResumeAnchor.current = null;
@@ -1680,6 +1698,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       if (!progress.preserveDr) dr.applyAcceptedWalkingGps({ lat, lng }, accuracy, timestamp);
     }
 
+    if (gpsWalking && !confirmedFix && (progress.estimate || (fix && fix.timestamp > (reviewFixes.current?.timestamp ?? Infinity)))) {
+      reviewFixes.current = null;
+    }
     if (progress.arrived && (!gpsWalking || getPointFloor(destination, step?.floor) === sessionFloor)) {
       finishNavigation();
       return;
@@ -2079,6 +2100,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         // The sensor resumes at its estimated position, not at a visually
         // snapped route marker (which may be metres away).
         progressTracker.current.drGeometryPosition = geo;
+        // start() resets walkedDistance, while distanceSinceAnchor retains drift.
+        // Establish the baseline even if React batches the first step with resume.
+        if (restoreWalking) progressTracker.current.walkDistance = 0;
         if (frame.markerGeo && frame.routeM === (dr.routeM ?? frame.routeM)) {
           progressTracker.current.display = { routeM: frame.routeM, geo: frame.markerGeo,
             matched: frame.markerMatched, heading: frame.mapHeading, reason: 'resume' };
@@ -2369,6 +2393,13 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const anchor = qrAnchorRef.current;
     const trustedQr = anchor && isFresh(anchor.timestamp, Date.now(), DR_MAX_ANCHOR_AGE);
     walkingStart.current = start || null;
+    if (gpsWalking) {
+      progressTracker.current.walkDistance = 0;
+      setDrStep({ timestamp: null, distance: 0 });
+    }
+    // A selected origin may predate activation. Allow one sensor interval
+    // without extending the actual age of the anchor.
+    resumeTrackingGraceUntil.current = Date.now() + policy.measurement_max_age_ms;
     if (start && blindWalking) {
       progressTracker.current.snappedGeo = start.geo;
       setSnappedGeo(start.geo);
@@ -2422,14 +2453,18 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     // the sheet never modify sensor accuracy or reset the reference.
     if (!walkingUi || reviewed || review) return;
     const tracker = progressTracker.current;
-    const sourcesExpired = gpsWalking && positionClock >= resumeTrackingGraceUntil.current
+    const now = Date.now();
+    const sourcesExpired = gpsWalking && now >= resumeTrackingGraceUntil.current
       && ['waiting', 'direction', 'reverse'].includes(walkingTrackingSource)
       && walkingSourcesExpired(tracker.walkTrustedPosition, tracker.walkFix?.timestamp, isDrActive ? drTimestamp : null,
-        positionClock, policy.measurement_max_age_ms);
+        now, policy.measurement_max_age_ms);
     const uncertaintyHigh = Number.isFinite(drStep.timestamp) && Number.isFinite(uncertainty)
       && uncertainty >= policy.warning_uncertainty_m
       && (!gpsWalking || (tracker.walkEstimated && !tracker.walkDeparture?.confirmedAt));
-    if (sourcesExpired || uncertaintyHigh) setReview('confirm');
+    if (sourcesExpired || uncertaintyHigh) {
+      reviewFixes.current = null;
+      setReview('confirm');
+    }
   }, [walkingUi, reviewed, review, drStep, uncertainty, policy.warning_uncertainty_m, policy.measurement_max_age_ms,
     gpsWalking, walkingTrackingSource, positionClock, isDrActive, drTimestamp]);
   const distanceWarning = !blindWalking && liveRouting && Boolean(destination?.coordinates) && !policy.gps_enabled
