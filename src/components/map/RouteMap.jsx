@@ -56,9 +56,17 @@ function guidancePadding(height, lowerMarker) {
 function animateWalking(duration, update) {
   const start = performance.now();
   let frame, timer, finished = false;
+  let lastPaint = -Infinity;
   const tick = () => {
     if (finished) return;
-    const t = Math.min(1, (performance.now() - start) / duration);
+    const now = performance.now();
+    const t = Math.min(1, (now - start) / duration);
+    // Bound React/map work on high-refresh screens. Never skip the endpoint.
+    if (t < 1 && now - lastPaint < 30) {
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    lastPaint = now;
     finished = t === 1;
     update(t);
     if (finished) clearTimeout(timer);
@@ -100,7 +108,7 @@ function useLateralMotion(enabled, route, floor, segment, matched, [lng, lat]) {
       setFrame(null);
       return;
     }
-    const duration = Math.min(2500, 300 + 170 * meters);
+    const duration = Math.min(last.moving ? 500 : 1200, 300 + 120 * meters);
     return animateWalking(duration, (t, interrupted) => {
       const k = t * (2 - t);
       current.point = [from[0] + (lng - from[0]) * k, from[1] + (lat - from[1]) * k];
@@ -391,12 +399,13 @@ const RouteMap = forwardRef(({
 
   useEffect(() => {
     const remove = advancedDeadReckoningService.addListener(data => {
+      if (navigationControlled && data.type === 'orientationChanged') return;
       setIsDrActive(data.isActive);
-      if (data.geoPosition) setDrPosition(data.geoPosition);
+      if (!navigationControlled && data.geoPosition) setDrPosition(data.geoPosition);
       if (!navigationControlled && data.heading !== undefined && data.heading !== null) {
         setHeading(data.heading);
       }
-    });
+    }, { includePath: false });
     return remove;
   }, [navigationControlled, routeFloor]);
 

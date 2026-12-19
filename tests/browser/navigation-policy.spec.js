@@ -2080,6 +2080,25 @@ test('C11: expired walking sources request position review', async ({ page }) =>
   await page.clock.runFor(25000);
   await expect(page.locator('.rng-walk-sheet')).toHaveAttribute('data-phase', 'confirm');
   await expect(progress).toHaveText(before);
+  const sheet = page.locator('.rng-walk-sheet');
+  await sheet.locator('.rng-sheet-main').click();
+  // Three samples recover the GPS track, but only the last is accepted.
+  for (let i=0; i<3; i++) {
+    await page.evaluate(() => window.sendWalkingGps(1, 3));
+    await page.clock.runFor(1000);
+  }
+  await expect(progress).toHaveText('1.0');
+  await page.clock.fastForward(20000);
+  await page.clock.runFor(1500);
+  await expect(sheet).toHaveCount(0);
+  for (let i=0; i<6; i++) {
+    await page.evaluate(n => window.sendWalkingGps(n, 3), 2+i);
+    await page.clock.runFor(1100);
+  }
+  await expect(progress).toHaveText('7.0');
+  await page.clock.fastForward(20000);
+  await page.clock.runFor(1500);
+  await expect(sheet).toHaveAttribute('data-phase', 'confirm');
 });
 
 test('E8: a replacement ending at a different destination is rejected', async ({ page }) => {
@@ -2108,4 +2127,28 @@ test('E8: a replacement ending at a different destination is rejected', async ({
   await expect.poll(() => requests).toBeGreaterThan(0);
   await page.clock.runFor(1000);
   expect(await snapshot()).toEqual(before);
+});
+
+test('compass bursts and repeated GPS at the start allow directed steps without a render loop', async ({ page }) => {
+  const errors = [];
+  page.on('console', message => {
+    if (message.text().includes('Maximum update depth exceeded')) errors.push(message.text());
+  });
+  await setup(page, 120, true, true, null, false, true, null, true);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  for (let i=0; i<3; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3));
+    await page.clock.runFor(1000);
+  }
+  for (let i=0; i<8; i++) {
+    await page.evaluate(() => {
+      for (let j=0; j<30; j++) window.compass(j%2);
+      window.compass(0);
+      window.walkCycle(false);
+    });
+    await page.clock.runFor(600);
+  }
+  expect(Number(await page.getByTestId('step-diagnostic-progress').textContent())).toBeGreaterThan(3);
+  await expect(page.locator('.rng-walk-sheet')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

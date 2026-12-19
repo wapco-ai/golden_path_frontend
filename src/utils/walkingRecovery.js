@@ -27,7 +27,15 @@ export function isCurrentDeparture(tracker, episode, estimated) {
 
 export function walkingSourcesExpired(trusted, gpsTimestamp, drTimestamp, now, maxAge) {
   return Number.isFinite(trusted?.timestamp) && !isFresh(trusted.timestamp, now, maxAge)
-    && !isFresh(gpsTimestamp, now) && !isFresh(drTimestamp, now);
+    && !isFresh(gpsTimestamp, now, maxAge) && !isFresh(drTimestamp, now, maxAge);
+}
+
+// A single intermittent fix must not re-arm an acknowledged warning.
+export function reviewRecovery(previous, timestamp, maxAge) {
+  if (!Number.isFinite(timestamp)) return null;
+  if (previous && timestamp <= previous.timestamp) return previous;
+  const samples = previous && timestamp - previous.timestamp <= maxAge ? previous.samples + 1 : 1;
+  return { timestamp, samples };
 }
 
 // A replacement must end at the selected destination. A nearby private-area

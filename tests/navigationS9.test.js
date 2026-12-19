@@ -4,7 +4,7 @@ import { walkingDisplay } from '../src/utils/walkingDisplay.js';
 // A5 asserts the approved behavior, including the rendered marker and valid DR.
 // Keep the full scenario checks distinct from the explicitly partial checks.
 import drService, { DR_MAX_ANCHOR_AGE } from '../src/services/AdvancedDeadReckoningService.js';
-import { stepUncertainty, isCurrentDeparture, matchesWalkingDestination, walkingSourcesExpired } from '../src/utils/walkingRecovery.js';
+import { stepUncertainty, isCurrentDeparture, matchesWalkingDestination, walkingSourcesExpired, reviewRecovery } from '../src/utils/walkingRecovery.js';
 import { RouteRequestOwner } from '../src/utils/routeRequestOwner.js';
 import { legalWalkableConnection } from '../src/utils/walkableDr.js';
 import { pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt, walkingResumeEvidence, getWalkingResumePosition } from '../src/utils/rngPause.js';
@@ -960,4 +960,51 @@ test('D12: a nearby endpoint on the other side of a wall cannot announce arrival
     const result = t.gps(n, 5);
     assert.equal(result.arrived, false);
   }
+});
+
+test('A8: lateral GPS jitter around the start yields to sustained steps without rerouting', () => {
+  const t = walk(v19, [[0], [500]], route, openArea);
+  t.gps(0);
+  for (let i=1; i<=12; i++) {
+    const p = t.step(i*.7, 0, 0, { ...point(0, i % 2 ? .9 : 0), accuracy: 3 });
+    assert.equal(p.rerouteFix, undefined);
+    assert.equal(p.drReroute, undefined);
+    if (i===4) assert.ok(t.tracker.along > 2);
+  }
+  assert.equal(t.source(), 'dr');
+  assert.ok(t.tracker.along > 7);
+  for (let i=0; i<3; i++) t.gps(9);
+  assert.equal(t.source(), 'gps');
+});
+
+test('A8: slow forward GPS progress stays authoritative despite small lateral noise', () => {
+  const t = walk(v19, [[0], [500]], route, openArea);
+  t.gps(0);
+  for (let i=1; i<=12; i++) t.step(i*.7, 0, 0, { ...point(i*.4, i%2 ? .9 : 0), accuracy: 3 });
+  assert.equal(t.source(), 'gps');
+  close(t.tracker.along, 4.8);
+});
+
+test('A8: accumulated startup steps cannot cross a closed wall', () => {
+  const t = walk(v19, [[0],[500]], route, [rectangle(-10,-5,1.3,5), rectangle(1.6,-5,500,5)]);
+  t.gps(0);
+  for (let i=1; i<=8; i++) {
+    const p = t.step(i*.7, 0, 0, { ...point(0), accuracy: 3 });
+    assert.ok(t.tracker.along <= 1.3);
+    assert.equal(p.drReroute, undefined);
+    assert.equal(p.arrived, false);
+  }
+});
+
+test('C11: duplicate, intermittent and expired measurements do not rearm the prompt', () => {
+  let run = reviewRecovery(null, 1000, 2000);
+  run = reviewRecovery(run, 1000, 2000);
+  assert.equal(run.samples, 1);
+  run = reviewRecovery(run, 4000, 2000);
+  assert.equal(run.samples, 1);
+  assert.equal(reviewRecovery(run, undefined, 2000), null);
+  for (const t of [4500, 5000]) run = reviewRecovery(run, t, 2000);
+  assert.equal(run.samples, 3);
+  assert.equal(walkingSourcesExpired({timestamp: 1000}, 2000, 3000, 5001, 2000), true);
+  assert.equal(walkingSourcesExpired({timestamp: 1000}, 2000, 3000, 5000, 2000), false);
 });
