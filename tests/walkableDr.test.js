@@ -520,3 +520,30 @@ test('two physical passages consume one grant each and keep the guide moving',()
   }
   assert.ok(tracker.along>24);
 });
+
+test('single-floor guide steps can certify a door on server segment zero',()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:false});
+  const routeSteps=[
+    {type:'stepStart',floor:0,segmentId:0,routeM:0},
+    {...passage,segmentId:0},
+    {type:'stepArriveDestination',floor:0,segmentId:0,routeM:1}
+  ];
+  const steps=[
+    {type:'stepPassDoor',fromM:0,toM:.1,routeStep:routeSteps[1]},
+    {type:'stepArriveDestination',fromM:.1,toM:1,routeStep:routeSteps[2]}
+  ];
+  for (const allow of [true,false]) {
+    const walkableAreas=snapshot(allow?[grant]:[]);
+    const tracker=new NavigationProgressTracker();
+    let currentStep=0;
+    for(let i=1;i<=19;i++){
+      const now=100000+i*600;
+      const result=tracker.update({coordinates:route,steps,routeSteps,currentStep,context:'route|0|0',
+        mode:'walk',floor:0,now,walkableAreas,measurement:{...raw(0,i*.7,0),timestamp:now,
+          positionTimestamp:now,distanceSinceAnchor:i*.7,accuracy:3,trusted:true,source:'dead_reckoning'}});
+      currentStep=result.nextStep;
+    }
+    assert.equal(tracker.passedDoors,allow?1:0);
+    assert.equal(tracker.along>10,allow);
+  }
+});
