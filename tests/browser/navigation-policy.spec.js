@@ -7,7 +7,7 @@ import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationO
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false, navDebug = false) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
@@ -176,7 +176,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     });
     await page.evaluate(() => { window.location.hash = '#/rng'; });
   } else {
-    await page.goto(stepTest ? '/?step-test=1#/rng' : '/#/rng');
+    await page.goto(navDebug ? '/?step-test=1&nav-debug=1#/rng' : stepTest ? '/?step-test=1#/rng' : '/#/rng');
   }
   if (entrance?.freezeClock) {
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
@@ -1038,13 +1038,13 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false) {
+async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false) {
   const calls = [];
   await setup(page, 120, false, true, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
     gps_progress_accuracy_m: 10, manual_accuracy_m: 10, reroute_distance_m: 15,
     route_window_m: 6, drift_per_meter: 0.3, ...limits
-  }, failFirstAreas);
+  }, failFirstAreas, navDebug);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
   await page.route('**/api/v1/routing/route', async route => {
     const body = route.request().postDataJSON();
@@ -2173,7 +2173,12 @@ test('DR retries a lost walkable snapshot, follows a retreat and reroutes once o
   page.on('response', r => {
     if (r.url().includes('/routing/walkable-areas?')) responses.push(r.status());
   });
-  const calls = await recoveryTrip(page, {}, null, true);
+  const diagnostics = new Set();
+  page.on('console', message => {
+    const line=message.text();
+    if(line.startsWith('[GP-NAV] ')) diagnostics.add(JSON.parse(line.slice('[GP-NAV] '.length)).event);
+  });
+  const calls = await recoveryTrip(page, {}, null, true, true);
   await page.clock.runFor(2500);
   await expect.poll(() => responses).toContain(200);
   const progress = page.getByTestId('step-diagnostic-progress');
@@ -2186,4 +2191,7 @@ test('DR retries a lost walkable snapshot, follows a retreat and reroutes once o
   await expect.poll(() => calls.length).toBe(1);
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
   expect(calls[0].origin.lon).toBeGreaterThan(59.6152);
+  await expect.poll(() => ['geometry.failed','geometry.ready','sensor.event','walking.decision',
+    'dr.departureBlocked','dr.departureEligible','reroute.request','reroute.response','reroute.committed']
+    .filter(event => !diagnostics.has(event))).toEqual([]);
 });
