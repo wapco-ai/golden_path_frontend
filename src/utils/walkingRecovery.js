@@ -3,6 +3,7 @@ import { ambiguousProjection } from './walkingMotion.js';
 import { getPointFloor, normalizeFloor } from './floors.js';
 import { legalWalkableConnection, legalRouteInterval } from './walkableDr.js';
 import { haversineMeters } from './routeSegments.js';
+import { isFresh } from './locationQuality.js';
 
 // Preserve independent GPS/DR quality gates. Treat a source switch at the
 // same departure as one request until a confirmed return or cooldown.
@@ -22,6 +23,38 @@ export function stepUncertainty(accuracy, distance, policy) {
 export function isCurrentDeparture(tracker, episode, estimated) {
   return episode != null && (estimated ? tracker.drDeparture === episode
     : tracker.walkDeparture?.since === episode);
+}
+
+export function walkingSourcesExpired(trusted, gpsTimestamp, drTimestamp, now, maxAge) {
+  return Number.isFinite(trusted?.timestamp) && !isFresh(trusted.timestamp, now, maxAge)
+    && !isFresh(gpsTimestamp, now) && !isFresh(drTimestamp, now);
+}
+
+// A replacement must end at the selected destination. A nearby private-area
+// endpoint remains supported when the server explicitly identifies it.
+export function matchesWalkingDestination(geo, steps, destination, policy) {
+  if (!geo || !steps?.length || !destination) return false;
+  const last = steps.at(-1);
+  const floor = getPointFloor(destination);
+  if (floor === null || getPointFloor(last, geo.properties?.floor) !== floor) return false;
+  const nearby = geo.properties?.nearbyDestination;
+  if (nearby && !destination.privateArea) return false;
+  if (destination.privateArea && (nearby || !Array.isArray(destination.coordinates))) {
+    const reportedId = nearby?.areaId ?? geo.properties?.destination?.areaId;
+    return reportedId == null || String(reportedId) === String(destination.areaId);
+  }
+  const expected = destination.coordinates;
+  const lines = geo.geometry?.coordinates;
+  const end = geo.geometry?.type === 'MultiLineString' ? lines?.at(-1)?.at(-1) : lines?.at(-1);
+  if (!Array.isArray(expected) || !isNavigationGeo({ lat: expected[0], lng: expected[1] })
+    || !Array.isArray(end) || !isNavigationGeo({ lat: end[1], lng: end[0] })) return false;
+  const reported = geo.properties?.destination;
+  const accessId = destination.door?.accessId;
+  const areaId = destination.door?.selectedAreaId ?? destination.areaId;
+  if (accessId != null && reported?.accessId != null && accessId !== reported.accessId) return false;
+  if (accessId != null && reported?.areaId != null && areaId !== reported.areaId) return false;
+  const tolerance = Math.min(policy.reroute_distance_m, Math.max(policy.route_window_m, policy.gps_progress_accuracy_m));
+  return Number.isFinite(tolerance) && haversineMeters(end, [expected[1], expected[0]]) <= tolerance;
 }
 
 // Match a late response to the most recent validated observation. Never use a

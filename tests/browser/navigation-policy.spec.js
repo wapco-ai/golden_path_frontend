@@ -2034,7 +2034,7 @@ for (const scenario of ['distant', 'weak', 'missing', 'gps-lost', 'fresh', 'expi
     await page.clock.fastForward(scenario === 'expired' ? 1001000 : 8000);
     if (scenario === 'distant') await gps(0, 3, 1200);
     if (scenario === 'weak') await gps(7, 18);
-    if (scenario === 'fresh') await gps(9, 3);
+    if (scenario === 'fresh') for (let i = 0; i < 3; i++) await gps(9, 3);
     await page.evaluate(() => {
       navigator.geolocation.getCurrentPosition = (_ok, fail) => fail({code: 2});
     });
@@ -2066,3 +2066,45 @@ for (const scenario of ['distant', 'weak', 'missing', 'gps-lost', 'fresh', 'expi
     await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', 'gps');
   });
 }
+
+test('C11: expired walking sources request position review', async ({ page }) => {
+  await setup(page, 120, false, true, null, false, true, null, true);
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
+  for (let i = 0; i < 3; i++) {
+    await page.evaluate(() => window.sendWalkingGps(0, 3));
+    await page.clock.runFor(1100);
+  }
+  const progress = page.getByTestId('step-diagnostic-progress');
+  const before = await progress.textContent();
+  await page.clock.runFor(25000);
+  await expect(page.locator('.rng-walk-sheet')).toHaveAttribute('data-phase', 'confirm');
+  await expect(progress).toHaveText(before);
+});
+
+test('E8: a replacement ending at a different destination is rejected', async ({ page }) => {
+  await recoveryTrip(page, { gps_progress_accuracy_m: 5 });
+  let requests = 0;
+  await page.route('**/api/v1/routing/route', async route => {
+    const body = route.request().postDataJSON();
+    requests++;
+    const coordinates = [[body.origin.lon, body.origin.lat],
+      [body.destination.lon + 0.001, body.destination.lat]];
+    await route.fulfill({ json: {
+      geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
+      steps: coordinates.map(([lon, lat], index) => ({ type: index ? 'stepArriveDestination' : 'stepStart',
+        floor: 0, routeM: index, coord: { lat, lon } }))
+    } });
+  });
+  const snapshot = () => page.evaluate(() => [sessionStorage.routeGeo, sessionStorage.routeSteps, sessionStorage.destination]);
+  const before = await snapshot();
+  const send = async (n, east) => {
+    await page.clock.runFor(1600);
+    await page.evaluate(([n, east]) => window.sendWalkingGps(n, 3, east), [n, east]);
+    await page.clock.runFor(100);
+  };
+  for (let n = 0; n <= 24; n += 3) await send(n, 11);
+  for (const n of [26, 28, 30]) await send(n, 16);
+  await expect.poll(() => requests).toBeGreaterThan(0);
+  await page.clock.runFor(1000);
+  expect(await snapshot()).toEqual(before);
+});
