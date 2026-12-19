@@ -226,7 +226,11 @@ export const getNavigationProgress = (geo, steps, currentStep, routeCoordinates,
   // Along-route evidence alone cannot confirm a doorway or floor transfer.
   if ((current.type === 'stepPassDoor' || next.type === 'stepChangeFloor')
     && projection.lateralDistanceM > getNavigationPolicy().arrival_radius_m) return unchanged;
-  const boundary = getStepStartRouteM(next, routeCoordinates);
+  // A transfer starts its own segment at zero. From the preceding walking
+  // segment, its boundary is the end of the current route geometry.
+  const boundary = next.type === 'stepChangeFloor' && current.segmentId != null
+    && next.segmentId != null && current.segmentId !== next.segmentId
+    ? 1 : getStepStartRouteM(next, routeCoordinates);
   const passed = boundary !== null
     && projection.alongDistanceM >= boundary * projection.totalDistanceM - 5;
   const nextCoordinate = getStepPreview(next, routeCoordinates, currentStep + 1).coordinates[0];

@@ -45,6 +45,25 @@ function init({ signed, scenario }) {
 // A straight surveyed-length fixture isolates progress from the user's choice of test endpoint.
 function walkingRoute({lat,lon,floor},dest) {
   const end=lat+60/111195;
+  if (floor !== dest.floor) {
+    const landing=lat+30/111195;
+    const first=[[lon,lat],[lon,landing]];
+    const last=[[lon,landing],[lon,end]];
+    const geo={type:'Feature',geometry:{type:'MultiLineString',coordinates:[first,last]},
+      properties:{multifloor:true,durationSeconds:70,distanceMeters:60,segments:[
+        {id:0,kind:'walk',floor,geometry:{type:'LineString',coordinates:first},duration_s:25,distance_m:30},
+        {id:1,kind:'elevator',floor,fromFloor:floor,toFloor:dest.floor,geometry:null,duration_s:20,distance_m:0},
+        {id:2,kind:'walk',floor:dest.floor,geometry:{type:'LineString',coordinates:last},duration_s:25,distance_m:30}
+      ]}};
+    const steps=[
+      {type:'stepStart',segmentId:0,floor,coord:{lat,lon},routeM:0,instruction:'شروع حرکت'},
+      {type:'stepChangeFloor',segmentId:1,floor,fromFloor:floor,toFloor:dest.floor,connectorId:7,
+        coord:{lat:landing,lon},coordinates:[[landing,lon],[landing,lon]],duration_s:20,instruction:'تغییر طبقه با آسانسور'},
+      {type:'stepStart',segmentId:2,floor:dest.floor,coord:{lat:landing,lon},routeM:0,instruction:'ادامه مسیر'},
+      {type:'stepArriveDestination',segmentId:2,floor:dest.floor,coord:{lat:end,lon},routeM:1,instruction:'رسیدن به'}
+    ];
+    return {geo,steps,distanceMeters:60,durationSeconds:70,alternatives:[]};
+  }
   const geo={type:'Feature',geometry:{type:'LineString',coordinates:[[lon,lat],[lon,end]]},properties:{floor,durationSeconds:50,distanceMeters:60}};
   const steps=[{type:'stepStart',coord:{lat,lon},floor,routeM:0,instruction:'شروع حرکت'},
     {type:'stepArriveDestination',coord:{lat:end,lon},floor:dest.floor,routeM:1,instruction:'رسیدن به'}];
