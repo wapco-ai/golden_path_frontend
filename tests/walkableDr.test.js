@@ -280,3 +280,101 @@ test('S6: touching areas are not traversable without a verified door, even on th
   assert.equal(legalRouteInterval(line,0,1,[[rect(-2,-2,.2,5)],[rect(.4,-2,2,5)]],doors),false);
   assert.equal(check(geo(0,0),raw(.8,0,90),null,.8,line,0,doors),null);
 });
+
+for (const gps of [true, false]) {
+  test('physical retreat with 35 degree compass bias stays on the same leg gps=' + gps, () => {
+    setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY, gps_enabled:gps});
+    const tracker = new NavigationProgressTracker();
+    const steps = [{type:'stepStart',routeM:0,floor:0},{type:'stepArriveDestination',routeM:1,floor:0}];
+    const anchor = {...geo(0,0),timestamp:100000,accuracy:2};
+    let now=anchor.timestamp, walked=0;
+    const update = sample => tracker.update({coordinates:route,steps,currentStep:0,context:'walk',mode:'walk',floor:0,now,
+      walkableAreas:[[rect(-30,-10,30,110)]], measurement:gps?null:sample,
+      gpsWalk:gps?{anchor,dr:sample,distance:walked,stepTimestamp:sample?.timestamp}:null});
+    update(null);
+    const step = (x,y,heading) => {
+      now+=600; walked+=.7;
+      const p=update({...geo(x,y),heading,accuracy:2,trusted:true,source:'dead_reckoning',
+        timestamp:now,positionTimestamp:now,distanceSinceAnchor:walked});
+      assert.equal(p.arrived,false);
+      assert.equal(p.drReroute,undefined);
+    };
+    for(let i=1;i<=20;i++) step(0,i*.7,0);
+    const before=tracker.along;
+    for(let i=1;i<=6;i++){
+      step(.4*i,14-.57*i,145);
+      if(i<3) assert.equal(tracker.along,before);
+    }
+    assert.ok(tracker.along<before-3);
+    assert.ok(tracker.display.geo.lat<geo(0,11).lat);
+    for(let i=7;i<=17;i++) step(.4*i,14-.57*i,145);
+    assert.equal(tracker.display.matched,false);
+    assert.ok(distance(tracker.display.geo,geo(6.8,4.31))<.1);
+  });
+}
+
+test('drift near a certified entrance approaches the door before crossing',()=>{
+  const areas=[[rect(-5,-5,5,10)],[rect(-5,10,5,25)]];
+  const doors=certifiedRouteDoors([{type:'stepPassDoor',floor:0,doorId:42,routeM:.1,
+    coord:{lon:lng,lat:geo(0,10).lat}}],route,undefined,0);
+  assert.equal(doors.length,1);
+  const start=geo(.6,9.7);
+  const target=raw(.6,10.4,0);
+  const approach=check(start,target,areas,.7,route,9.7,doors);
+  assert.ok(approach?.corrected);
+  assert.ok(distance(approach.geo,geo(0,10))<.05);
+  assert.ok(distance(start,approach.geo)<=.71);
+  const inside=check(approach.geo,raw(0,10.7,0),areas,.7,route,10,doors);
+  assert.ok(inside?.geo.lat>geo(0,10.5).lat);
+  for(const other of [[],[15],[9.9,10]]) {
+    const blocked=check(start,target,areas,.7,route,9.7,other);
+    assert.ok(!blocked || (blocked.geo.lat<geo(0,10).lat && blocked.geo.lng>geo(.5,0).lng));
+  }
+  assert.equal(check(start,target,null,.7,route,9.7,doors),null);
+});
+
+test('a failed access snapshot is retried quickly and a stopped watcher cannot restore access',async t=>{
+  const {watchWalkableAreas}=await import('../src/services/walkableAreasService.js');
+  const original=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;});
+  const seen=[];
+  let calls=0, stop;
+  globalThis.fetch=async (url,{signal})=>{
+    if(++calls===1) throw new TypeError('empty response');
+    const q=new URL(url).searchParams;
+    if(calls===3) stop();
+    return {ok:true,json:async()=>({floor:0,gender:'male',snapshot:q.get('snapshot'),areas:[]})};
+  };
+  t.mock.timers.enable({apis:['setTimeout']});
+  stop=watchWalkableAreas(0,'male',a=>seen.push(a));
+  t.after(()=>stop());
+  const settle=()=>new Promise(resolve=>setImmediate(resolve));
+  await settle();
+  assert.deepEqual(seen,[null]);
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.deepEqual(seen,[null,[]]);
+  t.mock.timers.tick(15000);
+  await settle();
+  t.mock.timers.tick(30000);
+  assert.equal(calls,3);
+  assert.deepEqual(seen,[null,[]]);
+});
+
+test('verified perpendicular steps release the marker before rerouting is safe',()=>{
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:true});
+  const tracker=new NavigationProgressTracker();
+  const steps=[{type:'stepStart',routeM:0,floor:0},{type:'stepArriveDestination',routeM:1,floor:0}];
+  const anchor={...geo(0,0),timestamp:100000,accuracy:3};
+  for(let i=0;i<=4;i++){
+    const now=100000+i*600;
+    const dr=i ? {...geo(i*.7,0),timestamp:now,heading:90,trusted:true,accuracy:4} : null;
+    const p=tracker.update({coordinates:route,steps,currentStep:0,context:'walk',mode:'walk',floor:0,now,
+      walkableAreas:[[rect(-5,-5,50,110)]], gpsWalk:{anchor,dr,distance:i*.7,stepTimestamp:dr?.timestamp}});
+    assert.equal(p.drReroute,undefined);
+    assert.equal(tracker.along,0);
+    if(i<3) assert.ok(distance(tracker.snappedGeo,anchor)<.01);
+  }
+  assert.equal(tracker.display.matched,false);
+  assert.ok(distance(tracker.display.geo,geo(2.8,0))<.01);
+});

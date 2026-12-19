@@ -16,6 +16,9 @@ const gap = (a, b) => haversineMeters([a.lng, a.lat], [b.lng, b.lat]);
 const STATIONARY_RADIUS_M = .5;
 const STATIONARY_TIME_MS = 2000;
 const STATIONARY_STEPS = 3;
+// Only permit a wider heading error on verified ground. Backtracking also
+// requires measured retreat in the local window and a stable step course.
+const reverseLimit = policy => 180 - Math.min(45, policy.heading_tolerance_deg);
 
 // Tracks observations on a server-provided line; never builds or edits route geometry.
 export class NavigationProgressTracker {
@@ -112,7 +115,7 @@ export class NavigationProgressTracker {
           const reverse = before !== null && this.along < before && ((progress.walkingFix
             && (before - this.along > getNavigationPolicy().route_window_m
               || (Number.isFinite(prior?.heading) && headingDifference(prior.heading, tangent) >= 150)))
-            || (Number.isFinite(dr?.heading) && headingDifference(dr.heading, tangent) >= 150));
+            || (Number.isFinite(dr?.heading) && headingDifference(dr.heading, tangent) >= reverseLimit(getNavigationPolicy())));
           const stationary = before !== null && Math.abs(this.along - before) < .25;
           this.display.heading = (stationary || !this.display.matched) && Number.isFinite(prior?.heading)
             ? prior.heading : reverse ? (tangent + 180) % 360 : tangent;
@@ -194,12 +197,16 @@ export class NavigationProgressTracker {
     let turn = null, reverse = null;
     if (known && difference > policy.heading_tolerance_deg && point?.trusted && !point.bridged) {
       turn = upcomingTurn(coordinates, this.along, bearing, point, heading, pending, policy);
-      if (!turn && difference >= 150 && this.along > 0) {
+      const reverseThreshold = this.geometrySample === point && !point.routeConstrained
+        ? reverseLimit(policy) : 150;
+      if (!turn && difference >= reverseThreshold && this.along > 0) {
         const back = projectPointOnRoute([point.lng, point.lat], coordinates, {
           minAlong: Math.max(0, this.along - pending - 1), maxAlong: this.along
         });
         if (back && back.lateralDistanceM <= policy.route_window_m && back.alongDistanceM < this.along - .05
-          && headingDifference(heading, back.heading) >= 150) reverse = back;
+          && headingDifference(heading, back.heading) >= reverseThreshold
+          && (difference >= 150 || (this.along - back.alongDistanceM >= pending * .5
+            && this.along - back.alongDistanceM <= pending + .12))) reverse = back;
       }
     }
     if (!known || (difference > policy.heading_tolerance_deg && !turn && !reverse)) {
@@ -589,9 +596,15 @@ export class NavigationProgressTracker {
     const nearest = projectPointOnRoute([point.lng, point.lat], coordinates);
     // A lateral course can move the marker even when it cannot advance the
     // current instruction. Preserve reverse-walking protection on the line.
-    if (nearest && nearest.lateralDistanceM > Math.min(5, policy.marker_snap_m)
-      && this.drCourse.samples >= heading_recovery_samples
-      && headingDifference(heading, nearest.heading) <= 90) {
+    const verified = this.geometrySample === point && !point.routeConstrained;
+    const angle = nearest && headingDifference(heading, nearest.heading);
+    // Display confirmed cross-track steps on verified ground without
+    // granting them progress or relaxing the reroute uncertainty check.
+    const lateral = verified && angle >= 75 && angle <= 105;
+    const release = Math.min(5, policy.marker_snap_m,
+      lateral ? policy.step_length_m * (heading_recovery_samples - 1) : Infinity);
+    if (nearest && nearest.lateralDistanceM > release
+      && this.drCourse.samples >= heading_recovery_samples && (angle <= 90 || verified)) {
       this.drOffset = { lat: point.lat, lng: point.lng };
       this.snappedGeo = this.drOffset;
       this.walkIssue = null;
