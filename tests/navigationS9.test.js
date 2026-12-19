@@ -1,12 +1,13 @@
+import { walkingDisplay } from '../src/utils/walkingDisplay.js';
 // S9 scenario checks using existing navigation components.
 // [partial] means the scenario still needs some acceptance evidence (see S9 audit).
 // A5 asserts the approved behavior, including the rendered marker and valid DR.
 // Keep the full scenario checks distinct from the explicitly partial checks.
 import drService, { DR_MAX_ANCHOR_AGE } from '../src/services/AdvancedDeadReckoningService.js';
-import { stepUncertainty, isCurrentDeparture } from '../src/utils/walkingRecovery.js';
+import { stepUncertainty, isCurrentDeparture, matchesWalkingDestination, walkingSourcesExpired } from '../src/utils/walkingRecovery.js';
 import { RouteRequestOwner } from '../src/utils/routeRequestOwner.js';
 import { legalWalkableConnection } from '../src/utils/walkableDr.js';
-import { pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt } from '../src/utils/rngPause.js';
+import { pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt, walkingResumeEvidence, getWalkingResumePosition } from '../src/utils/rngPause.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
@@ -798,4 +799,165 @@ test('B15 [partial] poor GPS cannot calibrate stride', () => {
   }
   assert.equal(dr.calibrated,true);
   close(dr.stepLengthMeters,.7,.01);
+});
+
+
+test('F5: paused walking requires independent consistent accurate fixes', () => {
+  const evidence = walkingResumeEvidence(100000);
+  const fix = (n, timestamp, accuracy = 3) => ({ ...point(n), timestamp, accuracy });
+  evidence.push(fix(9, 100000), 0);
+  assert.equal(evidence.read(100000).confirmed, null);
+  evidence.push(fix(9, 101000), 0);
+  evidence.push(fix(9, 101000), 0);
+  evidence.push(fix(9, 102000, 25), 0);
+  evidence.push(fix(9, 103000), 0);
+  evidence.push(fix(9, 104000), 0);
+  assert.equal(evidence.read(104000).confirmed, null);
+  evidence.push(fix(9, 105000), 0);
+  assert.equal(evidence.read(105000).confirmed.timestamp, 105000);
+  assert.equal(evidence.read(120000).confirmed, null);
+});
+
+test('F5: paused walking rejects inconsistent positions and floor changes', () => {
+  const evidence = walkingResumeEvidence(100000);
+  for (const [n, ts, floor] of [[1,101000,0],[50,102000,0],[50,103000,1]]) {
+    evidence.push({ ...point(n), timestamp: ts, accuracy: 3 }, floor);
+  }
+  assert.equal(evidence.read(103000).confirmed, null);
+});
+
+test('E8: replacement must keep the selected destination and floor', () => {
+  const destination = { coordinates: [point(100).lat, point(100).lng], floor: 0,
+    door: { accessId: 7, selectedAreaId: 12 } };
+  const geo = n => ({ geometry: { type: 'LineString', coordinates: line([[0], [n]]) }, properties: { floor: 0 } });
+  const steps = [{ type: 'stepStart', floor: 0 }, { type: 'stepArriveDestination', floor: 0 }];
+  assert.equal(matchesWalkingDestination(geo(100), steps, destination, v19), true);
+  assert.equal(matchesWalkingDestination(geo(200), steps, destination, v19), false);
+  assert.equal(matchesWalkingDestination(geo(100), [...steps.slice(0,1), { ...steps[1], floor: 1 }], destination, v19), false);
+  assert.equal(matchesWalkingDestination({ ...geo(100), properties: { floor: 0, destination: { accessId: 8, areaId: 12 } } }, steps, destination, v19), false);
+  assert.equal(matchesWalkingDestination({ ...geo(100), properties: { floor: 0, nearbyDestination: {} } }, steps, destination, v19), false);
+});
+
+test('C11: request review only when the trusted reference and both sources expire', () => {
+  const trusted = { timestamp: 100000 };
+  assert.equal(walkingSourcesExpired(trusted, 120000, null, 130000, 15000), false);
+  assert.equal(walkingSourcesExpired(trusted, null, 125000, 130000, 15000), false);
+  assert.equal(walkingSourcesExpired(trusted, 105000, 106000, 130000, 15000), true);
+  assert.equal(walkingSourcesExpired(null, null, null, 130000, 15000), false);
+});
+
+test('F5: walking resume watcher releases resources on confirmation and abort', async () => {
+  let onFix, cleared = [];
+  const geo = { watchPosition(fn) { onFix = fn; return 0; }, clearWatch(id) { cleared.push(id); } };
+  const controller = new AbortController();
+  const promise = getWalkingResumePosition(controller.signal, 0, geo);
+  const now = Date.now();
+  const send = timestamp => onFix({ timestamp, coords: { latitude: lat, longitude: lng, accuracy: 3 } });
+  send(now + 1);
+  send(now + 1);
+  send(now + 2);
+  send(now + 3);
+  assert.equal((await promise).accuracy, 3);
+  assert.deepEqual(cleared, [0]);
+  const canceled = new AbortController();
+  const pending = getWalkingResumePosition(canceled.signal, 0, geo);
+  canceled.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
+  assert.deepEqual(cleared, [0, 0]);
+});
+
+test('E8: private area may use its reported nearby entrance without changing identity', () => {
+  const geo = { geometry: { type: 'LineString', coordinates: line([[0], [100]]) },
+    properties: { floor: 0, nearbyDestination: { areaId: 12 } } };
+  const steps = [{ floor: 0 }];
+  const privateArea = { privateArea: true, areaId: 12, floor: 0 };
+  assert.equal(matchesWalkingDestination(geo, steps, privateArea, v19), true);
+  assert.equal(matchesWalkingDestination(geo, steps, { ...privateArea, areaId: 13 }, v19), false);
+});
+
+test('A11: repeated old GPS observations cannot move the tracker', () => {
+  const t = walk();
+  t.gps(3);
+  const along = t.tracker.along;
+  const stamp = t.tracker.walkGpsTimestamp;
+  for (let i = 0; i < 10; i++) t.wait(1000);
+  assert.equal(t.tracker.walkGpsTimestamp, stamp);
+  close(t.tracker.along, along);
+});
+
+test('A8: stationary GPS near a walking user cannot override step progress', () => {
+  const t = walk(v19, [[0], [500]], route, openArea);
+  for (let i = 1; i <= 30; i++) {
+    t.step(i * .7, 0, 0, { ...point(0), accuracy: 3 });
+  }
+  assert.ok(t.tracker.along > 15);
+  assert.equal(t.source(), 'dr');
+  assert.equal(t.tracker.drDeparture, null);
+});
+
+test('B14: GPS disabled and unavailable GPS both permit valid directed steps', () => {
+  const results = [true, false].map(gps_enabled => {
+    const t = walk({ ...v19, gps_enabled }, [[0], [500]], route, openArea);
+    for (let i = 1; i <= 20; i++) t.step(i * .7);
+    return t.tracker.along;
+  });
+  assert.ok(results.every(n => n > 10));
+  close(results[0], results[1], .1);
+});
+
+for (const offset of [-3, 0, 3]) {
+  test('C1-C3: recovery confirms a fresh track before changing progress, offset=' + offset, () => {
+    const t = walk(v19, [[0], [500]], route, openArea);
+    for (let i = 1; i <= 20; i++) t.step(i * .7);
+    const before = t.tracker.along;
+    for (let i = 0; i < 2; i++) {
+      assert.equal(t.gps(14 + offset).walkingFix, undefined);
+      close(t.tracker.along, before);
+    }
+    assert.ok(t.gps(14 + offset).walkingFix);
+    close(t.tracker.along, 14 + offset);
+  });
+}
+
+test('C5: recovery updates the step on the same segment after a long outage', () => {
+  const steps = [
+    { type: 'stepStart', fromM: 0, segmentId: 1, floor: 0 },
+    { type: 'stepGoStraight', fromM: .1, segmentId: 1, floor: 0 },
+    { type: 'stepGoStraight', fromM: .2, segmentId: 1, floor: 0 },
+    { ...end, segmentId: 1 }
+  ];
+  const t = walk(v19, [[0], [500]], steps, openArea);
+  for (let n = 0; n <= 120; n += 3) t.gps(n);
+  t.wait(90000);
+  for (let i = 0; i < 3; i++) t.gps(60);
+  close(t.tracker.along, 60);
+  assert.ok(t.index() >= 1);
+});
+
+test('D4: crossing return legs cannot resolve from one accurate fix', () => {
+  const coordinates = line([[0,0],[30,0],[30,4],[0,4]]);
+  for (const e of [1.5, 2, 2.5])
+    assert.throws(() => resumeStepAt({ ...point(10,e), accuracy: 3 }, route, 0, coordinates));
+});
+
+test('D9-D10: display geometry does not mutate the measurement or route', () => {
+  setNavigationPolicy(v19);
+  const coordinates = line([[0],[100]]);
+  const raw = { ...point(30, 2), accuracy: 3 };
+  const before = structuredClone({ coordinates, raw });
+  const result = walkingDisplay({ raw, coordinates, routeM: .3, steps: route, segmentId: 1, now: 100000 });
+  assert.equal(result.matched, true);
+  close(east(result.geo), 0);
+  assert.deepEqual({ coordinates, raw }, before);
+  const detached = walkingDisplay({ raw, coordinates, routeM: .3, steps: route, segmentId: 1, now: 100000, detached: true });
+  assert.equal(detached.matched, false);
+  assert.deepEqual(detached.geo, { lat: raw.lat, lng: raw.lng });
+});
+
+test('D12: a nearby endpoint on the other side of a wall cannot announce arrival', () => {
+  const t = walk(v19, [[0],[22]], route, [rectangle(-10,-2,25,2)]);
+  for (const n of [0, 3, 6, 9, 12, 15, 18, 21]) {
+    const result = t.gps(n, 5);
+    assert.equal(result.arrived, false);
+  }
 });

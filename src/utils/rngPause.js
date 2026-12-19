@@ -1,5 +1,6 @@
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
-import { validGps, GPS_OPTIONS } from './locationQuality.js';
+import { validGps, GPS_OPTIONS, gpsMeasurement } from './locationQuality.js';
+import { collectFixes } from './startFix.js';
 import { getNavigationProgress, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
 
@@ -25,6 +26,75 @@ export function savePausedNavigation(value) {
 export function getResumePosition(signal, geolocation = navigator.geolocation) {
   if (!getNavigationPolicy().gps_enabled) return Promise.reject(new Error('location'));
   return getCorrectionPosition(signal, geolocation);
+}
+
+// A pause may include real movement. Require independent, consistent fixes
+// before replacing the saved walking position.
+export function walkingResumeEvidence(startedAt) {
+  const buffer = collectFixes();
+  let latest = null;
+  let lastTimestamp = -Infinity;
+  return {
+    reset() {
+      buffer.reset();
+      latest = null;
+    },
+    push(fix, floor) {
+      if (!fix || !Number.isFinite(fix.timestamp) || fix.timestamp <= startedAt || fix.timestamp <= lastTimestamp) return;
+      lastTimestamp = fix.timestamp;
+      if (latest && latest.floor !== floor) buffer.reset();
+      if (!Number.isSafeInteger(floor) || !validGps(fix, fix.accuracy, fix.timestamp, fix.timestamp)
+        || fix.accuracy > getNavigationPolicy().gps_progress_accuracy_m) {
+        buffer.reset();
+        latest = null;
+        return;
+      }
+      latest = { ...fix, floor };
+      buffer.push(latest);
+    },
+    read(now = Date.now()) {
+      const { best } = buffer.read(now);
+      return { latest, confirmed: best };
+    }
+  };
+}
+
+export function getWalkingResumePosition(signal, floor, geolocation = navigator.geolocation) {
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now();
+    const evidence = walkingResumeEvidence(startedAt);
+    let watchId;
+    let previous = null;
+    let settled = false;
+    const finish = (error, fix) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abort);
+      if (watchId != null) geolocation?.clearWatch(watchId);
+      if (error) reject(error); else resolve(fix);
+    };
+    const abort = () => finish(new DOMException('Aborted', 'AbortError'));
+    const timer = setTimeout(() => finish(new Error('location')), GPS_OPTIONS.timeout + 1000);
+    if (signal.aborted) return abort();
+    if (!geolocation?.watchPosition) return finish(new Error('location'));
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      watchId = geolocation.watchPosition(position => {
+        if (settled) return;
+        const fix = gpsMeasurement(position, previous);
+        if (!fix) {
+          if (position?.timestamp > (previous?.timestamp ?? -Infinity)) evidence.reset();
+          return;
+        }
+        previous = fix;
+        evidence.push(fix, floor);
+        const { confirmed } = evidence.read();
+        if (confirmed) finish(null, confirmed);
+      }, () => finish(new Error('location')), GPS_OPTIONS);
+      if (settled && watchId != null) geolocation.clearWatch(watchId);
+    } catch { finish(new Error('location')); }
+  });
 }
 
 // Triggered only by an explicit "use GPS" action. Like manual GPS selection at
