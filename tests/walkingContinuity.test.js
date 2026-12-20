@@ -796,3 +796,131 @@ test('DR and GPS use closely spaced doors omitted from the instructions and stop
     }
   }
 });
+
+// Field regression: 14:20:26, 40 steady strides, 53.87 m lateral distance
+// and 60.33 m accumulated uncertainty. Reconstruct the course in open space.
+const liveGround = (eastLimit=110) => normalizeWalkableAreas({floor:0, doors:[], areas:[
+  {type:'Polygon',areaId:1,coordinates:[line([[-10,-10],[-10,eastLimit],[260,eastLimit],[260,-10],[-10,-10]])]}
+]});
+
+for (const gps_enabled of [true,false]) {
+  test('sustained legal departure retains full uncertainty, GPS='+gps_enabled,()=>{
+    const policy={...corridorPolicy,gps_enabled};
+    setNavigationPolicy(policy);
+    const tracker=new NavigationProgressTracker();
+    const areas=liveGround(), coordinates=line([[0],[240]]);
+    const now=100000;
+    const start=point(100,25.87);
+    tracker.reset(100/240,139.77);
+    tracker.snappedGeo=start;
+    tracker.walkDistance=139.77;
+    let first=null;
+    for(let i=1;i<=40;i++) {
+      const timestamp=now+i*200, distance=139.77+i*.7;
+      const dr={...point(100,25.87+i*.7),trusted:true,heading:90,timestamp,positionTimestamp:timestamp,
+        accuracy:gps_enabled?10+distance*.3:10,distanceSinceAnchor:distance,source:'dead_reckoning'};
+      const p=tracker.update({coordinates,steps:route,currentStep:0,context:'field',mode:'walk',floor:0,
+        now:timestamp,walkableAreas:areas,measurement:gps_enabled?null:dr,
+        gpsWalk:gps_enabled?{distance,dr,stepTimestamp:timestamp}:null});
+      if (p.drReroute) first??=i;
+      if (i===40) {
+        assert.ok(p.drReroute);
+        close(east(p.drReroute),53.87);
+        close(p.drReroute.accuracy,60.33);
+        assert.equal(p.arrived,false);
+      }
+    }
+    assert.ok(first>15);
+  });
+
+  test('a valid translated course beyond a wall and live exit can reroute, GPS='+gps_enabled,()=>{
+    for (const allowed of [false,true]) {
+      const door={doorId:40,accessId:70,floor:0,fromAreaId:1,toAreaId:2,point:line([[.98,4.2]])[0]};
+      const areas=normalizeWalkableAreas({floor:0,doors:allowed?[door]:[],areas:[[-110,4.2],[4.2,80]]
+        .map(([l,h],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[-5,l],[-5,h],[1,h],[1,l],[-5,l]])]}))});
+      const t=walk({...corridorPolicy,gps_enabled},[[0,0],[0,-100]],route,areas,[]);
+      for(let i=1;i<=20;i++) assert.equal(t.step(.7*i,0,0).drReroute,undefined);
+      let requested=false;
+      for(let i=1;i<=100;i++){
+        const p=t.step(14,i*.7,90);
+        if (p.drReroute) {
+          requested=true;
+          assert.ok(east(p.drReroute)>15);
+          assert.ok(north(p.drReroute)<1);
+          assert.ok(p.preserveDr);
+        }
+      }
+      assert.equal(requested,allowed);
+      assert.equal(t.tracker.passedDoors,0);
+    }
+  });
+}
+
+test('ambiguous parallel legs request review without a speculative route',()=>{
+  const t=walk(corridorPolicy,[[0],[200],[200,40],[0,40]],route,liveGround());
+  let review=false;
+  for(let i=1;i<=29;i++) assert.equal(t.step(0,i*.7,90).drReroute,undefined);
+  for(let i=1;i<=40;i++) {
+    assert.equal(t.step(i*.7,20.3,0).drReroute,undefined);
+    review ||= t.tracker.reviewDeparture;
+  }
+  assert.equal(review,true);
+  for(let i=1;i<=29;i++) assert.equal(t.step(28,20.3-i*.7,270).drReroute,undefined);
+  assert.equal(t.tracker.drEvidence,null);
+  assert.equal(t.tracker.reviewDeparture,false);
+});
+
+test('alternate access to the same pair does not consume the planned door',()=>{
+  const geometry=[[-10,10],[10,100]].map(([a,b],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[line([[a,-5],[a,90],[b,90],[b,-5],[a,-5]])]}));
+  const planned={type:'stepPassDoor',segmentId:1,doorId:1,accessId:2,floor:0,fromAreaId:1,toAreaId:2,
+    routeM:.1,coord:{lon:lng,lat:point(10).lat}};
+  const doors=[{...planned,point:line([[10,0]])[0]},
+    {...planned,doorId:3,accessId:4,point:line([[10,7]])[0]}];
+  const areas=normalizeWalkableAreas({floor:0,areas:geometry,doors});
+  const t=walk(corridorPolicy,[[0],[100]],route,areas,[planned]);
+  for(let i=1;i<=10;i++) t.step(0,.7*i,90);
+  for(let i=1;i<=15;i++) t.step(i*.7,7,0);
+  assert.equal(t.tracker.passedDoors,0);
+  assert.equal(t.tracker.alternateCrossing,true);
+  assert.equal(t.tracker.pendingDoor.accessId,2);
+});
+
+test('recent alternate door shortens confirmation only for the current snapshot',()=>{
+  for (const refresh of [true,false]) {
+    const geometry=[[-5,16.5],[16.5,80]].map(([lo,hi],i)=>({type:'Polygon',areaId:i+1,
+      coordinates:[line([[-5,lo],[-5,hi],[100,hi],[100,lo],[-5,lo]])]}));
+    const grant={doorId:40,accessId:70,floor:0,fromAreaId:1,toAreaId:2,point:line([[0,16.5]])[0]};
+    const snapshot=doors=>normalizeWalkableAreas({floor:0,areas:geometry,doors});
+    const areas=snapshot([grant]), revoked=snapshot([]);
+    setNavigationPolicy(corridorPolicy);
+    const tracker=new NavigationProgressTracker();
+    const anchor={lat,lng,accuracy:10,timestamp:100000};
+    let eligible=false;
+    for(let i=0;i<=40;i++) {
+      const now=100000+i*600;
+      const dr={...point(0,i*.7),trusted:true,heading:90,timestamp:now,accuracy:10+i*.21};
+      const p=tracker.update({coordinates:line([[0],[100]]),steps:route,currentStep:0,context:'walk',mode:'walk',floor:0,
+        now,walkableAreas:refresh&&i>=26?revoked:areas,doorPassages:[],
+        gpsWalk:{anchor,distance:i*.7,dr,stepTimestamp:now}});
+      if (p.drReroute) {
+        assert.ok(i>=30 && tracker.drDeparture.viaDoor);
+        eligible=true;
+      }
+    }
+    assert.equal(eligible,!refresh);
+  }
+});
+
+test('high uncertainty and an interrupted course never authorize a speculative DR origin',()=>{
+  for(const high of [true,false]){
+    const t=walk({...corridorPolicy,warning_uncertainty_m:high?20:100,snap_distance_m:20},
+      [[0],[200]],route,liveGround());
+    for(let i=1;i<=65;i++){
+      const n=high?i:i<=40?i:80-i;
+      const p=t.step(0,n*.7,n===i?90:270);
+      assert.equal(p.drReroute,undefined);
+    }
+    assert.equal(t.tracker.drDeparture,null);
+  }
+});
