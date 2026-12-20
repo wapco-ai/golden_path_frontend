@@ -1,6 +1,6 @@
 import { traceNavigation } from './navigationTrace.js';
-import { getNavigationOptions, getNavigationPolicy } from '../services/navigationPolicy.js';
-import { legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr, canDisplayWalkableSnap, certifiedRouteDoors, legalRouteInterval, legalWalkingFix } from './walkableDr.js';
+import { getNavigationOptions, getNavigationPolicy, POLICY_FIELDS } from '../services/navigationPolicy.js';
+import { hasLiveFloor, legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr, canDisplayWalkableSnap, certifiedRouteDoors, legalRouteInterval, legalWalkingFix } from './walkableDr.js';
 import { walkingDisplay } from './walkingDisplay.js';
 import { stepUncertainty } from './walkingRecovery.js';
 import { normalizeFloor } from './floors.js';
@@ -51,6 +51,8 @@ export class NavigationProgressTracker {
     this.walkDrAt = null;
     this.walkDeparture = null;
     this.walkTrustedPosition = null;
+    this.drEvidence = null;
+    this.departureDoor = null;
     this.drDeparture = null;
     this.drCourse = null;
     this.drOffset = null;
@@ -82,7 +84,16 @@ export class NavigationProgressTracker {
     const lastStep = input.gpsWalk ? this.walkStepAt : this.timestamp;
     this.geometryCorrection = null;
     this.geometrySample = null;
+    this.validStride = false;
+    this.alternateCrossing = false;
+    this.reviewDeparture = false;
     const progress = this.updateObservation({ ...input, total });
+    const sampleAt = input.gpsWalk ? input.gpsWalk.stepTimestamp : input.measurement?.timestamp;
+    if (progress.walkingFix || progress.lateralFix || progress.rerouteFix
+      || (Number.isFinite(sampleAt) && sampleAt > (lastStep ?? -Infinity) && !this.validStride)) {
+      this.drEvidence = this.departureDoor = null;
+      if (this.drDeparture?.corroborated) this.drDeparture = null;
+    }
     if (!progress.preserveDr && (progress.walkingFix || progress.lateralFix || progress.rerouteFix)) {
       this.unmatchedDr = null;
       this.drGeometryPosition = progress.walkingFix ?? progress.lateralFix ?? progress.rerouteFix;
@@ -94,7 +105,7 @@ export class NavigationProgressTracker {
     }
     const accepted = this.geometrySample ?? progress.walkingFix;
     const gate = this.pendingDoor;
-    if (gate && this.liveDoor && accepted && physical && before !== null && Array.isArray(input.walkableAreas)
+    if (!this.alternateCrossing && gate && this.liveDoor && accepted && physical && before !== null && Array.isArray(input.walkableAreas)
       && crossedDoor(physical,accepted,gate,input.walkableAreas)) {
       // Only a validated physical transition consumes a door. Guide snaps,
       // projected distances and rejected GPS candidates cannot advance order.
@@ -279,11 +290,20 @@ export class NavigationProgressTracker {
       this.context = context;
     }
     this.observationFloor = normalizeFloor(floor);
+    if (this.departureDoor && this.departureDoor.areas !== walkableAreas) {
+      this.departureDoor = null;
+      if (this.drDeparture?.viaDoor) this.drDeparture = null;
+    }
+    if (!hasLiveFloor(walkableAreas, this.observationFloor) || steps?.[currentStep]?.type === 'stepChangeFloor') {
+      this.drEvidence = null;
+      if (this.drDeparture?.corroborated) this.drDeparture = null;
+    }
     const walking = ['walk', 'walking'].includes(mode);
 	const activeStep = steps?.[currentStep];
     const wrongFloor = point => normalizeFloor(point?.floor) !== null && normalizeFloor(point.floor) !== normalizeFloor(floor);
     if (walking && (wrongFloor(activeStep) || wrongFloor(activeStep?.routeStep) || wrongFloor(measurement) || wrongFloor(gpsWalk?.fix)
 		|| wrongFloor(gpsWalk?.dr) || wrongFloor(gpsWalk?.anchor) || wrongFloor(gpsWalk?.trustedAnchor))) {
+      this.drEvidence = null;
       this.walkRecovery = this.walkDeparture = this.walkArrival = this.drDeparture = null;
       traceNavigation('dr.gate',{reason:'floor-mismatch',floor,stepFloor:steps?.[currentStep]?.floor,measurementFloor:measurement?.floor,fixFloor:gpsWalk?.fix?.floor,anchorFloor:gpsWalk?.anchor?.floor});
       return unchanged;
@@ -480,7 +500,7 @@ export class NavigationProgressTracker {
           this.walkRecovery = null;
           this.walkArrival = null;
           this.walkEstimated = true;
-          if (pendingDeparture) this.drDeparture = null;
+          if (pendingDeparture) this.drEvidence = this.drDeparture = null;
           if (walkableAreas !== null && this.confirmWalkingDeparture(fix, now, policy, candidate.lateralDistanceM)) {
             this.drDeparture = null;
             this.drCourse = null;
@@ -586,10 +606,14 @@ export class NavigationProgressTracker {
     const direction = dr && (dr.trusted !== false || dr.routeConstrained === true)
       && dr.timestamp === stepTimestamp ? dr.heading : null;
     const accepted = this.acceptStep(dr, direction, stepTimestamp, coordinates, now, policy, stepBudget);
-    if (!dr?.routeConstrained && !this.geometryCorrection && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
-      const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now);
+    if (!dr?.routeConstrained && (!this.geometryCorrection || this.validStride) && !freshWalkingFix(this.walkRecovery?.timestamp, now) && !freshWalkingFix(this.walkDeparture?.timestamp, now)) {
+      const drReroute = this.observeDrDeparture(dr, direction, coordinates, policy, now, walkableAreas);
       if (drReroute) return { ...unchanged, drReroute };
-    } else traceNavigation('dr.departureBlocked',{reason:'constraint-or-gps-recovery',routeConstrained:dr?.routeConstrained,correction:this.geometryCorrection,recoveryAt:this.walkRecovery?.timestamp,departureAt:this.walkDeparture?.timestamp});
+    } else {
+      this.drEvidence = this.departureDoor = null;
+      if (this.drDeparture?.corroborated) this.drDeparture = null;
+      traceNavigation('dr.departureBlocked',{reason:'constraint-or-gps-recovery',routeConstrained:dr?.routeConstrained,correction:this.geometryCorrection,recoveryAt:this.walkRecovery?.timestamp,departureAt:this.walkDeparture?.timestamp});
+    }
     if (!accepted) return unchanged;
 
     if (accepted.reverse) {
@@ -638,6 +662,22 @@ export class NavigationProgressTracker {
       lat: previous.lat + (point.lat - last.lat) } : point;
     const result = constrainWalkingDr({ raw, previous, areas, coordinates, along: this.along, meters,
       doors, boundaries, policy });
+    // A translated sensor stride may still be a legal observation. Never
+    // use a wall slide, route projection or blocked position as evidence.
+    const stride = result ? gap(previous, result.geo) : 0;
+    this.validStride = Boolean(result && !result.corrected && point.trusted && !point.bridged
+      && hasLiveFloor(areas, this.observationFloor)
+      && stride > .04 && stride <= Math.min(meters, POLICY_FIELDS.step_length_m[2]) + .12);
+    if (!this.validStride) this.departureDoor = null;
+    if (result?.crossing) {
+      const {doorId, accessId} = result.crossing;
+      const gate = this.pendingDoor;
+      this.alternateCrossing = !this.liveDoor || gate?.doorId !== doorId || gate?.accessId !== accessId
+        || !crossedDoor(previous, result.geo, gate, areas);
+      this.departureDoor = this.alternateCrossing && this.validStride ? { areas, at:point.timestamp } : null;
+      this.drEvidence = null;
+      traceNavigation('dr.crossing', {doorId, accessId, alternate:this.alternateCrossing});
+    }
     // Resume using the measured position once the two tracks meet on
     // accessible ground at the same station along this leg.
     if (relative && result && !result.corrected && legalWalkableConnection(previous,point,areas)) {
@@ -655,7 +695,7 @@ export class NavigationProgressTracker {
       const correction = gap(point, geo);
       if (!result) traceNavigation('dr.departureBlocked',{reason:'no-legal-step',previous,point,meters});
       this.geometryCorrection = { lat: geo.lat, lng: geo.lng, timestamp: point.timestamp, correction, expected: { lat: point.lat, lng: point.lng } };
-      this.drCourse = this.drDeparture = this.drOffset = null;
+      if (!this.validStride) this.drEvidence = this.drCourse = this.drDeparture = this.drOffset = null;
       if (!result) {
         this.walkIssue = 'waiting';
         this.walkDrAt = null;
@@ -674,10 +714,10 @@ export class NavigationProgressTracker {
 
   // Match progress within a short window, but measure departure from the whole
   // active floor leg. A window edge is not evidence that the user left the path.
-  observeDrDeparture(point, heading, coordinates, policy, now) {
+  observeDrDeparture(point, heading, coordinates, policy, now, areas) {
     this.drOffset = null;
     if (!Number.isFinite(heading) || !isNavigationGeo(point) || point.trusted === false || point.bridged) {
-      this.drCourse = null;
+      this.drEvidence = this.drCourse = null;
       this.drDeparture = null;
       traceNavigation('dr.departureBlocked',{reason:'untrusted-heading-or-position',heading,point});
       return null;
@@ -694,7 +734,7 @@ export class NavigationProgressTracker {
     const lateral = verified && angle >= 75 && angle <= 105;
     const release = Math.min(policy.marker_snap_m,
       lateral ? policy.step_length_m * (heading_recovery_samples - 1) : Infinity);
-    if (nearest && nearest.lateralDistanceM > release
+    if (!this.geometryCorrection && nearest && nearest.lateralDistanceM > release
       && this.drCourse.samples >= heading_recovery_samples && (angle <= 90 || verified)) {
       this.drOffset = { lat: point.lat, lng: point.lng };
       this.snappedGeo = this.drOffset;
@@ -705,10 +745,20 @@ export class NavigationProgressTracker {
     // mode the measurement carries anchor accuracy and walked distance.
     const uncertainty = stepUncertainty(point.accuracy,
       policy.gps_enabled ? 0 : point.distanceSinceAnchor, policy);
-    if (!nearest || uncertainty === null || uncertainty >= policy.warning_uncertainty_m
-      || nearest.lateralDistanceM - uncertainty <= policy.reroute_distance_m) {
+    const offset = nearest?.lateralDistanceM;
+    const reliable = nearest && uncertainty !== null && uncertainty < policy.warning_uncertainty_m;
+    const outside = reliable && offset > policy.reroute_distance_m;
+    const clear = outside && offset - uncertainty > policy.reroute_distance_m;
+    const evidence = this.validStride && verified && outside && isFresh(point.timestamp, now, policy.heading_max_age_ms)
+      ? this.confirmDrDeparture(point, nearest, uncertainty, policy, areas) : null;
+    if (!evidence) this.drEvidence = null;
+    if (!clear && !evidence?.confirmed) {
       this.drDeparture = null;
-      traceNavigation('dr.departureBlocked',{reason:!nearest?'no-route-projection':uncertainty===null?'invalid-uncertainty':uncertainty>=policy.warning_uncertainty_m?'uncertainty-limit':'insufficient-offset',offset:nearest?.lateralDistanceM,uncertainty,warningLimit:policy.warning_uncertainty_m,rerouteDistance:policy.reroute_distance_m,samples:this.drCourse.samples});
+      this.reviewDeparture = Boolean(evidence?.review);
+      const reason = !nearest ? 'no-route-projection' : uncertainty === null ? 'invalid-uncertainty'
+        : !reliable ? 'uncertainty-limit' : evidence?.reason ?? 'insufficient-offset';
+      traceNavigation('dr.departureBlocked',{reason,offset,uncertainty,warningLimit:policy.warning_uncertainty_m,
+        rerouteDistance:policy.reroute_distance_m,samples:this.drCourse.samples,review:this.reviewDeparture});
       return null;
     }
     // Motion perpendicular to the line can trigger a reroute, but cannot advance
@@ -722,10 +772,53 @@ export class NavigationProgressTracker {
     this.walkEstimated = true;
     this.estimatedNear = false;
     this.drDeparture ??= { since: point.timestamp };
+    this.drDeparture.corroborated = !clear;
+    this.drDeparture.viaDoor = !clear && evidence.reason === 'alternate-door-departure';
     this.drDeparture.latest = { ...this.snappedGeo, timestamp: point.timestamp, accuracy: uncertainty };
     this.drDeparture.nearest = nearest.geo;
-    traceNavigation('dr.departureEligible',{origin:this.drDeparture.latest,nearest:nearest.geo,offset:nearest.lateralDistanceM,uncertainty,samples:this.drCourse.samples});
+    traceNavigation('dr.departureEligible',{reason:clear?'clear-offset':evidence.reason,origin:this.drDeparture.latest,nearest:nearest.geo,offset:nearest.lateralDistanceM,uncertainty,samples:this.drCourse.samples});
     return this.drDeparture.latest;
+  }
+
+  // Additional evidence when the absolute uncertainty overlaps the route.
+  // Compare the increase in distance from the WHOLE leg with drift accrued
+  // during this course. Never reset the sensor anchor or shrink its accuracy.
+  confirmDrDeparture(point, nearest, uncertainty, policy, areas) {
+    const options = getNavigationOptions();
+    const offset = nearest.lateralDistanceM;
+    const prior = this.drEvidence;
+    const at = point.timestamp;
+    const moved = prior ? gap(prior.last, point) : 0;
+    const continuous = prior && this.drCourse.samples > 1 && at > prior.last.timestamp
+      && at - prior.last.timestamp <= policy.heading_max_age_ms && moved > .04
+      && moved <= POLICY_FIELDS.step_length_m[2] + .12
+      && headingDifference(point.heading, bearingAtRouteM([[prior.last.lng, prior.last.lat],
+        [point.lng, point.lat]], 0)) <= options.heading_stability_deg;
+    const run = continuous ? prior : { since:at, firstOffset:offset, uncertainty, distance:0, samples:0 };
+    if (continuous) run.distance += moved;
+    run.samples++;
+    run.last = point;
+    // A recent alternate passage is supporting evidence only within its
+    // own live snapshot. It never advances the ordered guide doors.
+    const recentDoor = this.departureDoor && this.departureDoor.areas === areas
+      && isFresh(this.departureDoor.at, at, policy.measurement_max_age_ms);
+    this.drEvidence = run;
+    const elapsed = at - run.since;
+    const stable = run.samples >= Math.max(5, options.reroute_samples, options.heading_recovery_samples)
+      && elapsed >= Math.max(3000, options.reroute_dwell_ms);
+    const ambiguous = ambiguousProjection(nearest, nearest, policy.route_window_m);
+    const gain = offset - run.firstOffset;
+    const drift = Math.max(uncertainty - run.uncertainty, run.distance * policy.drift_per_meter);
+    const outward = gain > policy.reroute_distance_m + drift
+      && gain >= run.distance * Math.cos(Math.min(30, options.heading_stability_deg) * Math.PI / 180);
+    const diverged = recentDoor && gain > policy.route_window_m + drift;
+    const confirmed = stable && !ambiguous && (outward || Boolean(diverged));
+    const review = !confirmed && stable && elapsed >= policy.measurement_max_age_ms
+      && (ambiguous || Math.abs(gain) <= policy.route_window_m);
+    const reason = ambiguous ? 'competing-route-legs' : !confirmed ? 'awaiting-outward-motion'
+      : diverged ? 'alternate-door-departure' : 'sustained-outward-motion';
+    traceNavigation('dr.departureEvidence',{reason,offset,gain,drift,elapsed,samples:run.samples,uncertainty});
+    return { confirmed, reason, review };
   }
 
   confirmWalkingDeparture(fix, now, policy, offset = null) {
@@ -931,9 +1024,9 @@ export class NavigationProgressTracker {
       && (measurement.trusted !== false || measurement.routeConstrained === true) ? measurement.heading : null;
     const accepted = this.acceptStep(measurement, direction, measurement.timestamp, coordinates, now, policy, delta);
     // Older distance-only events can advance the guide but cannot supply a new origin.
-    if (measurement.routeConstrained || this.geometryCorrection) traceNavigation('dr.departureBlocked',{reason:'geometry-constraint',routeConstrained:measurement.routeConstrained,correction:this.geometryCorrection});
-    const drReroute = !measurement.routeConstrained && !this.geometryCorrection && this.observeDrDeparture(measurement,
-      measurement.trusted === true ? direction : null, coordinates, policy, now);
+    if (measurement.routeConstrained || (this.geometryCorrection && !this.validStride)) traceNavigation('dr.departureBlocked',{reason:'geometry-constraint',routeConstrained:measurement.routeConstrained,correction:this.geometryCorrection});
+    const drReroute = !measurement.routeConstrained && (!this.geometryCorrection || this.validStride) && this.observeDrDeparture(measurement,
+      measurement.trusted === true ? direction : null, coordinates, policy, now, walkableAreas);
     if (drReroute) {
       this.updateDiscrepancy(measurement, coordinates, this.along, policy);
       return { ...unchanged, drReroute };

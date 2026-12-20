@@ -1812,6 +1812,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const snapshot = walkableSnapshot.current;
       const areas = snapshot && snapshot.floor === sessionFloor && snapshot.gender === gender && snapshot.routeGeo === routeGeo
         && Date.now() - snapshot.at <= 30000 ? snapshot.areas : null;
+      if (estimated && episode.viaDoor && tracker.departureDoor?.areas !== areas) {
+        traceNavigation('reroute.rejected',{reason:'door-snapshot-changed'});
+        return;
+      }
       if (!areas?.length || result.geo?.properties?.instructionOnly) {
         traceNavigation('reroute.rejected',{reason:'missing-access-or-routing-geometry'});
         return;
@@ -1841,7 +1845,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       escalatorClock.current = null;
       const trusted = tracker.walkTrustedPosition;
       const lastGps = tracker.walkGpsTimestamp;
+      // Preserve only the raw displacement reference for a translated DR
+      // origin. Door grants and departure evidence belong to the old route.
+      const lastRaw = estimated ? tracker.unmatchedDr : null;
       resetProgress(fraction, estimated ? dr.distanceSinceAnchor : 0, { lat: latest.lat, lng: latest.lng });
+      tracker.unmatchedDr = lastRaw;
       tracker.walkStepAt = dr.stepTimestamp;
       tracker.walkDistance = dr.walkedDistance;
       // The sensor service already consumed this sample on the previous line.
@@ -2497,7 +2505,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const estimatedPosition = walkingUi && (walkingTrackingSource === 'dr' || Boolean(reviewMode)
     || (rerouting && walkingRerouteRequest.current?.estimated));
   useEffect(() => {
-    // The trigger is independent of route distance. Rerouting and acknowledging
+    // A prolonged ambiguous departure also uses this review. Rerouting and acknowledging
     // the sheet never modify sensor accuracy or reset the reference.
     if (!walkingUi || reviewed || review) return;
     const tracker = progressTracker.current;
@@ -2509,7 +2517,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const uncertaintyHigh = Number.isFinite(drStep.timestamp) && Number.isFinite(uncertainty)
       && uncertainty >= policy.warning_uncertainty_m
       && (!gpsWalking || (tracker.walkEstimated && !tracker.walkDeparture?.confirmedAt));
-    if (sourcesExpired || uncertaintyHigh) {
+    if (sourcesExpired || uncertaintyHigh || tracker.reviewDeparture) {
       reviewFixes.current = null;
       setReview('confirm');
     }

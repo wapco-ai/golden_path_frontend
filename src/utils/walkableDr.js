@@ -126,12 +126,20 @@ function liveDoorBetween(areas, originAreas, destinationAreas, origin, distanceT
       return (forward || reverse) && connects(from, to, point);
     }));
   });
-  return matches.length === 1;
+  return matches.length === 1 ? matches[0] : null;
 }
 
 // Accept a local crossing only when both sides connect to the same live
 // access point. The observed displacement must pass near that access point.
 export function legalLiveDoorCrossing(from, to, areas, budget) {
+  return Boolean(liveCrossingGrant(from, to, areas, budget));
+}
+
+export function hasLiveFloor(areas, floor) {
+  return Number.isInteger(floor) && snapshots.get(areas)?.floor === floor;
+}
+
+function liveCrossingGrant(from, to, areas, budget) {
   if (!from || !to || !snapshots.has(areas)) return false;
   const origin = [from.lng, from.lat], target = [to.lng, to.lat];
   if (!validPoint(origin) || !validPoint(target)) return false;
@@ -325,9 +333,12 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
     const approach = snapshots.has(areas) && !startingPolygons(b, localAreas).length ? from : undefined;
     return decision('legal-raw', { geo: toGeo(target), corrected: false, approach });
   }
-  if (policy && raw.trusted && !raw.bridged && plausible(target)
-    && legalLiveDoorCrossing(previous, raw, areas, meters + .12))
-    return decision('live-door-crossing',{geo:toGeo(target),corrected:false});
+  const crossing = policy && raw.trusted && !raw.bridged && plausible(target)
+    && liveCrossingGrant(previous, raw, areas, meters + .12);
+  if (crossing) {
+    const { doorId, accessId } = crossing;
+    return decision('live-door-crossing',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
+  }
   const window = policy?.route_window_m ?? 3;
   const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-window),maxAlong:along+window,clipToWindow:true});
   // In a live walk, charge the step for distance along the certified

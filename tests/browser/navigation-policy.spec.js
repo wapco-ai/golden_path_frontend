@@ -2203,3 +2203,15 @@ test('DR retries a lost walkable snapshot, follows a retreat and reroutes once o
     'dr.departureBlocked','dr.departureEligible','reroute.request','reroute.response','reroute.committed']
     .filter(event => !diagnostics.has(event))).toEqual([]);
 });
+
+test('steady departure on live ground triggers one DR request despite accumulated drift', async ({page})=>{
+  test.setTimeout(120000);
+  const calls=await recoveryTrip(page,{drift_per_meter:.5});
+  await walk(page,40,90);
+  expect(calls).toHaveLength(0);
+  // 47.6 m lateral, 33.8 m uncertainty: the absolute gap is still below 15 m.
+  await walk(page,28,90);
+  await expect.poll(()=>calls.length).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
+  expect(calls[0].origin.lon).toBeGreaterThan(59.6154);
+});
