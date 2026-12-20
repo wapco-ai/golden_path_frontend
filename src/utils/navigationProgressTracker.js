@@ -1,7 +1,7 @@
 import { traceNavigation, navigationTraceEnabled } from './navigationTrace.js';
 import { getNavigationOptions, getNavigationPolicy, POLICY_FIELDS } from '../services/navigationPolicy.js';
 import {
-  ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, recoverDoorApproach, hasLiveFloor,
+  liveCrossingGrant, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, recoverDoorApproach, hasLiveFloor,
   legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr,
   canDisplayWalkableSnap, certifiedRouteDoors, legalRouteInterval, legalWalkingFix
 } from './walkableDr.js';
@@ -25,9 +25,20 @@ const STATIONARY_STEPS = 3;
 // requires measured retreat in the local window and a stable step course.
 const reverseLimit = policy => 180 - Math.min(45, policy.heading_tolerance_deg);
 
+// Blocked motion is separate from sensor expiry. Allow a full recovery run first.
+const blockedReviewMs = 15000;
+const doorIdentity = d => JSON.stringify([d.segmentId,d.floor,d.doorId,d.accessId,d.fromAreaId,
+  d.toAreaId,d.routeM,d.coord?.lon,d.coord?.lat]);
+
 // Tracks observations on a server-provided line; never builds or edits route geometry.
 export class NavigationProgressTracker {
-  reset(initialRouteM = null, initialDistance = 0) {
+  reset(initialRouteM = null, initialDistance = 0, resume = false) {
+    // Preserve only completed events. Live credentials are rebuilt below.
+    this.resumeHistory = resume && this.passedDoors && this.routeDoors
+      ? {context:this.context, floor:this.observationFloor, count:this.passedDoors,
+        sequence:this.routeDoors.map(doorIdentity)} : null;
+    this.routeDoors = null;
+    this.approachAt = null;
     this.display = null;
     this.displayCourse = null;
     this.gpsTrend = null;
@@ -349,6 +360,16 @@ export class NavigationProgressTracker {
     // graph-derived passage list when the server provides it.
     const ordered = (Array.isArray(doorPassages) ? doorPassages : events)
       .filter(s=>s.type==='stepPassDoor' && s.segmentId===segment);
+    if (this.resumeHistory) {
+      const history = this.resumeHistory;
+      this.resumeHistory = null;
+      if (walking && context && context === history.context && this.observationFloor === history.floor
+        && ordered.length === history.sequence.length && ordered.every((d,i)=>doorIdentity(d) === history.sequence[i])
+        && Number.isFinite(this.initialRouteM) && ordered[history.count-1]?.routeM <= this.initialRouteM + .001) {
+        this.passedDoors = history.count;
+        traceNavigation('door.resumed',{count:this.passedDoors,segment,floor});
+      }
+    }
     this.routeDoors = ordered;
     this.pendingDoor = walking && walkableAreas !== undefined ? ordered[this.passedDoors] : null;
     const doors = certifiedRouteDoors(this.pendingDoor ? ordered : [], coordinates, segment, floor,
@@ -636,7 +657,7 @@ export class NavigationProgressTracker {
             this.confirmWalkingFix(fix, projection);
           } else if ((!this.walkEstimated && (this.walkFix || projection.alongDistanceM <= policy.route_window_m))
             || this.confirmWalkingFix(fix, projection)) {
-            return this.applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy });
+            return this.applyWalkingFix({ walkableAreas, fix, projection, steps, currentStep, coordinates, total, policy });
           }
         }
       }
@@ -754,7 +775,7 @@ export class NavigationProgressTracker {
     const last=run.failedAt;
     if (last && gap(previous,last)<.1 && Math.abs(last.along-this.along)<.1
       && measured.alongDistanceM<last.retryAt) return null;
-    const plan=run.plan ?? planWalkingRejoin(previous,measured,this.along,coordinates,areas,doors,boundaries,policy);
+    const plan=run.plan ?? planWalkingRejoin(previous,measured,this.along,coordinates,areas,doors,boundaries,policy,run.observed);
     if (!plan) {
       run.failedAt={...previous,along:this.along,retryAt:Math.max(this.along+policy.route_window_m,measured.alongDistanceM+policy.route_window_m)};
       return null;
@@ -763,16 +784,22 @@ export class NavigationProgressTracker {
     const from=[previous.lng,previous.lat];
     const point=plan.path[0];
     const distance=haversineMeters(from,point);
-    const scale=distance<=meters+.0001 ? 1 : meters/distance;
+    const crossing=plan.observed && plan.path.length===2;
+    const scale=distance<=meters+(crossing ? .12 : .0001) ? 1 : meters/distance;
     const geo={lng:from[0]+scale*(point[0]-from[0]),lat:from[1]+scale*(point[1]-from[1])};
-    if (!legalWalkableConnection(previous,geo,areas)) {
+    if (plan.observed && plan.path.length===2) {
+      if (scale!==1 || liveCrossingGrant(previous,geo,areas,meters+.12)!==plan.observed.grant) {
+        run.plan=null;
+        return null;
+      }
+    } else if (!legalWalkableConnection(previous,geo,areas)) {
       run.plan=null;
       return null;
     }
     if (scale===1) plan.path.shift();
     this.gradualRejoin = true;
     if (!plan.path.length) {
-      this.rejoinCredit = Math.min(policy.route_window_m, run.distance, Math.max(0,measured.alongDistanceM-plan.join));
+      this.rejoinCredit = Math.min(run.distance, Math.max(0,measured.alongDistanceM-plan.join));
       run.plan=null;
     }
     return {geo,corrected:true,matchedStride:true,rejoining:true};
@@ -820,7 +847,20 @@ export class NavigationProgressTracker {
         && headingDifference(prior.heading,point.heading)<=options.heading_stability_deg
         && gap(prior.raw,point)>.04 && gap(prior.raw,point)<=meters+.12;
       const run = continuous ? prior : {since:at,heading:point.heading,count:0,distance:meters};
-      if (continuous) run.distance+=Math.min(meters,gap(prior.raw,point));
+      if (continuous) {
+        run.distance+=Math.min(meters,gap(prior.raw,point));
+        const grant=prior.snapshot===areas && !legalWalkableConnection(prior.raw,point,areas)
+          && liveCrossingGrant(prior.raw,point,areas,meters+.12);
+        if (grant && !this.routeDoors?.some(d=>d.accessId===grant.accessId || d.doorId===grant.doorId)) {
+          run.observed={areas,grant,a:prior.raw,b:point,budget:meters+.12};
+          run.failedAt=null;
+        }
+      }
+      if (run.observed && (run.observed.areas!==areas || at-run.observed.b.timestamp>policy.heading_max_age_ms)) {
+        run.observed=null;
+        run.plan=null;
+      }
+      run.snapshot=areas;
       if (!repeated) run.rejected=result ? null : {areas,previous,along:this.along,gate:this.pendingDoor?.accessId,
         live:this.liveDoor,policy,coordinates,meters,raw,at};
       this.stall = Object.assign(run,{at,raw:point,count:run.count+1});
@@ -832,7 +872,10 @@ export class NavigationProgressTracker {
         const lag = measured ? measured.alongDistanceM-this.along : null;
         const reliable = measured && uncertainty!==null && uncertainty<policy.warning_uncertainty_m;
         const entry = reliable && recoverDoorApproach(previous,measured,point.heading,meters,this.along,coordinates,areas,doors,policy);
-        const onCourse = reliable && lag>.04 && lag<=2*policy.route_window_m
+        // Extend the evidence window only by consecutive measured strides.
+        // The connector itself stays local and cannot consume the next gate.
+        const supportedLag = 2*policy.route_window_m + run.distance;
+        const onCourse = reliable && lag>.04 && lag<=supportedLag
           && !freshWalkingFix(this.walkRecovery?.timestamp,this.observationNow)
           && !freshWalkingFix(this.walkDeparture?.timestamp,this.observationNow) && offset<=Math.min(policy.marker_snap_m,policy.route_window_m)
           && !ambiguousRejoin(measured,policy.route_window_m)
@@ -843,7 +886,7 @@ export class NavigationProgressTracker {
         if (!rejoin) run.plan=null;
         if (entry) result = {geo:entry,corrected:true,matchedStride:true};
         else if (rejoin) result = rejoin;
-        else if (!run.reviewed && at-run.since>=policy.measurement_max_age_ms && drift>policy.route_window_m)
+        else if (!run.reviewed && at-run.since>=blockedReviewMs && drift>policy.route_window_m)
           run.reviewed = this.reviewDeparture = true;
         const decision=entry?'approach':rejoin?'rejoin':this.reviewDeparture?'review':run.reviewed?'held':'waiting';
         if (decision!==run.decision || run.count%10===0)
@@ -1109,7 +1152,7 @@ export class NavigationProgressTracker {
     return this.applyWalkingFix({fix,projection:nearest,steps,currentStep,coordinates,total,policy});
   }
 
-  applyWalkingFix({ fix, projection, steps, currentStep, coordinates, total, policy }) {
+  applyWalkingFix({ walkableAreas, fix, projection, steps, currentStep, coordinates, total, policy }) {
     this.doorRun = null;
     if (this.liveDoor || !this.pendingDoor) this.doorGap = false;
     this.trackGpsRun(fix, this.walkFix);
@@ -1144,24 +1187,43 @@ export class NavigationProgressTracker {
       ({ nextStep } = getNavigationProgress(fix, steps, index, coordinates, options));
     }
 
+    const remaining = total - projection.alongDistanceM;
+    const endpoint = {lng:coordinates.at(-1)[0],lat:coordinates.at(-1)[1]};
+    const direct = gap(fix,endpoint);
+    const radius = policy.arrival_radius_m;
+    const precise = fix.accuracy <= policy.gps_arrival_accuracy_m;
     const nearEnd = steps[nextStep]?.type === 'stepArriveDestination'
-      && fix.accuracy <= policy.gps_arrival_accuracy_m
-      // An accurate fix beside the entrance can be inside the arrival circle
-      // while excluding the approach line. Keep sub-metre noise tolerable.
-      && projection.lateralDistanceM <= Math.max(1, fix.accuracy)
-      && projection.alongDistanceM >= total - policy.arrival_radius_m
-      && haversineMeters([fix.lng, fix.lat], coordinates.at(-1)) <= policy.arrival_radius_m;
-    if (!nearEnd) this.walkArrival = null;
+      && projection.lateralDistanceM <= Math.max(1,fix.accuracy)
+      && remaining <= radius && direct <= radius;
+    const live = hasLiveFloor(walkableAreas,this.observationFloor);
+    if (recovering || retreat || this.pendingDoor || !live || remaining > 3*radius || direct > 3*radius) this.approachAt = null;
+    if (live && !this.pendingDoor && remaining >= 2 && remaining <= 3*radius && direct <= 3*radius
+      && projection.lateralDistanceM <= 2 && !recovering && !retreat) this.approachAt = fix.timestamp;
+    // A lower-quality fix needs independent approach evidence, a stable
+    // endpoint cluster, and a clear final connection on this floor.
+    const stable = !precise && nearEnd && !this.pendingDoor && live
+      && this.approachAt !== null && fix.timestamp-this.approachAt <= 30000
+      && fix.accuracy <= Math.min(10,policy.gps_progress_accuracy_m)
+      && remaining <= .5 && direct <= 1
+      && !ambiguousProjection(projectPointOnRoute([fix.lng,fix.lat],coordinates),projection,policy.route_window_m)
+      && !ambiguousRejoin(projection,policy.route_window_m)
+      && legalWalkableConnection(fix,endpoint,walkableAreas);
+    if (!nearEnd || (!precise && !stable)) this.walkArrival = null;
     else {
-      this.walkArrival ??= { since: fix.timestamp, samples: 0 };
+      const prior = this.walkArrival;
+      if (!prior || prior.stable !== stable || (stable && (fix.timestamp-prior.last > 2500
+        || gap(prior.first,fix)>1))) {
+        this.walkArrival = {since:fix.timestamp,samples:0,first:fix,stable};
+      }
+      this.walkArrival.last = fix.timestamp;
       this.walkArrival.samples += 1;
     }
     return {
       nextStep,
       walkingFix: fix,
       preserveDr: Boolean(this.stationary.course),
-      arrived: Boolean(this.walkArrival && this.walkArrival.samples >= policy.arrival_samples
-        && fix.timestamp - this.walkArrival.since >= policy.arrival_dwell_ms)
+      arrived: Boolean(this.walkArrival && this.walkArrival.samples >= Math.max(policy.arrival_samples,stable ? 4 : 0)
+        && fix.timestamp - this.walkArrival.since >= Math.max(policy.arrival_dwell_ms,stable ? 3000 : 0))
     };
   }
 
