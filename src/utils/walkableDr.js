@@ -237,8 +237,12 @@ function permitsTransition(doors, coordinates, areas, from, to, atM, owners, nex
 // Walk the certified polyline in order, splitting at polygon boundaries.
 // Touching polygons alone are not connected: a switch requires a certified
 // door at that exact crossing. An excluded interval can never be bridged.
-export function legalRouteInterval(coordinates, from, to, areas, doors=[], requireAll=false) {
-  const reject=(reason,extra={})=>{traceNavigation('geometry.intervalRejected',{reason,from,to,doors,...extra});return false;};
+export function legalRouteInterval(coordinates, from, to, areas, doors=[], requireAll=false, audit=null) {
+  const reject=(reason,extra={})=>{
+    if (audit) Object.assign(audit,{reason,...extra});
+    traceNavigation('geometry.intervalRejected',{reason,from,to,doors,...extra});
+    return false;
+  };
   if(!Array.isArray(areas)||!Number.isFinite(from)||!Number.isFinite(to))return reject('invalid-context');
   const start=Math.min(from,to), end=Math.max(from,to);
   if (snapshots.has(areas) && doors.some(d=>d>start+.001 && d<end-.001) && to<from)
@@ -277,7 +281,9 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
             origin, point => Math.hypot(...sub(point, at(a,b,ts[j-1]))),
             (source, target) => covers(at(a,b,ts[j-1]),source) && covers(at(a,b,ts[j-1]),target));
         if(!live && !permitsTransition(doors,coordinates,areas,from,to,crossing,previous,next,usedDoors))
-          return reject('no-certified-door',{atM:crossing});
+          return reject('no-certified-door',{atM:crossing,
+            fromIds:previous.map(p=>areaIds.get(p)),toIds:next.map(p=>areaIds.get(p))});
+        if (audit && live) audit.passages.push({atM:crossing,doorId:live.doorId,accessId:live.accessId});
         const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
         if(door!==undefined)usedDoors.add(door);
       }
@@ -576,4 +582,74 @@ export function recoverDoorApproach(previous, measured, heading, meters, along, 
     || !coveredLine([0,0],metric(target,from),owners)) return null;
   const [lng,lat] = at(from,target,Math.min(1,meters/distance));
   return {lat,lng};
+}
+
+// Inspect the actual server polyline, not a straight chord between door labels.
+// Stay just inside the two endpoints so the adjacent legs cannot supply access.
+export function auditWalkingLeg(coordinates, areas, doors, from, to) {
+  const report={from,to,passages:[]};
+  const scope=credentials.get(doors);
+  if (!scope?.useLivePassages || scope.areas!==areas || scope.coordinates!==coordinates
+    || !snapshots.has(areas) || !(to>from+.04)) return {...report,ok:false,reason:'invalid-interval'};
+  const grants=certifiedRouteDoors([],coordinates,null,snapshots.get(areas).floor,areas,scope.routeKey,undefined,true);
+  const ownersAt=m=>{
+    const [xy]=sliceLineByDistance(coordinates,m,m);
+    return xy ? startingPolygons([0,0],nearbyPolygons(areas,xy,.1)).map(poly=>areaIds.get(poly)) : [];
+  };
+  report.startIds=ownersAt(from+.02);
+  report.endIds=ownersAt(to-.02);
+  report.ok=legalRouteInterval(coordinates,from+.02,to-.02,areas,grants,false,report);
+  return report;
+}
+
+// A tight U-turn can put the opposite leg less than 15 m away along the
+// route. Reject both candidates even inside the normal projection window.
+export function ambiguousRejoin(projection, window) {
+  return ambiguousProjection(projection,projection,window) || projection.candidates.some(other=>
+    Math.abs(other.segmentIndex-projection.segmentIndex)>1
+    && other.lateralDistanceM<=projection.lateralDistanceM+window
+    && headingDifference(other.heading,projection.heading)>135);
+}
+
+// Within the current leg, find a short visible connection to a station on
+// the line. A blocked perpendicular foot can still have a reachable bend.
+// Only the verified route may continue through a live access point.
+export function planWalkingRejoin(previous, measured, along, coordinates, areas, doors, boundaries, policy) {
+  const scope=credentials.get(doors);
+  if (!scope?.useLivePassages || scope.areas!==areas || scope.coordinates!==coordinates
+    || !snapshots.has(areas)) return null;
+  const from=[previous.lng,previous.lat];
+  const window=policy.route_window_m;
+  const limit=Math.min(window,policy.marker_snap_m);
+  const local=projectPointOnRoute(from,coordinates);
+  if (!local || local.lateralDistanceM>limit || ambiguousRejoin(local,window)
+    || Math.abs(local.alongDistanceM-along)>window) return null;
+  const floorM=Math.max(0,along-window,...boundaries.filter(d=>d<=along).map(d=>d+.05));
+  const end=Math.min(measured.totalDistanceM-policy.arrival_radius_m,along+window,
+    measured.alongDistanceM,...boundaries.filter(d=>d>along).map(d=>d-.05));
+  if (end<=along+.04 || floorM>along || !legalRouteInterval(coordinates,along,end,areas,doors)) return null;
+  const polys=nearbyPolygons(areas,from,window*2);
+  const owners=startingPolygons([0,0],polys);
+  if (owners.length!==1) return null;
+  const owner=owners[0];
+  const visible=(a,b)=>coveredLine(metric(a,from),metric(b,from),[owner]);
+  const station=m=>sliceLineByDistance(coordinates,m,m)[0];
+  const foot=[local.geo.lng,local.geo.lat];
+  const offset=sub(from,foot);
+  let best=null;
+  const step=Math.min(policy.step_length_m,.5);
+  for(let m=end;m>=floorM;m-=step){
+    const target=station(m);
+    if (!target || !covers(metric(target,from),owner)) continue;
+    const corner=[target[0]+offset[0],target[1]+offset[1]];
+    const path=visible(from,target) ? [target]
+      : visible(from,corner) && visible(corner,target) ? [corner,target] : null;
+    if (!path) continue;
+    const length=getLineDistanceMeters([from,...path]);
+    if (length<.04 || length>limit || length+end-m>2*window
+      || (best && length+end-m>=best.cost)) continue;
+    if (m<along && !legalRouteInterval(coordinates,m,along,areas,doors)) continue;
+    best={path,cost:length+end-m,join:m,end};
+  }
+  return best;
 }
