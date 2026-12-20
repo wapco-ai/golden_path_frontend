@@ -427,6 +427,26 @@ const snapshot = (doors=[grant])=>normalizeWalkableAreas({floor:0,doors,
     type:'Polygon',areaId:i+1,coordinates:[rect(-5,south,5,north)]
   }))});
 
+test('DR recovers from a blocked wall slide within the same area and stride',()=>{
+  const areas=normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-2,-2,2,110),rect(.3,5.01,1.5,8)]}
+  ]});
+  const previous={...geo(.86,5),wallSlide:true};
+  const input={previous,raw:raw(.86,5.7,0),areas,meters:.7,coordinates:route,along:5.054};
+  const result=constrainWalkingDr(input);
+  assert.ok(result?.corrected);
+  assert.ok(distance(previous,result.geo)<=.71);
+  assert.ok(distance(result.geo,geo(0,5))<.2);
+  const next={...result.geo,lat:result.geo.lat+.7/111195,heading:0};
+  assert.ok(check(result.geo,next,areas,.7,route,4.9)?.geo.lat>result.geo.lat);
+  assert.equal(constrainWalkingDr({...input,boundaries:[5.03]}),null);
+  const divided=normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(.3,-2,2,5.01)]},
+    {type:'Polygon',areaId:2,coordinates:[rect(-2,-2,.3,110)]}
+  ]});
+  assert.equal(constrainWalkingDr({...input,areas:divided}),null);
+});
+
 test('DR can approach a certified door over two bounded steps before crossing',()=>{
   const areas=snapshot();
   const doors=certifiedRouteDoors([passage],route,'leg',0,areas);

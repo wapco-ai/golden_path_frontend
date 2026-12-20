@@ -11,8 +11,25 @@ export function advance(line, point, stride, sign) {
   if (!projection) return point;
   const foot = [projection.geo.lng, projection.geo.lat];
   const gap = haversineMeters(point, foot);
+  const origin = line[0];
+  const next = line.find(p => haversineMeters(origin,p)>.001);
+  const initialLength = next && haversineMeters(origin,next);
+  if (initialLength && projection.alongDistanceM<=.001) {
+    const initialVector = next.map((value,i)=>(value-origin[i])/initialLength);
+    const startOffset = point.map((value,i)=>value-origin[i]);
+    const scale=metersLng(origin[1]);
+    const east=initialVector[0]*scale, north=initialVector[1]*111195;
+    const signedDistance=(startOffset[0]*scale*east + startOffset[1]*111195*north)/(east*east+north*north);
+    const extension=meters=>origin.map((value,i)=>value+meters*initialVector[i]);
+    if (signedDistance<0 && haversineMeters(point,extension(signedDistance))<.01) {
+      const target=signedDistance+sign*stride;
+      return target<0 ? extension(target) : at(line,target);
+    }
+  }
   if (gap > stride) return point.map((v, i) => v + (foot[i] - v) * stride / gap);
-  return at(line, projection.alongDistanceM + sign * (stride - gap));
+  const target=projection.alongDistanceM + sign * (stride - gap);
+  if (target<0 && initialLength) return origin.map((value,i)=>value+(next[i]-value)*target/initialLength);
+  return at(line,target);
 }
 export function synthetic(length, bend) {
   const n = length / 3;

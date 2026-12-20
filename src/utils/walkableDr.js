@@ -421,5 +421,37 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   candidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
   if(candidates.length>1 && haversineMeters(candidates[0],candidates[1])>.35
     && Math.abs(haversineMeters(candidates[0],target)-haversineMeters(candidates[1],target))<.1)return decision('ambiguous-wall',null,context);
-  return candidates.length?decision('wall-slide',{geo:toGeo(candidates[0]),corrected:true,wallSlide:true},context):decision('no-legal-candidate',null,context);
+  if(candidates.length)return decision('wall-slide',{geo:toGeo(candidates[0]),corrected:true,wallSlide:true},context);
+
+  // A wall slide may leave the estimate too far to resume a normal step on
+  // the route. Correct only the lateral error, with no boundary in the way.
+  if (previous.wallSlide && snapshots.has(areas) && route
+    && route.lateralDistanceM>routeOffsetLimitM && route.lateralDistanceM<=meters+routeOffsetLimitM) {
+    const tangent=route.heading*Math.PI/180;
+    const headingCosine=dot(direction,[Math.sin(tangent),Math.cos(tangent)]);
+    const projection=[route.geo.lng,route.geo.lat];
+    const lateral=local(projection);
+    const distance=Math.hypot(...lateral);
+    // The projected foot can be slightly behind credited progress after a
+    // wall slide. Check the enclosed interval in either order.
+    const start=Math.min(along,route.alongDistanceM);
+    const end=Math.max(along,route.alongDistanceM);
+    const crossesBoundary=boundaries.some(m=>m>=start-.05 && m<=end+.05);
+    const alongOffsetM=route.alongDistanceM-along;
+    const reason = ambiguousProjection(route,route,meters) ? 'ambiguous-route-projection'
+      : headingCosine<.5 ? 'heading-disagrees-with-route'
+      : Math.abs(alongOffsetM)>meters ? 'projection-outside-step-window'
+      : crossesBoundary ? 'route-boundary-in-recovery-interval'
+      : Math.abs(dot(lateral,[Math.sin(tangent),Math.cos(tangent)]))>.05 ? 'correction-not-lateral'
+      : !startingAreas.some(poly=>insideRing(lateral,poly[0])>0 && coveredLine(a,lateral,[poly]))
+        ? 'route-projection-unreachable'
+        : !legalRouteInterval(coordinates,start,end,areas) ? 'route-interval-rejected' : 'eligible';
+    const recoveryContext={...context,wallRecovery:{reason,alongOffsetM,headingCosine}};
+    if (reason==='eligible') {
+      const correction=at(from,projection,Math.min(1,meters/distance));
+      return decision('wall-slide-route-recovery',{geo:toGeo(correction),corrected:true},recoveryContext);
+    }
+    return decision('no-legal-candidate',null,recoveryContext);
+  }
+  return decision('no-legal-candidate',null,context);
 }
