@@ -1665,6 +1665,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const progress = progressTracker.current.update({
       walkableAreas,
       measurement, steps: routeData?.steps, routeSteps, currentStep,
+      doorPassages: routeGeo?.properties?.doorPassages,
       gpsWalk: gpsWalking ? {
         fix: fix?.floor === sessionFloor && (!anchor || fix.timestamp >= anchor.timestamp) ? fix : null,
         trustedAnchor: anchor?.floor === sessionFloor && isFresh(anchor.timestamp, now, DR_MAX_ANCHOR_AGE)
@@ -1819,7 +1820,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const firstFloor = getPointFloor(segments?.[0], result.geo?.properties?.floor ?? result.steps[0]?.floor);
       const lastFloor = getPointFloor(segments?.at(-1), result.geo?.properties?.floor ?? result.steps.at(-1)?.floor);
       const fraction = rerouteProgress(requested, latest, coordinates, result.steps, policy, {
-        floor: sessionFloor, routeFloor: firstFloor, destinationFloor, routeDestinationFloor: lastFloor, areas
+        floor: sessionFloor, routeFloor: firstFloor, destinationFloor, routeDestinationFloor: lastFloor, areas,
+        doorPassages: result.geo?.properties?.doorPassages
       });
       if (fraction === null) {
         traceNavigation('reroute.rejected',{reason:'reroute-progress',requested,latest,firstFloor,lastFloor,destinationFloor,floor:sessionFloor,polygons:areas?.length??null,retry});
