@@ -1,4 +1,5 @@
-import { normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
+import { planWalkingRejoin, normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
+import { projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
@@ -1129,4 +1130,90 @@ test('20:35 a rejoin uses the current intermediate access before the next ordere
     assert.equal(t.passedDoors,revoked?1:2);
     if(!revoked)assert.ok(t.along>145);
   }
+});
+
+test('resume preserves crossed events only for the same ordered walk and refreshes the next grant',()=>{
+  for (const mode of ['same','revoked','new','changed','back','restart']) {
+    const t=new NavigationProgressTracker();
+    const coordinates=line([[0],[100]]);
+    const update=(context,doors,areas)=>t.update({context,coordinates,mode:'walk',floor:0,steps:route,
+      currentStep:0,now:100000,gpsWalk:{distance:0},walkableAreas:areas,doorPassages:doors});
+    setNavigationPolicy(v19);
+    update('original',missedDoors,missedGround(missedDoors));
+    t.passedDoors=1;
+    t.reset(mode==='back' ? .04 : .15,0,mode!=='restart');
+    update(mode==='new'?'new':'original',mode==='changed'?[{...missedDoors[0],accessId:95},missedDoors[1]]:missedDoors,
+      missedGround(mode==='revoked'?[missedDoors[0]]:missedDoors));
+    assert.equal(t.passedDoors,['same','revoked'].includes(mode)?1:0,mode);
+    if(mode==='same'||mode==='revoked') {
+      assert.equal(t.pendingDoor.doorId,42);
+      assert.equal(t.liveDoor,mode==='same');
+    }
+  }
+});
+
+test('10 m GPS needs a verified approach and four stable seconds-spaced endpoint fixes',()=>{
+  for(const mode of ['stable','lateral','outage','missing','poor','gap']){
+    const t=walk(v19,[[0],[24]],route,mode==='missing'?undefined:liveGround());
+    for(let n=0;n<24;n++)assert.equal(t.gps(n,0,10,1000).arrived,false);
+    for(let i=0;i<4;i++){
+      const p=t.gps(24,mode==='lateral'?2:0,mode==='poor'?11:mode==='outage'&&i===2?40:10,
+        mode==='gap'&&i===2?4000:1000);
+      assert.equal(p.arrived,mode==='stable'&&i===3,mode+' '+i);
+    }
+  }
+});
+
+test('parallel corridor rejoin requires the measured live passage and cannot reuse a revoked grant',()=>{
+  const coords=line([[0],[100]]);
+  const measured=projectPointOnRoute(line([[44]])[0],coords);
+  const grant={doorId:77,accessId:78,fromAreaId:2,toAreaId:1,floor:0,point:line([[41,1]])[0]};
+  const snapshot=doors=>normalizeWalkableAreas({floor:0,doors,areas:[[-5,1],[1,6]].map(([a,b],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[line([[0,a],[0,b],[100,b],[100,a],[0,a]])]}))});
+  const areas=snapshot([grant]);
+  const observed={areas,grant,a:point(40.9,1.3),b:point(41.1,.7),budget:.82};
+  const plan=(a,o)=>planWalkingRejoin(point(40,1.5),measured,40,coords,a,
+    certifiedRouteDoors([],coords,1,0,a,'walk',undefined,true),[],corridorPolicy,o);
+  assert.equal(plan(areas,null),null);
+  assert.equal(plan(snapshot([]),observed),null);
+  assert.equal(plan(areas,{...observed,a:observed.b,b:observed.a}),null);
+  assert.equal(plan(areas,observed)?.observed,observed);
+});
+
+test('a long measured stall may resume locally after geometry recovers without jumping ahead',()=>{
+  const {step,t}=stalledTrack(true);
+  const open=pocketGround();
+  const blocked=normalizeWalkableAreas({floor:0,areas:[{type:"Polygon",areaId:1,coordinates:[
+    line([[0,-8],[0,8],[200,8],[200,-8],[0,-8]]),
+    line([[80,.3],[80,.7],[93.76,.7],[93.76,3],[94,3],[94,.3],[80,.3]])]}]});
+  for(let i=0;i<32;i++)step(blocked);
+  assert.ok(t.along<93);
+  for(let i=0;i<12;i++){
+    const prev=t.drGeometryPosition;
+    const p=step(open);
+    assert.ok(Math.hypot(north(t.drGeometryPosition)-north(prev),east(t.drGeometryPosition)-east(prev))<=.83);
+    assert.equal(p.arrived,false);
+  }
+  assert.ok(t.along>95);
+});
+
+test('blocked motion review remains independent of the admin position expiry',()=>{
+  const areas=normalizeWalkableAreas({floor:0,areas:[{type:'Polygon',areaId:1,coordinates:[
+    line([[0,-8],[0,8],[200,8],[200,-8],[0,-8]]),
+    line([[80,.3],[80,.7],[93.76,.7],[93.76,3],[94,3],[94,.3],[80,.3]])]}]});
+  for(const age of [5000,30000]){
+    const {step,t}=stalledTrack(true);
+    assert.ok(setNavigationPolicy({...corridorPolicy,measurement_max_age_ms:age}));
+    const prompts=[];
+    for(let i=1;i<=38;i++){
+      step(areas);
+      if(t.reviewDeparture)prompts.push(i);
+    }
+    assert.deepEqual(prompts,[26]);
+  }
+});
+
+test('10 m GPS cannot complete a trip from repeated fixes without a measured approach',()=>{
+  const t=walk(v19,[[0],[24]],route,liveGround());
+  for(let i=0;i<10;i++)assert.equal(t.gps(24,0,10,1000).arrived,false);
 });

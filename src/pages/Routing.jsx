@@ -230,12 +230,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [showDistanceMessage, setShowDistanceMessage] = useState(false);
   const distanceMessageTimer = useRef(null);
   const [drAccuracy, setDrAccuracy] = useState(null);
-  const resetProgress = useCallback((routeM = null, distance = 0, displayGeo = null, discrepancy = null) => {
+  const resetProgress = useCallback((routeM = null, distance = 0, displayGeo = null, discrepancy = null, resume = false) => {
     const tracker = progressTracker.current;
     setConfirmArrival(false);
     setConfirmStart(false);
     walkingStart.current = null;
-    tracker.reset(routeM, distance);
+    tracker.reset(routeM, distance, resume);
     tracker.snappedGeo = displayGeo;
     tracker.routeDistance = discrepancy;
     setConfirmedProgress(null);
@@ -2013,7 +2013,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const completeResume = (fix, index, routeM) => {
     if (document.hidden) return;
     resetProgress(routeM ?? projectPointOnRoute([fix.lng, fix.lat], activeRouteCoordinates(routeGeo, routeData.steps[index]))?.routeM ?? 0,
-      0, gpsWalking ? { lat: fix.lat, lng: fix.lng } : null);
+      0, gpsWalking ? { lat: fix.lat, lng: fix.lng } : null, null, true);
     if (gpsWalking) {
       const { lat, lng, timestamp } = fix;
       const accuracy = fix.fromQr ? policy.qr_accuracy_m : fix.accuracy;
@@ -2152,7 +2152,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         }
         if (!routeRequests.valid(ticket) || document.hidden || pauseRef.current !== paused) return;
         if (!routeRequests.commit(ticket)) return;
-        resetProgress(dr.routeM ?? frame.routeM, dr.distance ?? 0, dr.snappedGeo ?? frame.geo, dr.discrepancy);
+        resetProgress(dr.routeM ?? frame.routeM, dr.distance ?? 0, dr.snappedGeo ?? frame.geo, dr.discrepancy, true);
         // The sensor resumes at its estimated position, not at a visually
         // snapped route marker (which may be metres away).
         progressTracker.current.drGeometryPosition = geo;
@@ -2194,7 +2194,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         || !window.confirm(language === 'fa' ? 'آیا دقیقاً در محل توقف قبلی هستید؟ اگر جابه‌جا شده‌اید، لغو کنید و QR محل فعلی را اسکن کنید.'
           : 'Are you still at the exact pause location? If you moved, cancel and scan a nearby QR.')) return;
       if (document.hidden) return;
-      resetProgress(paused.dr.routeM, paused.dr.distance, paused.dr.snappedGeo, paused.dr.discrepancy);
+      resetProgress(paused.dr.routeM, paused.dr.distance, paused.dr.snappedGeo, paused.dr.discrepancy, true);
       progressTracker.current.drGeometryPosition = paused.dr.geo;
       updatePause(null);
       setPositionClock(Date.now());
