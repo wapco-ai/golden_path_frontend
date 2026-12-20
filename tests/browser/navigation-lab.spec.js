@@ -38,6 +38,21 @@ test('simulator counts the routing client request once', async ({ page }) => {
   await expect(page.locator('#requests')).toHaveText(/^(1|۱)$/);
 });
 
+test('return movement keeps sending GPS samples beyond the route origin', async ({ page }) => {
+  const sample = () => page.evaluate(() => window.navigationLab.sample());
+  const origin = await sample();
+  await page.selectOption('#direction','reverse');
+  await page.click('#step');
+  const first = await sample();
+  await page.click('#step');
+  const second = await sample();
+  expect(first.lat).toBeLessThan(origin.lat);
+  expect(second.lat).toBeLessThan(first.lat);
+  await page.selectOption('#direction','path');
+  await page.click('#step');
+  expect((await sample()).lat).toBeCloseTo(first.lat, 7);
+});
+
 async function startWalk(page) {
   const app = page.frameLocator('#preview');
   await page.click('#begin');
