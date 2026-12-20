@@ -738,10 +738,18 @@ for (const count of [3, 16]) {
     await walk(page, 1, 90);
     await page.clock.runFor(800);
     const advanced = await mapCenter();
-    // A confirmed perpendicular course on verified ground must keep moving
-    // by exactly one stride after the instruction changes.
+    // A same-floor instruction change preserves both the snap radius and
+    // motion outside it. Crossing the radius must release the accumulated offset.
     const east = (advanced[0] - before[0]) * 111195 * Math.cos(before[1] * Math.PI / 180);
-    expect(east).toBeCloseTo(DEFAULT_NAVIGATION_POLICY.step_length_m, 2);
+    const stride = DEFAULT_NAVIGATION_POLICY.step_length_m;
+    const matched = (count + 1) * stride <= DEFAULT_NAVIGATION_POLICY.marker_snap_m;
+    expect(east).toBeCloseTo(matched ? 0 : stride, 2);
+    if (matched) {
+      await walk(page, 4, 90);
+      await page.clock.runFor(1600);
+      const released = await mapCenter();
+      expect((released[0] - before[0]) * 111195 * Math.cos(before[1] * Math.PI / 180)).toBeCloseTo((count + 5) * stride, 2);
+    }
     expect(advanced[1]).toBeCloseTo(after[1], 7);
     await expect(state).toHaveAttribute('data-current-step', '1');
     expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
