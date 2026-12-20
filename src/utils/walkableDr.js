@@ -237,7 +237,7 @@ function permitsTransition(doors, coordinates, areas, from, to, atM, owners, nex
 // Walk the certified polyline in order, splitting at polygon boundaries.
 // Touching polygons alone are not connected: a switch requires a certified
 // door at that exact crossing. An excluded interval can never be bridged.
-export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
+export function legalRouteInterval(coordinates, from, to, areas, doors=[], requireAll=false) {
   const reject=(reason,extra={})=>{traceNavigation('geometry.intervalRejected',{reason,from,to,doors,...extra});return false;};
   if(!Array.isArray(areas)||!Number.isFinite(from)||!Number.isFinite(to))return reject('invalid-context');
   const start=Math.min(from,to), end=Math.max(from,to);
@@ -287,6 +287,7 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
   }
   if (snapshots.has(areas) && doors.some(d=>d>start+.75 && d<end-.75 && !usedDoors.has(d)))
     return reject('missing-area-transition');
+  if (requireAll && usedDoors.size !== doors.length) return reject('incomplete-door-prefix');
   const covered=polys.some(p=>covers(local(path[0]),p))&&polys.some(p=>covers(local(path.at(-1)),p));
   return covered || reject('endpoint-outside');
 }
@@ -394,6 +395,8 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
           // Keep the actual observation for the next step and departure checks.
           return decision('matched-passage',{geo:toGeo(target),corrected:false},{routeCorrection});
         }
+        else if (distanceM>meters+.12 && doors.some(d=>d>=route.alongDistanceM && d<=next))
+          attempt.reason = 'needs-gradual-door-approach';
       }
       else if (!plausible(p)) attempt.reason = distanceM > meters+.12 ? 'step-distance-exceeds-limit' : 'insufficient-forward-motion';
       else if (forwardM < distanceM*.5) attempt.reason = 'heading-disagrees-with-route';
@@ -551,4 +554,26 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
     return decision('no-legal-candidate',null,recoveryContext);
   }
   return decision('no-legal-candidate',null,context);
+}
+
+// Recover only inside the origin polygon. The next physical stride must
+// independently cross the live access in the permitted direction.
+export function recoverDoorApproach(previous, measured, heading, meters, along, coordinates, areas, doors, policy) {
+  const scope = credentials.get(doors);
+  const door = doors[0];
+  const grant = scope?.records.get(door);
+  if (!grant || doors.length!==1 || scope.coordinates!==coordinates || scope.areas!==areas
+    || Math.abs(door-along)>policy.route_window_m || door<.1
+    || measured.alongDistanceM<door || measured.lateralDistanceM>policy.marker_snap_m
+    || ambiguousProjection(measured,measured,policy.route_window_m)
+    || headingDifference(heading,bearingAtRouteM(coordinates,grant.routeM))>Math.min(45,policy.heading_tolerance_deg)) return null;
+  const from = [previous.lng,previous.lat];
+  const [target] = sliceLineByDistance(coordinates,door-.1,door);
+  const distance = haversineMeters(from,target);
+  if (distance<.04 || distance>policy.marker_snap_m) return null;
+  const owners = startingPolygons([0,0],nearbyPolygons(areas,from,distance));
+  if (owners.length!==1 || areaIds.get(owners[0])!==grant.fromAreaId
+    || !coveredLine([0,0],metric(target,from),owners)) return null;
+  const [lng,lat] = at(from,target,Math.min(1,meters/distance));
+  return {lat,lng};
 }

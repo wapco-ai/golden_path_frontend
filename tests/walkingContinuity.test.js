@@ -924,3 +924,67 @@ test('high uncertainty and an interrupted course never authorize a speculative D
     assert.equal(t.tracker.drDeparture,null);
   }
 });
+
+test('19:27 GPS reacquisition 5.51 m off line cannot rewind seven instructions',()=>{
+  setNavigationPolicy(v19);
+  const tracker=new NavigationProgressTracker();
+  tracker.walkEstimated=true;
+  tracker.along=145;
+  tracker.routeM=.725;
+  const steps=Array.from({length:9},(_,i)=>({...route[0],type:'stepPassDoor',fromM:i/10}));
+  const p=tracker.applyWalkingFix({fix:{...point(150,5.51),timestamp:100000,accuracy:3},
+    projection:{alongDistanceM:150,lateralDistanceM:5.51,routeM:.75,totalDistanceM:200},
+    steps,currentStep:7,coordinates:line([[0],[200]]),total:200,policy:v19});
+  assert.equal(p.nextStep,7);
+});
+
+const missedDoors=[10,20].map((n,i)=>({type:'stepPassDoor',segmentId:1,doorId:41+i,accessId:51+i,
+  floor:0,fromAreaId:i+1,toAreaId:i+2,routeM:n/100,coord:{lon:lng,lat:point(n).lat},point:line([[n]])[0]}));
+const missedGround=(doors,width=15)=>normalizeWalkableAreas({floor:0,doors,areas:[[-5,10],[10,20],[20,110]]
+  .map(([s,n],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[s,-15],[s,i?width:15],[n,i?width:15],[n,-15],[s,-15]])]}))});
+
+test('19:33 missing geometry at a door then moving GPS beyond two live accesses',()=>{
+  for(const mode of ['live','missing','revoked','reversed']){
+    setNavigationPolicy(v19);
+    const allowed=mode==='live';
+    const restricted=missedGround(mode==='reversed'
+      ? [missedDoors[0],{...missedDoors[1],fromAreaId:3,toAreaId:2}] : missedDoors.slice(0,1));
+    const t=new NavigationProgressTracker(), areas=missedGround(missedDoors);
+    let now=100000;
+    const emit=(n,ground)=>{
+      now+=1000;
+      return t.update({context:'timeout',coordinates:line([[0],[100]]),steps:route,currentStep:0,
+        mode:'walk',floor:0,now,walkableAreas:ground,doorPassages:missedDoors,
+        gpsWalk:{distance:0,fix:{...point(n),accuracy:3,timestamp:now}}});
+    };
+    for(let i=0;i<10;i++)emit(i,areas);
+    emit(9.8,null);
+    for(let i=11;i<=21;i++)emit(i,null);
+    for(let i=22;i<=25;i++){
+      const current=allowed || (mode==='revoked' && i<24) ? areas : restricted;
+      const p=emit(i,current);
+      assert.equal(p.arrived,false);
+      if(i<24)assert.equal(t.passedDoors,0);
+    }
+    assert.equal(t.passedDoors,allowed?2:0);
+    if(allowed)close(t.along,25);
+    else assert.ok(t.along<10);
+  }
+});
+
+test('19:27 sustained steps at a wall return toward the authorized entry only',()=>{
+  for(const gps_enabled of [true,false]) for(const allowed of [false,true]){
+    const areas=missedGround(allowed?missedDoors:[],1);
+    const t=walk({...v19,gps_enabled,marker_snap_m:10},[[0],[100]],route,areas,missedDoors);
+    for(let i=1;i<=14;i++)t.step(0,i*.674,90);
+    let review=false, corrected=false;
+    for(let i=1;i<=55;i++){
+      const p=t.step(i*.7,9.436,0);
+      if(t.tracker.stall?.count>=3 && east(t.tracker.drGeometryPosition)<9) corrected=true;
+      review ||= t.tracker.reviewDeparture;
+      assert.equal(p.arrived,false);
+    }
+    if(allowed){ assert.ok(corrected); assert.ok(t.tracker.passedDoors>=1); }
+    else {assert.equal(t.tracker.passedDoors,0);assert.ok(review);}
+  }
+});
