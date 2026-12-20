@@ -23,7 +23,7 @@ export function nextCourse(last, heading, timestamp, now, policy) {
 // Only the first outgoing leg of an imminent bend can override the bearing
 // at the marker. Never match a later parallel leg just because it is close.
 export function upcomingTurn(coordinates, along, bearing, point, heading, budget, policy) {
-  const lookAhead = 5;
+  const lookAhead = policy.marker_snap_m;
   const local = projectPointOnRoute([point.lng, point.lat], coordinates, {
     minAlong: along + .001, maxAlong: along + lookAhead + budget, clipToWindow: true
   });

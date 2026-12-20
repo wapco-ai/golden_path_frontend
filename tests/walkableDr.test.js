@@ -361,12 +361,12 @@ test('a failed access snapshot is retried quickly and a stopped watcher cannot r
   assert.deepEqual(seen,[null,[]]);
 });
 
-test('verified perpendicular steps release the marker before rerouting is safe',()=>{
+test('verified perpendicular steps release the marker only beyond the configured radius',()=>{
   setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:true});
   const tracker=new NavigationProgressTracker();
   const steps=[{type:'stepStart',routeM:0,floor:0},{type:'stepArriveDestination',routeM:1,floor:0}];
   const anchor={...geo(0,0),timestamp:100000,accuracy:3};
-  for(let i=0;i<=4;i++){
+  for(let i=0;i<=8;i++){
     const now=100000+i*600;
     const dr=i ? {...geo(i*.7,0),timestamp:now,heading:90,trusted:true,accuracy:4} : null;
     const p=tracker.update({coordinates:route,steps,currentStep:0,context:'walk',mode:'walk',floor:0,now,
@@ -374,9 +374,12 @@ test('verified perpendicular steps release the marker before rerouting is safe',
     assert.equal(p.drReroute,undefined);
     assert.equal(tracker.along,0);
     if(i<3) assert.ok(distance(tracker.snappedGeo,anchor)<.01);
+    if(i>=3) {
+      assert.equal(tracker.display.matched,i*.7<=DEFAULT_NAVIGATION_POLICY.marker_snap_m);
+      assert.ok(distance(tracker.display.geo,geo(i<=7 ? 0 : i*.7,0))<.01);
+      assert.ok(distance(tracker.drGeometryPosition,geo(i*.7,0))<.01);
+    }
   }
-  assert.equal(tracker.display.matched,false);
-  assert.ok(distance(tracker.display.geo,geo(2.8,0))<.01);
 });
 
 test('field diagnostics are opt-in and explain a blocked door and DR reroute without changing decisions', t=>{

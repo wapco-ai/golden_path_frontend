@@ -1691,7 +1691,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         uncertainty:stepUncertainty(drAccuracy,dr.distanceSinceAnchor,policy),rerouteDistance:policy.reroute_distance_m,
         warningLimit:policy.warning_uncertainty_m,source:tracker.walkingPositionSource(now,Number.isFinite(dr.getHeading(now)))});
     }
-    if (progress.geometryCorrection) {
+    if (progress.geometryCorrection && !progress.preserveDr) {
       const { lat, lng, timestamp, correction, expected } = progress.geometryCorrection;
       dr.applyWalkableCorrection({ lat, lng }, timestamp, correction, expected);
     }

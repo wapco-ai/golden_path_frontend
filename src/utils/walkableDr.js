@@ -1,8 +1,8 @@
 import { traceNavigation } from './navigationTrace.js';
 import { getLineDistanceMeters, haversineMeters, sliceLineByDistance } from './routeSegments.js';
-import { projectPointOnRoute } from './rngNavigation.js';
+import { bearingAtRouteM, projectPointOnRoute } from './rngNavigation.js';
 import { normalizeFloor } from './floors.js';
-import { ambiguousProjection } from './walkingMotion.js';
+import { ambiguousProjection, headingDifference } from './walkingMotion.js';
 
 // Keep snapshot metadata attached to the exact geometry and route instances.
 // A refresh, route change or revoked grant cannot reuse a previous credential.
@@ -230,16 +230,25 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
   return covered || reject('endpoint-outside');
 }
 
-export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infinity) {
+// A bend around an obstacle can require a route connector within the
+// same room. Only entering the expected destination area consumes a grant.
+export function crossedDoor(from, to, gate, areas) {
+  const origin=[from.lng,from.lat], end=[to.lng,to.lat];
+  const polys=nearbyPolygons(areas,origin,haversineMeters(origin,end));
+  return polys.some(p=>areaIds.get(p)===gate.fromAreaId && covers([0,0],p))
+    && startingPolygons(metric(end,origin),polys).some(p=>areaIds.get(p)===gate.toAreaId);
+}
+
+export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infinity, tolerance=0) {
   if(!legalWalkableConnection(to,to,areas))return false;
   if(!from)return true;
   if(legalWalkableConnection(from,to,areas))return haversineMeters([from.lng,from.lat],[to.lng,to.lat])<=budget;
   const a=projectPointOnRoute([from.lng,from.lat],coordinates);
   const b=projectPointOnRoute([to.lng,to.lat],coordinates);
   return Boolean(a&&b && b.alongDistanceM>a.alongDistanceM
-    && a.lateralDistanceM<=.35 && b.lateralDistanceM<=.35
+    && a.lateralDistanceM<=tolerance && b.lateralDistanceM<=tolerance
     && !ambiguousProjection(a,a,1)&&!ambiguousProjection(b,b,1)
-    && a.lateralDistanceM+b.lateralDistanceM+Math.abs(a.alongDistanceM-b.alongDistanceM)<=budget
+    && b.alongDistanceM-a.alongDistanceM<=budget && haversineMeters([from.lng,from.lat],[to.lng,to.lat])<=budget
     && (legalWalkableConnection(from,a.geo,areas) || (a.lateralDistanceM<.001 && doors.some(d=>Math.abs(d-a.alongDistanceM)<.01)))
     &&legalWalkableConnection(to,b.geo,areas)
     &&legalRouteInterval(coordinates,a.alongDistanceM,b.alongDistanceM,areas,doors));
@@ -247,7 +256,7 @@ export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infi
 
 // Never cross between different area polygons just because their boundaries touch.
 // The active server route is the only permitted exception (e.g. at a door).
-export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters, doors=[], boundaries=doors}) {
+export function constrainWalkingDr({raw, previous, areas, coordinates, along, meters, doors=[], boundaries=doors, policy}) {
   const decision=(reason,result=null,extra={})=>{traceNavigation('geometry.step',{reason,raw,previous,along,meters,doors,boundaries,result,...extra});return result;};
   if(!raw||!previous||!Number.isFinite(raw.heading)||!Number.isFinite(meters)||meters<=0) return decision('invalid-step');
   const from=[previous.lng,previous.lat], target=[raw.lng,raw.lat];
@@ -259,14 +268,20 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const heading=raw.heading*Math.PI/180, direction=[Math.sin(heading),Math.cos(heading)];
   const plausible=p=>{const d=local(p);return Math.hypot(...d)<=meters+.12 && dot(d,direction)>.04;};
   const toGeo=p=>({lat:p[1],lng:p[0]});
-  const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-3),maxAlong:along+3,clipToWindow:true});
-  // Advance only along the current certified leg, within actual step budget.
+  if(plausible(target)&&reachable(target))return decision('legal-raw',{geo:toGeo(target),corrected:false});
+  const window = policy?.route_window_m ?? 3;
+  const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-window),maxAlong:along+window,clipToWindow:true});
+  // In a live walk, charge the step for distance along the certified
+  // route. Lateral measurement error is bounded separately by the policy.
+  const match = policy && areas && raw.trusted && !raw.bridged && plausible(target);
   const routeCandidates=[];
-  const routeOffsetLimitM = .35;
+  const routeOffsetLimitM = match ? policy.marker_snap_m : .35;
+  const ambiguous = route && (match
+    ? ambiguousProjection(projectPointOnRoute(from,coordinates),route,meters)
+    : route.candidates.some(p=>Math.abs(p.alongDistanceM-route.alongDistanceM)>1.5 && p.lateralDistanceM<=routeOffsetLimitM));
   const routeCorrection = {
     reason: !route ? 'no-route-projection' : route.lateralDistanceM > routeOffsetLimitM ? 'route-offset-exceeds-limit'
-      : route.candidates.some(p=>Math.abs(p.alongDistanceM-route.alongDistanceM)>1.5 && p.lateralDistanceM<=routeOffsetLimitM)
-        ? 'ambiguous-route-projection' : 'candidates-evaluated',
+      : ambiguous ? 'ambiguous-route-projection' : 'candidates-evaluated',
     offsetLimitM: routeOffsetLimitM,
     attempts: []
   };
@@ -296,6 +311,20 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       const forwardM = displacement && dot(displacement, direction);
       Object.assign(attempt,{ distanceM, forwardM, distanceLimitM: meters+.12, minForwardM: .04, minHeadingCosine: .5 });
       if (!p) attempt.reason = 'no-route-endpoint';
+      else if (match && sign>0) {
+        const heading = bearingAtRouteM([path[0],p],0);
+        if (!Number.isFinite(heading) || headingDifference(raw.heading,heading)>policy.heading_tolerance_deg)
+          attempt.reason = 'heading-disagrees-with-route';
+        else if (haversineMeters(target,p)>routeOffsetLimitM) attempt.reason = 'outside-marker-tolerance';
+        else if (!reachable(path[0]) && !(route.lateralDistanceM<.001 && doors.some(d=>Math.abs(d-route.alongDistanceM)<.01)))
+          attempt.reason = 'route-projection-unreachable';
+        else if (!legalRouteInterval(coordinates,route.alongDistanceM,next,areas,doors))
+          attempt.reason = 'route-interval-rejected';
+        else if (legalWalkingFix(previous,raw,coordinates,areas,doors,meters+.12,routeOffsetLimitM)) {
+          // Keep the actual observation for the next step and departure checks.
+          return decision('matched-passage',{geo:toGeo(target),corrected:false},{routeCorrection});
+        }
+      }
       else if (!plausible(p)) attempt.reason = distanceM > meters+.12 ? 'step-distance-exceeds-limit' : 'insufficient-forward-motion';
       else if (forwardM < distanceM*.5) attempt.reason = 'heading-disagrees-with-route';
       else if (areas!==null && !startingAreas.length && route.lateralDistanceM>.01)
@@ -311,16 +340,14 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
         attempt.reason = 'boundary-without-geometry';
       if (attempt.reason) continue;
       attempt.reason = 'eligible';
-      routeCandidates.push(p);
+      routeCandidates.push({geo:toGeo(p),corrected:true,matchedStride:Boolean(match && sign>0)});
     }
   }
   const context={areas:areas===null?'unavailable':areas?.length,localAreas:localAreas.length,startingAreas:startingAreas.length,routeAlong:route?.alongDistanceM,routeOffset:route?.lateralDistanceM,routeCorrection};
-  if(plausible(target)&&reachable(target))return decision('legal-raw',{geo:toGeo(target),corrected:false},context);
   // Keep the sensor on the certified route only if the step agrees with its
   // direction, and the known current geometry does not prohibit the segment.
-  const sorted=routeCandidates.sort((p,q)=>haversineMeters(p,target)-haversineMeters(q,target));
-  if(sorted.length===1)return decision('route-correction',{geo:toGeo(sorted[0]),corrected:true},context);
-  if(sorted.length>1)return decision('ambiguous-route',null,context);
+  if(routeCandidates.length===1)return decision('route-correction',routeCandidates[0],context);
+  if(routeCandidates.length>1)return decision('ambiguous-route',null,context);
   // A small lateral error may put a straight step against the jamb. Move
   // only to a unique, reachable access point within this measured stride.
   // Crossing needs a separate step and a fresh access check.

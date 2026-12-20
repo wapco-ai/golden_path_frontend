@@ -85,7 +85,7 @@ test('154210: lateral fixes hold progress, fresh directed steps recover before G
   const t = walk();
   for (let i = 0; i < 3; i++) t.gps(0, 13);
   assert.equal(t.source(), 'waiting');
-  assert.equal(t.tracker.display.reason, 'detached');
+  assert.equal(t.tracker.display.reason, 'outside');
   for (let i = 0; i < 120; i++) t.wait(1000);
   close(t.tracker.along, 0);
   for (let i = 1; i <= 3; i++) t.step(.7 * i, 1, 0);
@@ -107,7 +107,8 @@ test('marker tolerance never changes progress, source, route departure or the st
     close(east(t.tracker.walkFix), 4);
     close(east(t.tracker.display.geo), marker_snap_m === 2 ? 4 : 0);
     t.gps(11, 7);
-    assert.equal(t.tracker.display.matched, false);
+    assert.equal(t.tracker.display.matched, marker_snap_m >= 7);
+    close(east(t.tracker.display.geo), marker_snap_m >= 7 ? 0 : 7);
     close(t.tracker.along, 11);
     for (let i = 0; i < 2; i++) assert.equal(t.gps(11, 16).rerouteFix, undefined);
     assert.ok(t.gps(11, 16).rerouteFix);
@@ -117,19 +118,18 @@ test('marker tolerance never changes progress, source, route departure or the st
   }
 });
 
-test('extended tolerance requires an identified courtyard, clear approach and fresh aligned steps', () => {
+test('one configured radius applies at the start, bends and end without a courtyard or course', () => {
   setNavigationPolicy({ ...v19, marker_snap_m: 10 });
-  const course = { samples: 3, heading: 0, timestamp: 10000 };
   const display = overrides => walkingDisplay({ coordinates: line([[0], [60]]), routeM: .5,
-    raw: point(30, 8), course, now: 10200, steps: [{ routeM: 0, courtyardUntilM: 1, segmentId: 1 }],
-    segmentId: 1, ...overrides });
-  assert.equal(display({}).reason, 'courtyard');
-  for (const overrides of [{ segmentId: 2 }, { steps: [] }, { course: null }, { now: 50000 },
-    { course: { ...course, heading: 45 } }, { course: { ...course, samples: 2 } },
-    { routeM: .1, raw: point(6, 8) }, { raw: point(30, 11) },
-    { coordinates: line([[0], [30], [30, 30]]), raw: point(30, -7) }]) {
-    assert.equal(display(overrides).matched, false, JSON.stringify(overrides));
+    raw: point(30, 8), ...overrides });
+  for (const n of [0,6,30,54,60]) {
+    for (const offset of [8,10,10.01,11]) {
+      const result = display({ routeM:n/60, raw:point(n,offset) });
+      assert.equal(result.matched, offset<=10);
+      close(east(result.geo), offset<=10 ? 0 : offset);
+    }
   }
+  assert.equal(display({coordinates:line([[0],[30],[30,30]]), raw:point(30,-7)}).matched,true);
   assert.equal(display({ coordinates: line([[0], [60], [60, 8], [0, 8]]),
     raw: point(30, 4), routeM: 30 / 128 }).reason, 'ambiguous');
 });
@@ -458,10 +458,10 @@ test('parallel walking with 10.3–13 m lateral GPS oscillation does not freeze 
   assert.equal(t.tracker.display.matched, false);
 });
 
-test('stable GPS can match a clear straight without steps but cannot move the raw fix or force a match near a gate', () => {
+test('stable GPS uses the same tolerance near gates and in courtyards without moving the raw fix', () => {
   const t = walk({ ...v19, marker_snap_m: 10 }, [[0], [60]]);
   for (let i = 0; i <= 30; i += 2) t.gps(i, 7, 3, 1000);
-  assert.equal(t.tracker.display.reason, 'parallel');
+  assert.equal(t.tracker.display.reason, 'matched');
   close(east(t.tracker.display.geo), 0);
   close(east(t.tracker.snappedGeo), 7);
   const display = (steps, wasMatched = true, offset = 11) => walkingDisplay({
@@ -470,11 +470,11 @@ test('stable GPS can match a clear straight without steps but cannot move the ra
     segmentId: 1, wasMatched, steps
   });
   const yard = [{ routeM: 0, courtyardUntilM: 1, segmentId: 1 }];
-  assert.equal(display(yard).matched, true);
+  assert.equal(display(yard).matched, false);
   assert.equal(display(yard, false).matched, false);
   assert.equal(display(yard, true, 14).matched, false);
   assert.equal(display([]).matched, false);
-  assert.equal(display([{type: 'stepPassDoor', routeM: .6, segmentId: 1}], true, 9).matched, false);
+  assert.equal(display([{type: 'stepPassDoor', routeM: .6, segmentId: 1}], true, 9).matched, true);
 });
 
 test('two-sample departure respects dwell, outward trend, quality and return to the corridor', () => {
@@ -647,4 +647,94 @@ test('GPS recovery after a DR passage does not require crossing the consumed doo
   assert.ok(fixes.some(result=>result.walkingFix));
   assert.equal(t.tracker.passedDoors,1);
   for(let i=0;i<4;i++)assert.ok(!t.gps(7,0,1).walkingFix);
+});
+
+const corridorPolicy = { ...v19, marker_snap_m: 10 };
+function corridor(authorized = true, policy = corridorPolicy) {
+  const grant = {doorId:42,accessId:7,fromAreaId:1,toAreaId:2,floor:0,point:[lng,point(10).lat]};
+  const areas = normalizeWalkableAreas({floor:0,doors:authorized ? [grant] : [],areas:[[-5,10],[10,105]]
+    .map(([a,b],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[a,-15],[a,25],[b,25],[b,-15],[a,-15]])]}))});
+  const door = {...grant,type:'stepPassDoor',fromM:.1,routeM:.1,segmentId:1,coord:{lat:point(10).lat,lon:lng}};
+  return walk(policy,[[0],[100]],[route[0],door,end],areas);
+}
+
+test('GPS crosses a granted corridor at 8m offset, preserving the fix and enforcing the configured limit', () => {
+  for (const [authorized, radius] of [[true,10],[false,10],[true,6]]) {
+    const t = corridor(authorized,{...corridorPolicy,marker_snap_m:radius});
+    for (let n=0;n<=20;n+=2) {
+      const result=t.gps(n,8,3);
+      assert.equal(result.rerouteFix,undefined);
+    }
+    const allowed = authorized && radius===10;
+    assert.equal(t.tracker.passedDoors,Number(allowed));
+    close(t.tracker.along,allowed ? 20 : 8);
+    close(east(t.tracker.walkTrustedPosition),8);
+    close(east(t.tracker.display.geo),radius===10 ? 0 : 8);
+  }
+});
+
+for (const gps_enabled of [true,false]) {
+  test('independent DR track crosses only the authorized door and still detects departure, GPS='+gps_enabled,()=>{
+    for (const authorized of [true,false]) {
+      const t=corridor(authorized,{...corridorPolicy,gps_enabled,drift_per_meter:.05,manual_accuracy_m:1});
+      for(let i=1;i<=5;i++) t.step(0,.7*i,90);
+      for(let i=1;i<=20;i++) t.step(.7*i,3.5);
+      assert.equal(t.tracker.passedDoors,Number(authorized));
+      if (!authorized) {
+        assert.ok(t.tracker.along<=10.01);
+        continue;
+      }
+      close(t.tracker.along,14);
+      close(east(t.tracker.display.geo),0);
+      close(east(t.tracker.drGeometryPosition),3.5);
+      for (let i=1;i<=11;i++) {
+        assert.equal(t.step(14,3.5+i*.7,90).drReroute,undefined);
+        if (i>=3) assert.equal(t.tracker.display.matched,3.5+i*.7<=10);
+      }
+      close(east(t.tracker.display.geo),11.2);
+    }
+  });
+}
+
+test('GPS release and confirmed rerouting use separate inclusive boundaries',()=>{
+  const t = walk(corridorPolicy);
+  for (const n of [0,2,4,6,8]) t.gps(n);
+  for (const x of [10,10.1,15,15.1]) {
+    for(let i=0;i<3;i++) {
+      const p=t.gps(8,x,3,2000);
+      assert.equal(Boolean(p.rerouteFix),x>15 && i===2);
+    }
+    close(east(t.tracker.display.geo),x<=10 ? 0 : x);
+    close(t.tracker.along,8);
+  }
+});
+
+test('a blocked DR track retains motion along the route and rejoins the sensor beyond the obstacle',()=>{
+  const areas=normalizeWalkableAreas({floor:0,areas:[{type:'Polygon',areaId:1,coordinates:[
+    line([[-5,-5],[-5,25],[105,25],[105,-5],[-5,-5]]),
+    line([[5,1],[5,4],[8,4],[8,1],[5,1]])
+  ]}]});
+  const t=walk(corridorPolicy,[[0],[100]],route,areas);
+  for(let i=1;i<=4;i++) t.step(0,.7*i,90);
+  for(let i=1;i<=20;i++) {
+    const p=t.step(.7*i,2.8);
+    assert.equal(p.drReroute,undefined);
+    if(i===8) {
+      assert.equal(p.preserveDr,true);
+      close(east(t.tracker.display.geo),0);
+      close(east(t.tracker.unmatchedDr),2.8);
+    }
+  }
+  close(t.tracker.along,14);
+  close(east(t.tracker.drGeometryPosition),2.8);
+  assert.equal(t.tracker.unmatchedDr,null);
+});
+
+test('a turn inside the configured corridor follows the outgoing leg after stable headings',()=>{
+  const t=walk(corridorPolicy,[[0],[20],[20,70]]);
+  for(let i=1;i<=19;i++) t.step(i*.7);
+  for(let i=1;i<=12;i++) t.step(13.3,i*.7,90);
+  close(t.tracker.along,28.4);
+  close(east(t.tracker.display.geo),8.4);
+  close(north(t.tracker.display.geo),20);
 });
