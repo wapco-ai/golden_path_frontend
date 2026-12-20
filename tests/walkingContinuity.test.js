@@ -1,4 +1,4 @@
-import { normalizeWalkableAreas } from '../src/utils/walkableDr.js';
+import { normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
@@ -986,5 +986,147 @@ test('19:27 sustained steps at a wall return toward the authorized entry only',(
     }
     if(allowed){ assert.ok(corrected); assert.ok(t.tracker.passedDoors>=1); }
     else {assert.equal(t.tracker.passedDoors,0);assert.ok(review);}
+  }
+});
+
+// 20:35:06. Rotate the logged course to north. The wall is synthetic:
+// the field trace contains the offsets but no polygon vertices.
+function pocketGround({sealed=false, portal=false, reverse=false, revoked=false}={}) {
+  const ring=(a,b,c,d)=>line([[a,b],[a,d],[c,d],[c,b],[a,b]]);
+  const hole=line([[92.5,.3],[92.5,.7],[93.76,.7],[93.76,3],[94,3],[94,.3],[92.5,.3]]);
+  const areas=portal ? [[ring(0,-8,95,8)],[ring(95,-8,200,8)]]
+    : [[ring(0,-8,200,8),sealed?ring(80,.3,110,.7):hole]];
+  const grant={floor:0,doorId:500,accessId:501,point:line([[95]])[0],
+    fromAreaId:reverse?2:1,toAreaId:reverse?1:2};
+  return normalizeWalkableAreas({floor:0,doors:portal&&!revoked?[grant]:[],
+    areas:areas.map((coordinates,i)=>({areaId:i+1,type:'Polygon',coordinates}))});
+}
+
+function stalledTrack(gps_enabled,shape=[[0],[200]]) {
+  setNavigationPolicy({...corridorPolicy,gps_enabled});
+  const t=new NavigationProgressTracker();
+  const coordinates=line(shape);
+  t.reset(91.941/200,93.8);
+  t.walkDistance=93.8;
+  t.drGeometryPosition=t.snappedGeo={...point(93.735,.985),wallSlide:true};
+  let i=0;
+  return {t,step(areas,heading=0,flags={}) {
+    i++;
+    const timestamp=100000+i*600, distance=93.8+i*.7;
+    const dr={...point(93.735+i*.7,.985),trusted:true,heading,timestamp,positionTimestamp:timestamp,
+      accuracy:gps_enabled?39.198+i*.21:11.058,distanceSinceAnchor:distance,source:'dead_reckoning',...flags};
+    return t.update({coordinates,context:'between',mode:'walk',floor:0,steps:route,currentStep:0,
+      walkableAreas:areas,doorPassages:[],now:timestamp,measurement:gps_enabled?null:dr,
+      gpsWalk:gps_enabled?{distance,dr,stepTimestamp:timestamp}:null});
+  }};
+}
+
+for(const gps of [true,false]) test('20:35 recovers between doors after two slides and follows 75 strides, GPS='+gps,()=>{
+  const a=pocketGround(), {t,step}=stalledTrack(gps);
+  let recovered=false;
+  for(let i=1;i<=75;i++){
+    const prev=t.drGeometryPosition;
+    const p=step(a);
+    assert.equal(p.drReroute,undefined);
+    assert.equal(p.arrived,false);
+    const next=t.drGeometryPosition;
+    if(next!==prev) {
+      assert.ok(Math.hypot(north(next)-north(prev),east(next)-east(prev))<=.83);
+      assert.ok(legalWalkableConnection(prev,next,a));
+    }
+    if(t.along>94) recovered=true;
+  }
+  assert.ok(recovered && t.along>142,'must leave the pocket and continue');
+});
+
+test('leg audit checks live access between route instructions, including reverse and revoked grants',()=>{
+  const coords=line([[0],[200]]);
+  for(const mode of ['live','reverse','revoked']){
+    const areas=pocketGround({portal:true,reverse:mode==='reverse',revoked:mode==='revoked'});
+    const doors=certifiedRouteDoors([],coords,1,0,areas,'between',undefined,true);
+    const audit=auditWalkingLeg(coords,areas,doors,90.522,142.499);
+    assert.equal(audit.ok,mode==='live');
+    if(audit.ok)assert.equal(audit.passages[0].accessId,501);
+    else assert.equal(audit.reason,'no-certified-door');
+    assert.equal(auditWalkingLeg(coords,pocketGround(),doors,90,142).ok,false);
+  }
+});
+
+test('a sealed wall never supplies a shortcut or reroute and prompts only once per continuous stall',ctx=>{
+  const original=globalThis.window;
+  const logs=[];
+  ctx.mock.method(console,'info',line=>logs.push(JSON.parse(line.slice('[GP-NAV] '.length))));
+  ctx.after(()=>{if(original===undefined)delete globalThis.window;else globalThis.window=original;});
+  globalThis.window={location:{search:'?nav-debug=1'}};
+  // Enclose the track east of the line, without a safe exit.
+  const room=normalizeWalkableAreas({floor:0,areas:[{type:'Polygon',areaId:1,coordinates:[
+    line([[0,-8],[0,8],[200,8],[200,-8],[0,-8]]),
+    line([[80,.3],[80,.7],[93.76,.7],[93.76,3],[94,3],[94,.3],[80,.3]])]}]});
+  const {t,step}=stalledTrack(true);
+  let prompts=0;
+  for(let i=0;i<75;i++){
+    const p=step(room);
+    if(t.reviewDeparture)prompts++;
+    assert.ok(east(t.drGeometryPosition)>.7);
+    assert.equal(p.drReroute,undefined);
+    assert.equal(p.arrived,false);
+  }
+  assert.equal(prompts,1);
+  assert.ok(logs.filter(x=>x.event==='geometry.step').length<20,'repeated rejection should be bounded');
+  assert.equal(logs.filter(x=>x.event==='dr.blockedRecovery'&&x.decision==='review').length,1);
+  assert.equal(t.passedDoors,0);
+  assert.equal(t.stall.plan,null);
+});
+
+test('new snapshot, low confidence, wrong heading or competing return cannot reuse a connector',()=>{
+  for(const mode of ['snapshot','uncertain','heading','parallel','bridged']){
+    const areas=pocketGround();
+    const {t,step}=stalledTrack(true,mode==='parallel'?[[0],[99],[99,2],[0,2]]:undefined);
+    for(let i=0;i<3;i++)step(areas);
+    if(mode==='parallel'){assert.ok(!t.stall.plan);continue;}
+    assert.ok(t.stall.plan);
+    const next=mode==='snapshot'?pocketGround({sealed:true}):areas;
+    const p=step(next,mode==='heading'?180:0,mode==='uncertain'?{accuracy:100}:mode==='bridged'?{bridged:true}:{});
+    assert.ok(!t.stall?.plan);
+    assert.equal(p.drReroute,undefined);
+    assert.equal(p.arrived,false);
+  }
+});
+
+// Approximate the field turn at step 204 on a rotated, synthetic leg.
+// The unnamed connection at 96 m is deliberately absent from the guide.
+test('20:35 a rejoin uses the current intermediate access before the next ordered door',()=>{
+  const shape=[[0],[142.499],[142.499+57.501*Math.cos(.725),-57.501*Math.sin(.725)]];
+  const coordinates=line(shape);
+  const gates=[90.522,96,142.499].map((n,i)=>({
+    type:'stepPassDoor',segmentId:1,doorId:[2000372,999,2000349][i],accessId:[50676,777,50653][i],
+    floor:0,fromAreaId:[1001015,1000214,1000272][i],toAreaId:[1000214,1000272,1000120][i],
+    routeM:n/200,coord:{lon:lng,lat:point(n).lat},point:line([[n]])[0]}));
+  const rooms=[[-2,90.522],[90.522,96],[96,142.499],[142.499,220]].map(([a,b],i)=>({
+    type:'Polygon',areaId:[1001015,1000214,1000272,1000120][i],
+    coordinates:[line([[a,-60],[a,60],[b,60],[b,-60],[a,-60]])]}));
+  rooms[1].coordinates.push(line([[92.5,.3],[92.5,.7],[93.76,.7],[93.76,3],[94,3],[94,.3],[92.5,.3]]));
+  const ordered=[gates[0],gates[2]];
+  const snapshot=doors=>normalizeWalkableAreas({floor:0,doors,areas:rooms});
+  for(const revoked of [false,true]){
+    const {t}=stalledTrack(true,shape);
+    t.passedDoors=1;
+    t.stall={since:98800,at:99400,heading:15.53,count:2,distance:1.24,raw:point(94.04,1.33)};
+    let areas=snapshot(gates), n=93.735, e=.985;
+    for(let i=135;i<=209;i++){
+      if(i===140 || i===193)areas=snapshot(revoked?ordered:gates);
+      const heading=i<204?0:i===204?335.746:318.453;
+      n+=.70053*Math.cos(heading*Math.PI/180);
+      e+=.70053*Math.sin(heading*Math.PI/180);
+      const now=100000+(i-135)*600;
+      const dr={...point(n,e),trusted:true,heading,timestamp:now,accuracy:39.408+(i-135)*.21};
+      const p=t.update({coordinates,context:'between',mode:'walk',floor:0,steps:route,currentStep:0,
+        walkableAreas:areas,doorPassages:ordered,now,gpsWalk:{distance:i*.7,dr,stepTimestamp:now}});
+      assert.equal(p.arrived,false);
+      assert.equal(p.drReroute,undefined);
+      if(revoked)assert.ok(north(t.drGeometryPosition)<96.001);
+    }
+    assert.equal(t.passedDoors,revoked?1:2);
+    if(!revoked)assert.ok(t.along>145);
   }
 });
