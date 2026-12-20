@@ -139,7 +139,7 @@ export function hasLiveFloor(areas, floor) {
   return Number.isInteger(floor) && snapshots.get(areas)?.floor === floor;
 }
 
-function liveCrossingGrant(from, to, areas, budget) {
+export function liveCrossingGrant(from, to, areas, budget) {
   if (!from || !to || !snapshots.has(areas)) return false;
   const origin = [from.lng, from.lat], target = [to.lng, to.lat];
   if (!validPoint(origin) || !validPoint(target)) return false;
@@ -614,7 +614,7 @@ export function ambiguousRejoin(projection, window) {
 // Within the current leg, find a short visible connection to a station on
 // the line. A blocked perpendicular foot can still have a reachable bend.
 // Only the verified route may continue through a live access point.
-export function planWalkingRejoin(previous, measured, along, coordinates, areas, doors, boundaries, policy) {
+export function planWalkingRejoin(previous, measured, along, coordinates, areas, doors, boundaries, policy, observed = null) {
   const scope=credentials.get(doors);
   if (!scope?.useLivePassages || scope.areas!==areas || scope.coordinates!==coordinates
     || !snapshots.has(areas)) return null;
@@ -650,6 +650,41 @@ export function planWalkingRejoin(previous, measured, along, coordinates, areas,
       || (best && length+end-m>=best.cost)) continue;
     if (m<along && !legalRouteInterval(coordinates,m,along,areas,doors)) continue;
     best={path,cost:length+end-m,join:m,end};
+  }
+  if (best) return best;
+  // A parallel corridor may reconnect around a wall tip. Stay inside
+  // the original polygon and test both legs including any internal holes.
+  const corners=owner.flat().filter(p=>Math.hypot(...p)<limit)
+    .sort((a,b)=>Math.hypot(...a)-Math.hypot(...b)).slice(0,24);
+  const vias=[];
+  for (const [x,y] of corners) {
+    for (const dx of [-.08,.08]) for (const dy of [-.08,.08]) {
+      const via=[from[0]+(x+dx)/(111195*Math.cos(from[1]*Math.PI/180)),from[1]+(y+dy)/111195];
+      if (visible(from,via)) vias.push(via);
+    }
+  }
+  // Between separate rooms, replay only a measured, authorized crossing.
+  const verified=observed?.areas===areas && observed.grant
+    && liveCrossingGrant(observed.a,observed.b,areas,observed.budget)===observed.grant;
+  for (let m=end;m>along+.04;m-=step) {
+    const target=station(m);
+    if (!target) continue;
+    if (covers(metric(target,from),owner)) {
+      for (const via of vias) {
+        const length=getLineDistanceMeters([from,via,target]);
+        const cost=length+end-m;
+        if (length>limit || (best && cost>=best.cost) || !visible(via,target)) continue;
+        best={path:[via,target],cost,join:m,end};
+      }
+    } else if (verified) {
+      const a=[observed.a.lng,observed.a.lat], b=[observed.b.lng,observed.b.lat];
+      const length=haversineMeters(from,a)+observed.budget+haversineMeters(b,target);
+      const cost=length+end-m;
+      if (length<=limit && (!best || cost<best.cost) && visible(from,a)
+        && legalWalkableConnection(observed.b,{lng:target[0],lat:target[1]},areas)) {
+        best={path:[a,b,target],cost,join:m,end,observed};
+      }
+    }
   }
   return best;
 }
