@@ -109,7 +109,9 @@ export function rerouteProgress(requested, latest, coordinates, steps, policy, c
     || projected.lateralDistanceM > tolerance
     || projected.alongDistanceM > policy.route_window_m + elapsed * 3
     || ambiguousProjection(projected, projected, tolerance)) return null;
-  if (steps.some(step => step.segmentId === steps[0]?.segmentId
+  const boundaries = Array.isArray(context?.doorPassages)
+    ? [...context.doorPassages, ...steps.filter(step => step.type !== 'stepPassDoor')] : steps;
+  if (boundaries.some(step => step.segmentId === steps[0]?.segmentId
     && ['stepPassDoor', 'stepChangeFloor', 'stepUseStairs'].includes(step.type)
     && (!Number.isFinite(step.routeM) || step.routeM <= projected.routeM))) return null;
   if (context && (Array.isArray(context.areas)

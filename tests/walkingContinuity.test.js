@@ -23,7 +23,7 @@ const close = (actual, expected, tolerance = .05) => assert.ok(Math.abs(actual -
 const end = { type: 'stepArriveDestination', fromM: 1, segmentId: 1, floor: 0 };
 const route = [{ type: 'stepStart', fromM: 0, segmentId: 1, floor: 0 }, end];
 
-function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas) {
+function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas, doorPassages) {
   assert.ok(setNavigationPolicy(policy));
   const tracker = new NavigationProgressTracker();
   const coordinates = line(shape);
@@ -32,7 +32,7 @@ function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas) 
   if (!policy.gps_enabled) tracker.snappedGeo = { lat, lng };
   function update() {
     const result = tracker.update({ coordinates, steps, currentStep: index, context: 'walk|0', mode: 'walk', now,
-      floor: 0, walkableAreas, measurement: policy.gps_enabled ? null : dr,
+      floor: 0, walkableAreas, doorPassages, measurement: policy.gps_enabled ? null : dr,
       gpsWalk: policy.gps_enabled ? { anchor, trustedAnchor: anchor, fix, dr, distance, stepTimestamp } : null });
     index = result.nextStep;
     return result;
@@ -67,6 +67,37 @@ test('151357: the displayed point never substitutes for the measured position at
   assert.equal(t.gps(22, 4, 3).arrived, false);
   assert.equal(t.gps(22, 0, 3).arrived, false);
   assert.equal(t.gps(22, 0, 3).arrived, true);
+});
+
+test('walking through an unlisted live door updates position before confirmed rerouting', () => {
+  const areas = [[-4, 4.2], [4.2, 34]].map(([lo, hi], i) => ({
+    type: 'Polygon', areaId: i + 1,
+    coordinates: [line([[-5, lo], [-5, hi], [100, hi], [100, lo], [-5, lo]])]
+  }));
+  const door = { doorId: 40, accessId: 70, floor: 0, fromAreaId: 1, toAreaId: 2, point: line([[0, 4.2]])[0] };
+  for (const [grants, allowed] of [[[], false], [[{ ...door, fromAreaId: 2, toAreaId: 1 }], false], [[door], true]]) {
+    const snapshot = normalizeWalkableAreas({ floor: 0, doors: grants, areas });
+    const gps = walk({ ...v19, marker_snap_m: 10 }, [[0], [100]], route, snapshot, []);
+    for (let i = 0; i < 4; i++) gps.gps(0, 2, 1);
+    for (let i = 0; i < 4; i++) gps.gps(0, 6, 1);
+    assert.equal(east(gps.tracker.walkTrustedPosition) > 4.25, allowed);
+    assert.equal(east(gps.tracker.display.geo) > 4.25, allowed);
+    for (const offset of [9, 12, 14]) assert.equal(gps.gps(0, offset, 1).rerouteFix, undefined);
+    let rerouted = false;
+    for (let i = 0; i < 4; i++) rerouted ||= Boolean(gps.gps(0, 18, 1).rerouteFix);
+    assert.equal(rerouted, allowed);
+
+    const dr = walk({ ...v19, gps_enabled: false, manual_accuracy_m: 1, drift_per_meter: .05, marker_snap_m: 10 },
+      [[0], [100]], route, snapshot, []);
+    let drRerouted = false;
+    for (let i = 1; i <= 42; i++) {
+      const progress = dr.step(0, .7 * i, 90);
+      if (progress.drReroute) drRerouted = true;
+      if (i * .7 <= 15) assert.equal(progress.drReroute, undefined);
+    }
+    assert.equal(east(dr.tracker.drGeometryPosition) > 4.25, allowed);
+    assert.equal(drRerouted, allowed);
+  }
 });
 
 test('152222: a single backward fix cannot jump from 50 m remaining to 57 m', () => {
@@ -737,4 +768,31 @@ test('a turn inside the configured corridor follows the outgoing leg after stabl
   close(t.tracker.along,28.4);
   close(east(t.tracker.display.geo),8.4);
   close(north(t.tracker.display.geo),20);
+});
+
+test('DR and GPS use closely spaced doors omitted from the instructions and stop if a grant is withdrawn', () => {
+  for (const [first, hidden, following] of [[24.15, 26.11, 33.02], [29.06, 33.98, 44.49]]) {
+    const cuts = [-5, first, hidden, following, 105];
+    const passages = [first, hidden, following].map((n, i) => ({
+      type: 'stepPassDoor', doorId: 40 + i, accessId: 70 + i, floor: 0, segmentId: 1,
+      fromAreaId: i + 1, toAreaId: i + 2, routeM: n / 100, coord: { lat: point(n).lat, lon: lng }
+    }));
+    const geometry = cuts.slice(1).map((b, i) => ({ type: 'Polygon', areaId: i + 1,
+      coordinates: [line([[cuts[i], -5], [cuts[i], 5], [b, 5], [b, -5], [cuts[i], -5]])] }));
+    for (const revoked of [false, true]) {
+      const grants = passages.filter((_, i) => !revoked || i !== 1)
+        .map(p => ({ ...p, point: [p.coord.lon, p.coord.lat] }));
+      const areas = normalizeWalkableAreas({ floor: 0, doors: grants, areas: geometry });
+      for (const source of ['dr', 'gps']) {
+        const t = walk({ ...corridorPolicy, gps_enabled: source === 'gps' }, [[0], [100]],
+          [route[0], passages[0], passages[2], end], areas, passages);
+        for (let n = 0; n < 50; n += .7) {
+          if (source === 'dr') t.step(n + .7);
+          else t.gps(n, 0, 1, 1000);
+        }
+        assert.equal(t.tracker.passedDoors, revoked ? 1 : 3, source);
+        assert.ok(revoked ? t.tracker.along <= hidden + .01 : t.tracker.along >= 49, source);
+      }
+    }
+  }
 });

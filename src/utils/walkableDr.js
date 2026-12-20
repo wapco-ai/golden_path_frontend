@@ -108,14 +108,59 @@ export function legalWalkableConnection(from, to, areas) {
   return startingPolygons([0,0],polys).some(poly=>coveredLine([0,0],metric(b,a),[poly]));
 }
 
+const doorToleranceM = .75;
+
+function liveDoorBetween(areas, originAreas, destinationAreas, origin, distanceToMotion, connects) {
+  const snapshot = snapshots.get(areas);
+  if (!snapshot) return false;
+  const matches = snapshot.grants.filter(grant => {
+    if (!grant || grant.floor !== snapshot.floor || !positiveId(grant.doorId) || !positiveId(grant.accessId)
+      || !positiveId(grant.fromAreaId) || !positiveId(grant.toAreaId)
+      || grant.fromAreaId === grant.toAreaId || !validPoint(grant.point)) return false;
+    const point = metric(grant.point, origin);
+    if (distanceToMotion(point) > doorToleranceM) return false;
+    return originAreas.some(from => destinationAreas.some(to => {
+      const source = areaIds.get(from), target = areaIds.get(to);
+      const forward = source === grant.fromAreaId && target === grant.toAreaId;
+      const reverse = grant.bidirectional === true && source === grant.toAreaId && target === grant.fromAreaId;
+      return (forward || reverse) && connects(from, to, point);
+    }));
+  });
+  return matches.length === 1;
+}
+
+// Accept a local crossing only when both sides connect to the same live
+// access point. The observed displacement must pass near that access point.
+export function legalLiveDoorCrossing(from, to, areas, budget) {
+  if (!from || !to || !snapshots.has(areas)) return false;
+  const origin = [from.lng, from.lat], target = [to.lng, to.lat];
+  if (!validPoint(origin) || !validPoint(target)) return false;
+  const end = metric(target, origin), start = [0, 0];
+  const length = Math.hypot(...end);
+  if (!length || length > budget) return false;
+  const polys = nearbyPolygons(areas, origin, length + doorToleranceM);
+  let fromAreas = startingPolygons(start, polys);
+  if (!fromAreas.length && validPoint(from.approach)) {
+    const approach = metric(from.approach, origin);
+    fromAreas = startingPolygons(approach, polys).filter(poly => coveredLine(approach, start, [poly]));
+  }
+  const toAreas = startingPolygons(end, polys);
+  return liveDoorBetween(areas, fromAreas, toAreas, origin, point => {
+    const fraction = Math.max(0, Math.min(1, dot(point, end) / (length * length)));
+    return Math.hypot(...sub(point, at(start, end, fraction)));
+  }, (source, target, point) =>
+    Math.hypot(...point) + Math.hypot(...sub(end, point)) <= budget
+    && coveredLine(start, point, [source]) && coveredLine(point, end, [target]));
+}
+
 // Only server route events carrying a real door identifier and coordinate
 // may authorize a transition across distinct permitted polygons.
-export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas, routeKey, expectedIndex) {
+export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas, routeKey, expectedIndex, useLivePassages = false) {
   const total = getLineDistanceMeters(coordinates);
   const snapshot = snapshots.get(areas);
   const doors = [];
   const records = new Map();
-  credentials.set(doors, {records, coordinates, areas, routeKey});
+  credentials.set(doors, {records, coordinates, areas, routeKey, useLivePassages});
   let index = 0, prior = -Infinity;
   for (const display of steps ?? []) {
     const step = display.routeStep ?? display;
@@ -165,7 +210,8 @@ function permitsTransition(doors, coordinates, areas, from, to, atM, owners, nex
   const door = matches[0];
   const detail = scope?.records.get(door);
   const reject = reason => {
-    traceNavigation('door.rejected',{...detail,reason,from,to,atM,direction:to<from?'reverse':'forward'});
+    traceNavigation('door.rejected',{...detail,reason,from,to,atM,direction:to<from?'reverse':'forward',
+      originAreaIds:owners.map(p=>areaIds.get(p)), destinationAreaIds:next.map(p=>areaIds.get(p))});
     return false;
   };
   if (to<=from) return reject('reverse-crossing');
@@ -195,8 +241,11 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
   const polys=nearbyPolygons(areas,origin,end-start+.1);
   const local=p=>metric(p,origin);
   const actualStart=from<=to ? path[0] : path.at(-1);
+  const scope = credentials.get(doors);
+  const useLivePassages = scope?.useLivePassages && scope.areas === areas && scope.coordinates === coordinates;
   if (!startingPolygons(local(actualStart),polys).length
-    && !doors.some(d=>Math.abs(d-from)<=.75))return reject('start-outside-or-ambiguous',{actualStart});
+    && !useLivePassages && !doors.some(d=>Math.abs(d-from)<=.75))
+    return reject('start-outside-or-ambiguous',{actualStart});
   const originOwners = polys.filter(p=>covers(local(actualStart),p));
   const ambiguousStart = !startingPolygons(local(actualStart),polys).length;
   let owners=null, along=start;
@@ -214,11 +263,15 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[]) {
       const compatible=owners?.filter(p=>next.includes(p));
       if((owners&&!compatible.length) || (!owners && ambiguousStart)){
         const crossing = along+ts[j-1]*length;
-        if(!permitsTransition(doors,coordinates,areas,from,to,crossing,owners??originOwners,next,usedDoors))
+        const previous = owners ?? originOwners;
+        const live = useLivePassages
+          && liveDoorBetween(areas, from <= to ? previous : next, from <= to ? next : previous,
+            origin, point => Math.hypot(...sub(point, at(a,b,ts[j-1]))),
+            (source, target) => covers(at(a,b,ts[j-1]),source) && covers(at(a,b,ts[j-1]),target));
+        if(!live && !permitsTransition(doors,coordinates,areas,from,to,crossing,previous,next,usedDoors))
           return reject('no-certified-door',{atM:crossing});
         const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
-        if(door===undefined)return reject('no-certified-door',{atM:along+ts[j-1]*length});
-        usedDoors.add(door);
+        if(door!==undefined)usedDoors.add(door);
       }
       owners=compatible?.length ? compatible : next;
     }
@@ -268,7 +321,13 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const heading=raw.heading*Math.PI/180, direction=[Math.sin(heading),Math.cos(heading)];
   const plausible=p=>{const d=local(p);return Math.hypot(...d)<=meters+.12 && dot(d,direction)>.04;};
   const toGeo=p=>({lat:p[1],lng:p[0]});
-  if(plausible(target)&&reachable(target))return decision('legal-raw',{geo:toGeo(target),corrected:false});
+  if (plausible(target) && reachable(target)) {
+    const approach = snapshots.has(areas) && !startingPolygons(b, localAreas).length ? from : undefined;
+    return decision('legal-raw', { geo: toGeo(target), corrected: false, approach });
+  }
+  if (policy && raw.trusted && !raw.bridged && plausible(target)
+    && legalLiveDoorCrossing(previous, raw, areas, meters + .12))
+    return decision('live-door-crossing',{geo:toGeo(target),corrected:false});
   const window = policy?.route_window_m ?? 3;
   const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-window),maxAlong:along+window,clipToWindow:true});
   // In a live walk, charge the step for distance along the certified
