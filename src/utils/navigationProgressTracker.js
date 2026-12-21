@@ -154,11 +154,23 @@ export class NavigationProgressTracker {
           && Number.isFinite(dr.heading) && isFresh(timestamp, now, policy.heading_max_age_ms)
           ? nextCourse(this.displayCourse, dr.heading, timestamp, now, policy) : null;
       }
-      if (previous !== this.snappedGeo && this.snappedGeo) {
+      const returning = this.validStride && !this.geometryCorrection
+        && (this.display?.matched === false || Number.isFinite(this.display?.markerRouteM));
+      if ((previous !== this.snappedGeo || returning) && this.snappedGeo) {
         const backtracking = before !== null && this.along < before && !progress.walkingFix && isNavigationGeo(dr);
-        const raw = progress.walkingFix ?? this.geometrySample ?? progress.estimate ?? (backtracking ? dr : this.snappedGeo);
+        const raw = progress.walkingFix ?? progress.lateralFix ?? this.geometrySample ?? progress.estimate ?? (backtracking ? dr : this.snappedGeo);
         const prior = this.display;
+        const recent = this.gpsTrend?.recent;
+        const lastGps = prior?.matched && recent?.at(-1)?.timestamp === raw.timestamp ? recent?.at(-2) : null;
         this.display = walkingDisplay({ coordinates, raw, routeM: this.routeM,
+          previousGps: !this.geometrySample ? lastGps : null,
+          // This may move only the rendered marker along an uninterrupted live leg.
+          canProject: nearest => Boolean((this.validStride || progress.walkingFix || progress.lateralFix)
+            && !this.geometryCorrection && !this.alternateCrossing
+            && hasLiveFloor(input.walkableAreas, this.observationFloor)
+            && !ambiguousRejoin(nearest, getNavigationPolicy().route_window_m)
+            && !this.displayBoundaries.some(m => m >= this.along && m <= nearest.alongDistanceM)
+            && legalRouteInterval(coordinates, this.along, nearest.alongDistanceM, input.walkableAreas)),
           detached: Boolean(this.geometrySample?.rejoining || this.geometrySample?.wallSlide || this.walkDeparture?.confirmedAt
             || progress.rerouteFix || progress.drReroute) });
         if (this.display) {
@@ -402,6 +414,7 @@ export class NavigationProgressTracker {
         const fraction = s.routeM ?? getStepStartRouteM(s, coordinates);
         return Number.isFinite(fraction) ? fraction * total : this.along;
     });
+    this.displayBoundaries = boundaries;
     const startM = this.initialRouteM ?? getStepStartRouteM(steps?.[currentStep], coordinates) ?? 0;
     if (this.along === null) { this.along = startM * total; this.routeM = startM; }
     // A landing can be both ends of a walk segment. Such a segment has no

@@ -1323,9 +1323,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const markerGeo = navigationFrame.markerGeo ?? navigationFrame.geo;
   useEffect(() => {
     if (isRoutingActive) traceNavigation('marker.frame',{geo:markerGeo,mode:navigationFrame.mode,floor:navigationFrame.floor,
-      matched:navigationFrame.markerMatched,reason:navigationFrame.markerReason,routeM:navigationFrame.routeM});
+      matched:navigationFrame.markerMatched,reason:navigationFrame.markerReason,routeM:navigationFrame.routeM,
+      markerRouteM:navigationFrame.markerRouteM});
   }, [isRoutingActive, markerGeo?.lat, markerGeo?.lng, navigationFrame.mode, navigationFrame.floor,
-    navigationFrame.markerMatched, navigationFrame.markerReason, navigationFrame.routeM]);
+    navigationFrame.markerMatched, navigationFrame.markerReason, navigationFrame.routeM, navigationFrame.markerRouteM]);
   const navigationLocation = useMemo(() => markerGeo
     ? [markerGeo.lat, markerGeo.lng] : userLocation,
     [markerGeo?.lat, markerGeo?.lng, userLocation]);
@@ -2160,7 +2161,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         // Establish the baseline even if React batches the first step with resume.
         if (restoreWalking) progressTracker.current.walkDistance = 0;
         if (frame.markerGeo && frame.routeM === (dr.routeM ?? frame.routeM)) {
-          progressTracker.current.display = { routeM: frame.routeM, geo: frame.markerGeo,
+          progressTracker.current.display = { routeM: frame.routeM, markerRouteM: frame.markerRouteM, geo: frame.markerGeo,
             matched: frame.markerMatched, heading: frame.mapHeading, reason: 'resume' };
         }
         if (trustedWalk) {
@@ -3166,7 +3167,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             isOverviewMode={showAllRoutesView || showAlternativeRoutes}
             guideTurn={nextTurn}
             guideTurns={nextTurn ? (walkingTurns ? mapTurns : mapTurns.slice(0, 1)) : null}
-            progressRouteM={navigationFrame.routeM}
+            progressRouteM={navigationFrame.markerMatched ? navigationFrame.markerRouteM ?? navigationFrame.routeM : navigationFrame.routeM}
             showSelectedStepPath={browsingPause || (!isPaused && ['preview', 'demo'].includes(navigationFrame.mode))}
             showDrTrace={isRoutingActive && !isDemoMode && !browsingPause}
             routeSteps={routeData.steps}

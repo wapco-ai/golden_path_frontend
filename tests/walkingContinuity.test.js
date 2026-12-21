@@ -1217,3 +1217,67 @@ test('10 m GPS cannot complete a trip from repeated fixes without a measured app
   const t=walk(v19,[[0],[24]],route,liveGround());
   for(let i=0;i<10;i++)assert.equal(t.gps(24,0,10,1000).arrived,false);
 });
+
+test('a lagging guide is not lateral departure and cannot authorize a shortcut', () => {
+  setNavigationPolicy(corridorPolicy);
+  const coordinates = line([[0],[100]]);
+  const args = { coordinates, raw: point(86.3,1.56), routeM: .644 };
+  const held = walkingDisplay({ ...args, canProject: () => false });
+  close(held.offsetM,1.56);
+  assert.equal(held.reason,'geometry');
+  assert.equal(held.matched,false);
+  const shown = walkingDisplay({ ...args, canProject: () => true });
+  assert.equal(shown.matched,true);
+  close(north(shown.geo),86.3);
+  close(east(shown.geo),0);
+  close(shown.markerRouteM * 100,86.3);
+  assert.equal(shown.routeM,args.routeM);
+  assert.equal(walkingDisplay({ ...args, raw: point(86.3,11) }).reason,'outside');
+  assert.equal(walkingDisplay({ ...args, raw: point(86.3,16) }).reason,'detached');
+});
+
+test('a noisy lateral GPS reading needs confirmation and the marker snaps back on return', () => {
+  const t=walk(corridorPolicy,[[0],[100]],route,liveGround());
+  for (const n of [0,2,4,6,8]) t.gps(n,8,3);
+  assert.equal(t.tracker.display.matched,true);
+  t.gps(8,10.5,3);
+  assert.equal(t.tracker.display.matched,true);
+  for (let i=0;i<3;i++) assert.equal(t.gps(8,11,3).rerouteFix,undefined);
+  assert.equal(t.tracker.display.reason,'outside');
+  for (let i=0;i<3;i++) assert.equal(t.gps(8,9,3).rerouteFix,undefined);
+  assert.equal(t.tracker.display.matched,true);
+  close(east(t.tracker.display.geo),0);
+  close(east(t.tracker.walkTrustedPosition),9);
+  close(t.tracker.along,8);
+});
+
+for (const gps_enabled of [false,true]) {
+  test('DR returns across the marker radius before the new heading stabilizes, GPS='+gps_enabled, () => {
+    const t=walk({...corridorPolicy,gps_enabled},[[0],[100]],route,liveGround());
+    for(let i=1;i<=15;i++) assert.equal(t.step(0,i*.7,90).drReroute,undefined);
+    assert.equal(t.tracker.display.reason,'outside');
+    assert.equal(t.step(0,9.8,270).drReroute,undefined);
+    assert.equal(t.tracker.display.matched,true);
+    close(east(t.tracker.display.geo),0);
+    close(east(t.tracker.drGeometryPosition),9.8);
+    close(t.tracker.along,0);
+  });
+}
+
+test('a returning DR marker can catch up on open ground but cannot skip a pending door', () => {
+  const door = { type:'stepPassDoor',segmentId:1,doorId:10,accessId:20,floor:0,fromAreaId:1,toAreaId:2,
+    routeM:.1,coord:{lon:lng,lat:point(10).lat} };
+  for (const pending of [false,true]) {
+    const t=walk({...corridorPolicy,gps_enabled:false},[[0],[100]],route,liveGround(),pending?[door]:[]);
+    t.tracker.drGeometryPosition=point(22,10.5);
+    t.tracker.display={matched:false,routeM:0,geo:point(22,10.5)};
+    const result=t.step(22,9.8,270);
+    assert.equal(result.arrived,false);
+    assert.equal(result.drReroute,undefined);
+    assert.equal(t.tracker.display.matched,!pending);
+    close(east(t.tracker.display.geo),pending?9.8:0);
+    close(north(t.tracker.display.geo),22);
+    close(t.tracker.along,0);
+    assert.equal(t.tracker.passedDoors,0);
+  }
+});
