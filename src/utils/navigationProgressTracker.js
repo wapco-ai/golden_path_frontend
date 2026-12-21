@@ -1,7 +1,7 @@
 import { traceNavigation, navigationTraceEnabled } from './navigationTrace.js';
 import { getNavigationOptions, getNavigationPolicy, POLICY_FIELDS } from '../services/navigationPolicy.js';
 import {
-  liveCrossingGrant, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, recoverDoorApproach, hasLiveFloor,
+  liveCrossingGrant, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, approachTurnDoor, recoverDoorApproach, hasLiveFloor,
   legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr,
   canDisplayWalkableSnap, certifiedRouteDoors, legalRouteInterval, legalWalkingFix
 } from './walkableDr.js';
@@ -81,6 +81,7 @@ export class NavigationProgressTracker {
     this.stall = this.doorRun = null;
     this.passedDoors = 0;
     this.pendingDoor = null;
+    this.turnDoorGuard = null;
     this.walkIssue = null;
     this.estimatedNear = false;
     this.nearDismissed = false;
@@ -123,6 +124,7 @@ export class NavigationProgressTracker {
     }
     if (!progress.preserveDr && (progress.walkingFix || progress.lateralFix || progress.rerouteFix)) {
       this.unmatchedDr = null;
+      this.turnDoorGuard = null;
       this.drGeometryPosition = progress.walkingFix ?? progress.lateralFix ?? progress.rerouteFix;
     }
     if (this.geometryCorrection) {
@@ -851,7 +853,16 @@ export class NavigationProgressTracker {
       if (relative) this.closeRejoinGap(previous,point,last,result,meters,coordinates,areas,doors,boundaries,policy);
       else this.rejoinCredit=0;
     }
-    const blocked = !result || result.wallSlide || (this.stall?.plan && !result.crossing);
+    // Replaying a displacement at a corrected entrance can manufacture a
+    // crossing. A real fix or a new observation at the marker can resume it.
+    const guarded = this.turnDoorGuard && this.pendingDoor && this.turnDoorGuard===doorIdentity(this.pendingDoor);
+    if (guarded && result && (relative || result.corrected)
+      && crossedDoor(previous,result.geo,this.pendingDoor,areas)) {
+      traceNavigation('dr.gate',{reason:'unverified-turn-crossing',accessId:this.pendingDoor.accessId});
+      result=null;
+    }
+    const continuingTurn = guarded && relative && this.stall?.turnDoor;
+    const blocked = continuingTurn || !result || result.wallSlide || (this.stall?.plan && !result.crossing);
     const at = point.timestamp;
     if (blocked && point.trusted && !point.bridged && hasLiveFloor(areas,this.observationFloor)
       && meters <= POLICY_FIELDS.step_length_m[2]+.12 && isFresh(at,this.observationNow,policy.heading_max_age_ms)) {
@@ -882,29 +893,53 @@ export class NavigationProgressTracker {
         const uncertainty = stepUncertainty(point.accuracy,policy.gps_enabled?0:point.distanceSinceAnchor,policy);
         const offset = measured?.lateralDistanceM;
         const drift = gap(previous,point);
-        const lag = measured ? measured.alongDistanceM-this.along : null;
+        const guideAlong=this.along;
+        const lag = measured ? measured.alongDistanceM-guideAlong : null;
         const reliable = measured && uncertainty!==null && uncertainty<policy.warning_uncertainty_m;
-        const entry = reliable && recoverDoorApproach(previous,measured,point.heading,meters,this.along,coordinates,areas,doors,policy);
+
         // Extend the evidence window only by consecutive measured strides.
         // The connector itself stays local and cannot consume the next gate.
         const supportedLag = 2*policy.route_window_m + run.distance;
-        const onCourse = reliable && lag>.04 && lag<=supportedLag
+        const following = reliable && lag>.04 && lag<=supportedLag
           && !freshWalkingFix(this.walkRecovery?.timestamp,this.observationNow)
           && !freshWalkingFix(this.walkDeparture?.timestamp,this.observationNow) && offset<=Math.min(policy.marker_snap_m,policy.route_window_m)
           && !ambiguousRejoin(measured,policy.route_window_m)
-          && headingDifference(point.heading,measured.heading)<=Math.min(policy.heading_tolerance_deg,45)
-          && headingDifference(point.heading,bearingAtRouteM(coordinates,this.routeM))<=policy.heading_tolerance_deg;
+          && headingDifference(point.heading,measured.heading)<=Math.min(policy.heading_tolerance_deg,45);
+        const bearing=bearingAtRouteM(coordinates,this.routeM);
+        const aligned=headingDifference(point.heading,bearing)<=policy.heading_tolerance_deg;
+        // The constrained marker may still be on the incoming leg. Only the
+        // first nearby turn can explain a stable track on the outgoing leg.
+        const exit=following && !aligned && lag<=2*policy.route_window_m
+          && upcomingTurn(coordinates,this.along,bearing,point,point.heading,meters,policy);
+        const turn=exit && exit.segmentIndex===measured.segmentIndex
+          && Math.abs(exit.alongDistanceM-measured.alongDistanceM)<.05;
+        const gateAhead=this.pendingDoor && measured && this.pendingDoor.routeM*measured.totalDistanceM<=measured.alongDistanceM;
+        const approach=turn && gateAhead
+          && boundaries.filter(d=>d>=this.along && d<=measured.alongDistanceM).length===1
+          && approachTurnDoor(previous,measured,meters,this.along,coordinates,areas,doors,policy);
+        const entry = reliable && !turn && !guarded
+          && recoverDoorApproach(previous,measured,point.heading,meters,this.along,coordinates,areas,doors,policy);
+        const onCourse=following && (aligned || (turn && !gateAhead));
         const rejoin = !entry && onCourse && this.rejoinStride(run,previous,measured,meters,
           coordinates,areas,doors,boundaries,policy);
         if (!rejoin) run.plan=null;
-        if (entry) result = {geo:entry,corrected:true,matchedStride:true};
+        if (approach) {
+          run.turnDoor=true;
+          this.turnDoorGuard=doorIdentity(this.pendingDoor);
+          this.along=approach.along;
+          this.routeM=this.along/measured.totalDistanceM;
+          result={geo:approach.geo,corrected:true,matchedStride:true,rejoining:true};
+          if (approach.ready && !run.reviewed) run.reviewed=this.reviewDeparture=true;
+        } else if (entry) result = {geo:entry,corrected:true,matchedStride:true};
         else if (rejoin) result = rejoin;
         else if (!run.reviewed && at-run.since>=blockedReviewMs && drift>policy.route_window_m)
           run.reviewed = this.reviewDeparture = true;
-        const decision=entry?'approach':rejoin?'rejoin':this.reviewDeparture?'review':run.reviewed?'held':'waiting';
+        const decision=approach ? (approach.ready?'verify-door':'turn-approach')
+          : entry?'approach':rejoin?'rejoin':this.reviewDeparture?'review':run.reviewed?'held':'waiting';
         if (decision!==run.decision || run.count%10===0)
           traceNavigation('dr.blockedRecovery',{offset,drift,steps:run.count,uncertainty,lag,
-            measuredAlong:measured?.alongDistanceM,guideAlong:this.along,decision});
+            measuredAlong:measured?.alongDistanceM,guideAlong,correctedAlong:this.along,decision,bearing,
+            heading:point.heading,measuredHeading:measured?.heading,doorId:this.pendingDoor?.doorId,accessId:this.pendingDoor?.accessId});
         run.decision=decision;
       }
     } else this.stall = null;
@@ -926,7 +961,10 @@ export class NavigationProgressTracker {
     }
     // Resume using the measured position once the two tracks meet on
     // accessible ground at the same station along this leg.
-    if (!relative && result && !result.corrected) this.gradualRejoin=false;
+    if (!relative && result && !result.corrected) {
+      this.gradualRejoin=false;
+      this.turnDoorGuard=null;
+    }
     if (relative && result && !result.corrected && legalWalkableConnection(previous,point,areas)) {
       const measured = projectPointOnRoute([point.lng,point.lat],coordinates);
       const local = projectPointOnRoute([result.geo.lng,result.geo.lat],coordinates);

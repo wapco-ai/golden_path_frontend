@@ -1281,3 +1281,112 @@ test('a returning DR marker can catch up on open ground but cannot skip a pendin
     assert.equal(t.tracker.passedDoors,0);
   }
 });
+
+// 14:39:20. Seed the separate sensor and marker positions at step 222.
+// Reconstruct the local access stub and a narrow wall (no polygon dump).
+function replayDoorTurn(mode='open',samples) {
+  setNavigationPolicy(corridorPolicy);
+  const xy=[59.61667775178376,36.287698781557445];
+  const coordinates=[[59.616540343130275,36.2875952834197],xy,
+    [59.616678586,36.287699378],[59.616490908,36.287909493]];
+  const m=projectPointOnRoute(xy,coordinates);
+  const gate={type:'stepPassDoor',segmentId:1,floor:0,doorId:2000351,accessId:50655,
+    fromAreaId:1000120,toAreaId:1001224,point:xy,coord:{lon:xy[0],lat:xy[1]},routeM:m.routeM};
+  const rad=46.940735*Math.PI/180, c=Math.cos(rad), s=Math.sin(rad);
+  const room=(areaId,a,b,left)=>({areaId,type:'Polygon',coordinates:[
+    [[a,left],[a,4],[b,4],[b,left],[a,left]].map(([n,e])=>[
+      xy[0]+(s*n+c*e)/(111195*Math.cos(xy[1]*Math.PI/180)),xy[1]+(c*n-s*e)/111195])]});
+  const areas=[room(1000120,-20,-.05268,-.90341),room(1001224,-.05268,15,-80)];
+  const snapshot=doors=>normalizeWalkableAreas({floor:0,doors,areas});
+  let ground=snapshot(mode==='closed'?[]:mode==='reverse'?[{...gate,fromAreaId:1001224,toAreaId:1000120}]:[gate]);
+  const t=new NavigationProgressTracker(), start=m.alongDistanceM-2.56581;
+  t.reset(start/m.totalDistanceM,155.4);
+  t.walkDistance=155.4;
+  t.snappedGeo=t.drGeometryPosition={lat:36.28768637803666,lng:59.61665375557514};
+  t.unmatchedDr={lat:36.28770872591315,lng:59.61667773376651,timestamp:1797851359929};
+  const history=[];
+  const times=[559,1173,1773,2393,2982,3574,4173,4797,5410];
+  for(let i=0;i<(samples??times).length;i++){
+    if(mode==='revoked' && i===3) ground=snapshot([]);
+    const sample=samples?.[i];
+    const now=sample?.stepTimestamp??(1797851360000+times[i]),distance=sample?.walkedDistance??(156.1+.7*i);
+    const dr={lat:36.28771383863026+i*.0000051127173,lng:59.616673167007605-i*.000004566759,
+      timestamp:now,positionTimestamp:now,accuracy:57.77178+.21*i,trusted:true,heading:324.246823,
+      bridged:mode==='bridged',distanceSinceAnchor:distance,source:'dead_reckoning'};
+    if(mode==='uncertain')dr.accuracy=101;
+    if(sample) Object.assign(dr,sample.geoPosition,{heading:sample.heading,accuracy:sample.positionAccuracy});
+    if (mode==='translated' && i>=7) {
+      dr.heading=46.940735;
+      dr.lat=36.28771383863026+6*.0000051127173+(i-6)*.00000429;
+      dr.lng=59.616673167007605-6*.000004566759+(i-6)*.0000057;
+    }
+    const prev=t.drGeometryPosition;
+    const p=t.update({coordinates,steps:route,currentStep:0,context:'turn',mode:'walk',floor:0,
+      walkableAreas:ground,doorPassages:[gate],now,gpsWalk:{distance,dr,stepTimestamp:now}});
+    assert.equal(p.arrived,false);
+    assert.equal(p.drReroute,undefined);
+    assert.equal(t.passedDoors,0);
+    assert.ok(legalWalkableConnection(prev,t.drGeometryPosition,ground));
+    history.push({n:223+i,left:m.alongDistanceM-t.along,decision:t.stall?.decision,review:t.reviewDeparture});
+  }
+  if(mode==='gps') {
+    for(let i=1;i<=5;i++){
+      const now=1797851365410+i*1200;
+      const fix={timestamp:now,accuracy:1,lat:coordinates[2][1]+i*.0000073,lng:coordinates[2][0]-i*.0000065};
+      t.update({coordinates,steps:route,currentStep:0,context:'turn',mode:'walk',floor:0,
+        walkableAreas:ground,doorPassages:[gate],now,gpsWalk:{distance:161.7,fix}});
+    }
+    assert.equal(t.passedDoors,1);
+    assert.ok(t.along>m.alongDistanceM);
+  }
+  return history;
+}
+
+test('14:39 door 50655: recover on the near side of the turn, never confirm from translated strides',()=>{
+  const h=replayDoorTurn();
+  close(h[0].left,2.56581);
+  close(h[1].left,2.56581);
+  assert.ok(h.at(-1).left<.3 && h.at(-1).left>.05268,JSON.stringify(h));
+  assert.equal(h.filter(s=>s.review).length,1);
+  assert.equal(h[2].decision,'turn-approach');
+  assert.equal(h[5].decision,'verify-door');
+  for(const mode of ['closed','reverse','bridged','uncertain'])close(replayDoorTurn(mode).at(-1).left,2.56581);
+  replayDoorTurn('gps');
+  replayDoorTurn('translated');
+  const revoked=replayDoorTurn('revoked');
+  close(revoked.at(-1).left,revoked[2].left);
+});
+
+for(const late of [false,true]) test('blocked '+(late?'late':'early')+' turn in an L corridor rejoins without cutting the corner',()=>{
+  const ground=normalizeWalkableAreas({floor:0,doors:[],areas:[{type:'Polygon',areaId:1,coordinates:[
+    line([[-2,-1],[-2,1],[9,1],[9,50],[11,50],[11,-1],[-2,-1]])]}]});
+  const t=walk(corridorPolicy,[[0],[10],[10,45]],route,ground,[]);
+  for(let i=1;i<=10;i++) t.step(i*.7,0,0);
+  // Marker is behind the step track, or the heading changes after
+  // the marker reaches the outer wall.
+  t.tracker.unmatchedDr=point(10,0);
+  if(late) {
+    for(let i=1;i<=6;i++)t.step(10+.7*i,0,0);
+    assert.ok(north(t.tracker.drGeometryPosition)<=11.001);
+  }
+  for(let i=1;i<=22;i++){
+    const prev=t.tracker.drGeometryPosition;
+    const p=t.step(late?14.2:10,i*.7,90);
+    assert.ok(legalWalkableConnection(prev,t.tracker.drGeometryPosition,ground));
+    assert.equal(p.drReroute,undefined);
+    assert.equal(p.arrived,false);
+  }
+  assert.ok(t.tracker.along>17,'along='+t.tracker.along);
+});
+
+if(process.env.GP_TURN_LOG) test('field replay: all recorded steps from 223 to 299 at the reconstructed access',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const samples=readFileSync(process.env.GP_TURN_LOG,'utf8').split(/\r?\n/)
+    .filter(row=>row.includes('[GP-NAV] {') && row.includes('"type":"stepDetected"'))
+    .map(row=>JSON.parse(row.slice(row.indexOf('{'),row.lastIndexOf('}')+1)))
+    .filter(event=>event.stepCount>=223 && event.stepCount<=299);
+  assert.deepEqual(samples.map(s=>s.stepCount),Array.from({length:77},(_,i)=>223+i));
+  const h=replayDoorTurn('open',samples);
+  assert.ok(h.at(-1).left<.3 && h.at(-1).left>.05268,JSON.stringify(h.slice(-2)));
+  assert.equal(h.filter(s=>s.review).length,1);
+});

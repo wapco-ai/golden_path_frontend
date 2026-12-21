@@ -562,6 +562,33 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   return decision('no-legal-candidate',null,context);
 }
 
+// The short access stub can still point inbound. Use the first verified
+// exit, but stop before BOTH the graph vertex and the live polygon seam.
+export function approachTurnDoor(previous, measured, meters, along, coordinates, areas, doors, policy) {
+  const scope=credentials.get(doors), door=doors[0], grant=scope?.records.get(door);
+  if (!grant || doors.length!==1 || !scope.useLivePassages || scope.areas!==areas
+    || scope.coordinates!==coordinates || door<=along || door-along>policy.route_window_m
+    || measured.alongDistanceM<=door) return null;
+  const corner=getLineDistanceMeters(coordinates.slice(0,measured.segmentIndex+1));
+  if (Math.abs(door-corner)>doorToleranceM) return null;
+  const audit={passages:[]};
+  if (!legalRouteInterval(coordinates,along,measured.alongDistanceM,areas,doors,true,audit)) return null;
+  const [passage]=audit.passages;
+  if (audit.passages.length!==1 || passage.doorId!==grant.doorId || passage.accessId!==grant.accessId) return null;
+  const stop=Math.min(door,passage.atM)-.1;
+  if (stop<along-.001) return null;
+  const from=[previous.lng,previous.lat], [target]=sliceLineByDistance(coordinates,stop,stop);
+  const distance=haversineMeters(from,target);
+  if (distance>Math.min(policy.marker_snap_m,policy.route_window_m)) return null;
+  const owners=startingPolygons([0,0],nearbyPolygons(areas,from,distance));
+  if (owners.length!==1 || areaIds.get(owners[0])!==grant.fromAreaId
+    || !coveredLine([0,0],metric(target,from),owners)) return null;
+  const [lng,lat]=at(from,target,distance<=meters?1:meters/distance);
+  const local=projectPointOnRoute([lng,lat],coordinates,{minAlong:along,maxAlong:Math.min(stop,along+meters),clipToWindow:true});
+  if (!local || !canDisplayWalkableSnap({lng,lat},local.geo,areas)) return null;
+  return {geo:{lng,lat},along:local.alongDistanceM,ready:distance<=meters+.001};
+}
+
 // Recover only inside the origin polygon. The next physical stride must
 // independently cross the live access in the permitted direction.
 export function recoverDoorApproach(previous, measured, heading, meters, along, coordinates, areas, doors, policy) {
