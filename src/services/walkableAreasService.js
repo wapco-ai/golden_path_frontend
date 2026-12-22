@@ -67,7 +67,7 @@ export function watchWalkableAreas(floor, gender, onChange) {
 
 // A route owns its geometry. A single foreground watcher owns live grants.
 // Other floors are prepared sequentially and can only supply local constraints.
-export function createWalkableTrip(route, gender, steps = [], cache = createTripGeometry()) {
+export function createWalkableTrip(route, gender, steps = [], cache = createTripGeometry(), onPreparation = () => {}) {
   const floors = new Set();
   const segments = route?.properties?.segments;
   for (const step of [...(Array.isArray(segments) ? segments : []), ...(steps ?? [])]) {
@@ -78,33 +78,65 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
       if (floor !== null) floors.add(floor);
     }
   }
-  let active = null, closed = false;
+  let active = null, closed = false, reported = null;
+  const prepared = new Set(), failed = new Set();
+
+  // Ready means nonempty local constraints for the selected trip, not
+  // permission to cross a door or to calculate a new route offline.
+  function preparation() {
+    if (closed || !active) return 'preparing';
+    if (active.local?.length && [...floors].every(floor => prepared.has(floor))) return 'ready';
+    return [...floors].some(floor => !prepared.has(floor) && failed.has(floor))
+      ? 'limited' : 'preparing';
+  }
+
+  function report() {
+    const status = preparation();
+    if (closed || status === reported) return;
+    reported = status;
+    traceNavigation('geometry.preparation',{status,floors:[...floors],prepared:[...prepared]});
+    onPreparation(status, active.floor);
+  }
+
+  function record(floor, local) {
+    if (local?.length) {
+      prepared.add(floor);
+      failed.delete(floor);
+    } else {
+      prepared.delete(floor);
+      failed.add(floor);
+    }
+  }
 
   function watch(floor) {
     active?.stop();
     if (closed || !Number.isInteger(floor) || normalizeFloor(floor) === null) return;
+    floors.add(floor);
     let pending = null, settled = false;
     const state = {floor, live:null, local:null, at:null};
     active = state;
+    report();
 
     async function prepareFloors() {
       if (pending) return;
       for (const other of floors) {
         if (active !== state || !state.live) break;
-        if (other === floor || cache.has(other)) continue;
+        if (other === floor || prepared.has(other)) continue;
         const controller = new AbortController();
         pending = controller;
         const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
         try {
           const areas = await fetchWalkableAreas(other, gender, controller.signal);
           if (active !== state || controller.signal.aborted) break;
-          cache.put(other, areas, Date.now());
+          record(other, cache.put(other, areas, Date.now()));
           traceNavigation('geometry.prepared',{floor:other,polygons:areas.length});
         } catch {
+          if (active === state) failed.add(other);
           traceNavigation('geometry.prefetchFailed',{floor:other});
         } finally {
           clearTimeout(timer);
           pending = null;
+          if (active === state) report();
         }
       }
     }
@@ -112,9 +144,16 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     // Disk reads race the network. A new snapshot (including an empty or
     // denied one) wins unconditionally, even if the older read finishes last.
     void cache.activate(floor).then(saved => {
-      if (!saved || active !== state || settled) return;
+      if (active !== state || settled) return;
+      if (!saved) {
+        if (prepared.has(floor)) record(floor, null);
+        report();
+        return;
+      }
       state.local = saved.areas;
       state.at = saved.at;
+      record(floor, state.local);
+      report();
       traceNavigation('geometry.restored',{floor,polygons:state.local.length});
     });
     const cancel = watchWalkableAreas(floor, gender, (areas, invalidate) => {
@@ -124,17 +163,23 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
         settled = true;
         state.at = Date.now();
         state.local = cache.put(floor, areas, state.at);
+        record(floor, state.local);
         void prepareFloors();
       } else if (invalidate) {
         settled = true;
         state.local = state.at = null;
         cache.remove(floor);
+        record(floor, null);
+      } else if (!state.local?.length) {
+        record(floor, null);
       }
+      report();
       traceNavigation('geometry.source',{floor,source:areas ? 'live' : state.local ? 'local' : 'unavailable'});
     });
     state.stop = () => {
       if (active !== state) return;
       active = null;
+      reported = null;
       pending?.abort();
       cancel();
     };
@@ -143,6 +188,7 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
 
   return {
     watch,
+    preparation,
     read(floor, currentGender, currentRoute, now = Date.now()) {
       if (!active || active.floor !== floor || currentGender !== gender || currentRoute !== route) return null;
       const age = now - active.at;
