@@ -519,19 +519,6 @@
   border-radius: 50%;
 }
 
-.rng-geometry-status {
-  display: grid;
-  gap: 3px;
-  margin: 5px 10px 0;
-  color: #6b4b18;
-  font-size: 0.78rem;
-  line-height: 1.55;
-}
-
-.rng-geometry-status[data-status="ready"] {
-  color: #166534;
-}
-
 /* Bottom Controls - ORIGINAL */
 .bottom-controls {
   display: flex;
