@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { constrainWalkingDr, normalizeWalkableAreas, certifiedRouteDoors, legalRouteInterval, legalWalkingFix } from '../src/utils/walkableDr.js';
+import { createWalkableTrip } from '../src/services/walkableAreasService.js';
+import { hasLiveFloor, isLocalGeometry, legalLiveDoorCrossing, localWalkableGeometry, constrainWalkingDr, normalizeWalkableAreas, certifiedRouteDoors, legalRouteInterval, legalWalkingFix } from '../src/utils/walkableDr.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { haversineMeters } from '../src/utils/routeSegments.js';
@@ -569,4 +570,176 @@ test('single-floor guide steps can certify a door on server segment zero',()=>{
     assert.equal(tracker.passedDoors,allow?1:0);
     assert.equal(tracker.along>10,allow);
   }
+});
+
+const settleGeometry = () => new Promise(resolve => setImmediate(resolve));
+function responseFor(url, overrides = {}) {
+  const params = new URL(url).searchParams;
+  const floor = Number(params.get('floor'));
+  const rooms = [[-5,10],[10,110]].map(([south,north],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[rect(-5,south,5,north)]
+  }));
+  return {ok:true, json:async()=>({floor,gender:params.get('gender'),snapshot:params.get('snapshot'),
+    areas:rooms,doors:[{...grant,floor}],...overrides})};
+}
+
+function tripTest(t, fetcher, steps = [], cache) {
+  const original = globalThis.fetch;
+  globalThis.fetch = fetcher;
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:100000});
+  const trip = createWalkableTrip(route, 'male', steps, cache);
+  t.after(() => {trip.close(); globalThis.fetch = original;});
+  trip.watch(0);
+  return trip;
+}
+
+test('timeout preserves same-room motion while revoking live and certified door access immediately', async t => {
+  let calls = 0;
+  const trip = tripTest(t, async (url,{signal}) => {
+    if (++calls === 2) return new Promise((_,reject) => signal.addEventListener('abort',()=>reject(signal.reason)));
+    return responseFor(url);
+  });
+  await settleGeometry();
+  const read = () => trip.read(0,'male',route);
+  const a = geo(0,9.7), b = geo(0,10.3);
+  const live = read().areas;
+  const credentials = certifiedRouteDoors([passage],route,'leg',0,live);
+  assert.equal(credentials.length,1);
+  assert.ok(legalLiveDoorCrossing(a,b,live,.7));
+  t.mock.timers.tick(15000);
+  t.mock.timers.tick(5999);
+  assert.equal(read().areas,live);
+  t.mock.timers.tick(1);
+  await settleGeometry();
+  const local = read().areas;
+  assert.ok(isLocalGeometry(local));
+  assert.equal(read().live,false);
+  assert.equal(hasLiveFloor(local,0),false);
+  assert.ok(check(geo(.8,2),raw(.8,2.7,0),local,.7).geo);
+  assert.ok(!legalLiveDoorCrossing(a,b,local,.7));
+  assert.ok(!legalWalkingFix(a,b,route,local,credentials,.7,1));
+  assert.ok(!legalRouteInterval(route,9,11,local,credentials));
+  assert.deepEqual(certifiedRouteDoors([passage],route,'leg',0,local),[]);
+  assert.equal(trip.read(0,'female',route),null);
+  assert.equal(trip.read(0,'male',route.slice()),null);
+  t.mock.timers.tick(1000);
+  await settleGeometry();
+  assert.ok(read().live && legalLiveDoorCrossing(a,b,read().areas,.7));
+  assert.ok(!legalRouteInterval(route,9,11,read().areas,credentials));
+});
+
+test('suspended timers cannot extend the lifetime of door grants or restore them on clock rollback', async t => {
+  const trip = tripTest(t, async url => responseFor(url));
+  await settleGeometry();
+  const snapshot = trip.read(0,'male',route);
+  assert.ok(snapshot.live);
+  assert.ok(isLocalGeometry(trip.read(0,'male',route,snapshot.at + 30001).areas));
+  assert.equal(trip.read(0,'male',route,snapshot.at).live,false);
+});
+
+test('prepare only route floors, keep geometry on pause and never accept background door grants', async t => {
+  const requested = [];
+  let offline = false;
+  const trip = tripTest(t, async url => {
+    requested.push(Number(new URL(url).searchParams.get('floor')));
+    if (offline) throw new TypeError('network');
+    return responseFor(url);
+  }, [{floor:0,toFloor:-1},{floor:-1},{floor:null}]);
+  await settleGeometry();
+  assert.deepEqual(requested,[0,-1]);
+  assert.equal(trip.read(-1,'male',route),null);
+  offline = true;
+  const pause = trip.watch(-1);
+  await settleGeometry();
+  const saved = trip.read(-1,'male',route);
+  assert.ok(saved && !saved.live && isLocalGeometry(saved.areas));
+  assert.ok(!legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),saved.areas,.7));
+  assert.equal(trip.read(0,'male',route),null);
+  pause();
+  assert.equal(trip.read(-1,'male',route),null);
+  trip.watch(0);
+  await settleGeometry();
+  assert.ok(isLocalGeometry(trip.read(0,'male',route).areas));
+  trip.close();
+  assert.equal(trip.read(0,'male',route),null);
+});
+
+test('a late disk result cannot overwrite a live empty floor or revive explicitly denied geometry', async t => {
+  let finish, calls = 0;
+  const cache = {
+    activate:()=>new Promise(resolve=>{finish=resolve;}),
+    put:(floor,areas)=>localWalkableGeometry(areas,floor),remove:()=>{},close:()=>{}
+  };
+  const trip = tripTest(t, async url => ++calls===1 ? responseFor(url,{areas:[],doors:[]}) :
+    {ok:false,status:403}, [], cache);
+  await settleGeometry();
+  finish({areas:localWalkableGeometry(snapshot(),0),at:90000});
+  await settleGeometry();
+  assert.deepEqual(trip.read(0,'male',route).areas,[]);
+  t.mock.timers.tick(15000);
+  await settleGeometry();
+  assert.equal(trip.read(0,'male',route),null);
+});
+
+test('a failed refresh cannot resurrect revoked geometry or an earlier trip', async t => {
+  let calls = 0;
+  const trip = tripTest(t, async url => {
+    if (++calls === 1) return responseFor(url);
+    if (calls === 2) return responseFor(url,{areas:[],doors:[]});
+    throw new TypeError('offline');
+  });
+  await settleGeometry();
+  for (let i=0;i<2;i++) { t.mock.timers.tick(15000); await settleGeometry(); }
+  assert.equal(trip.read(0,'male',route).live,false);
+  assert.deepEqual(trip.read(0,'male',route).areas,[]);
+  trip.close();
+  const next = createWalkableTrip(route,'male');
+  next.watch(0);
+  await settleGeometry();
+  assert.equal(next.read(0,'male',route),null);
+  next.close();
+});
+
+test('after 35 steps a six-second timeout and sustained network loss do not swallow the next 225 strides', async t => {
+  let count=0;
+  const trip=tripTest(t,async (url,{signal})=>{
+    if (++count === 1) return responseFor(url,{doors:[],areas:[
+      {type:'Polygon',areaId:1,coordinates:[rect(-4,-2,4,410)]}
+    ]});
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
+  });
+  await settleGeometry();
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:true,warning_uncertainty_m:100});
+  const tracker=new NavigationProgressTracker();
+  const coordinates=[xy(0,0),xy(0,400)];
+  const steps=[{type:'stepStart',floor:0,segmentId:1,fromM:0},{type:'stepArriveDestination',floor:0,segmentId:1,fromM:1}];
+  const anchor={...geo(.8,0),timestamp:Date.now(),accuracy:3};
+  let pos=anchor;
+  tracker.walkDistance=0;
+  tracker.snappedGeo=tracker.drGeometryPosition=anchor;
+  for(let i=1;i<=260;i++){
+    t.mock.timers.tick(i===1 ? 300 : 600);
+    await settleGeometry();
+    const now=Date.now();
+    const data=trip.read(0,'male',route,now);
+    assert.equal(data.live,i<=35);
+    const dr={...pos,lat:pos.lat+.7/111195,timestamp:now,heading:0,accuracy:3+i*.21,trusted:true,
+      source:'dead_reckoning',positionTimestamp:now,distanceSinceAnchor:i*.7};
+    const p=tracker.update({mode:'walk',floor:0,currentStep:0,steps,coordinates,context:'offline',
+      walkableAreas:data.areas,now,doorPassages:[],
+      gpsWalk:{anchor,trustedAnchor:anchor,distance:i*.7,stepTimestamp:now,dr}});
+    assert.ok(!p.geometryCorrection && !p.arrived && !p.drReroute);
+    pos=dr;
+    if (i>=35) assert.ok(Math.abs(tracker.along-i*.7)<.05,'step '+i);
+  }
+  assert.ok(count>2);
+});
+
+test('a late successful response after a suspended timeout cannot grant access', async t => {
+  const trip=tripTest(t,async url=>{
+    t.mock.timers.setTime(107000);
+    return responseFor(url);
+  });
+  await settleGeometry();
+  assert.equal(trip.read(0,'male',route),null);
 });
