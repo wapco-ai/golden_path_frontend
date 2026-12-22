@@ -3448,7 +3448,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
               )}
 
               {(geometryPreview || limitedGeometryLive) && (
-                <div className="rng-geometry-status" id="rng-geometry-status" data-status={geometryStatus} role="status">
+                <div className="rng-geometry-status" style={{display:'grid',gap:3,margin:'5px 10px 0',
+                  color:geometryStatus === 'ready' ? '#166534' : '#6b4b18',fontSize:'0.78rem',lineHeight:1.55}} id="rng-geometry-status" data-status={geometryStatus} role="status">
                   <strong>{geometryText[geometryStatus]}</strong>
                   <span>{limitedGeometryLive ? geometryText.liveHint : limitedGeometryPreview
                     ? geometryText.limitedHint : geometryText.readyHint}</span>
