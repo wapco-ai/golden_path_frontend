@@ -1,5 +1,5 @@
 import { beginWalkingTrace, navigationTraceEnabled, traceNavigation } from '../utils/navigationTrace.js';
-import { watchWalkableAreas } from '../services/walkableAreasService.js';
+import { createWalkableTrip } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
@@ -1620,15 +1620,20 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       steps:routeSteps.map(s=>{const step=s.routeStep??s;return {type:step.type,segmentId:step.segmentId,floor:step.floor,
         routeM:step.routeM,fromM:step.fromM,doorId:step.doorId,coord:step.coord};})});
   }, [routeGeo,routeSteps,sessionFloor,transportMode,isRoutingActive,isPaused,isDemoMode,policy]);
-  const walkableSnapshot = useRef(null);
+  const walkableTrip = useRef(null);
+  const walkingTripActive = isRoutingActive && !isDemoMode && !hasArrived && ['walk', 'walking'].includes(transportMode);
   useEffect(() => {
-    walkableSnapshot.current = null;
-    if (!isRoutingActive || isDemoMode || isPaused || !['walk', 'walking'].includes(transportMode)) return;
-    return watchWalkableAreas(sessionFloor, gender, areas => {
-      walkableSnapshot.current = areas === null ? null
-        : { floor: sessionFloor, gender, routeGeo, areas, at: Date.now() };
-    });
-  }, [sessionFloor, gender, routeGeo, isRoutingActive, isDemoMode, isPaused, transportMode]);
+    if (!walkingTripActive) return;
+    const trip = createWalkableTrip(routeGeo, gender, routeSteps);
+    walkableTrip.current = trip;
+    return () => {
+      walkableTrip.current = null;
+      trip.close();
+    };
+  }, [walkingTripActive, gender, routeGeo, routeSteps]);
+  useEffect(() => {
+    if (!isPaused) return walkableTrip.current?.watch(sessionFloor);
+  }, [walkingTripActive, gender, routeGeo, routeSteps, sessionFloor, isPaused]);
 
   // fromM is the real segment boundary, including unequal two-step routes.
   useEffect(() => {
@@ -1655,9 +1660,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       && drAccuracy <= DR_MAX_UNCERTAINTY && validGeo(drPosition)
       ? { ...drPosition, timestamp: drTimestamp, heading: dr.getHeading(now), accuracy: drAccuracy,
         trusted: isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE), bridged: dr.stepUsedGyro } : null;
-    const geometry = walkableSnapshot.current;
-    const walkableAreas = geometry && geometry.floor === sessionFloor && geometry.gender === gender && geometry.routeGeo === routeGeo
-      && now - geometry.at <= 30000 ? geometry.areas : null;
+    const geometry = walkableTrip.current?.read(sessionFloor, gender, routeGeo, now);
+    const walkableAreas = geometry?.areas ?? null;
+    const liveAccess = geometry?.live && walkableAreas?.length;
     // A line reconstructed from instruction coordinates is not a routing edge.
     if ((gpsWalking || blindWalking) && routeGeo?.properties?.instructionOnly) {
       traceNavigation('dr.departureBlocked',{reason:'uncertified-route',floor:sessionFloor});
@@ -1686,7 +1691,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         decision:progress.arrived?'arrival':progress.rerouteFix||progress.drReroute?'reroute':progress.walkingFix?'gps':progress.estimate?'step':'hold',step:currentStep,nextStep:progress.nextStep,stepType:step?.type,segment:step?.segmentId,
         floor:sessionFloor,gpsEnabled:policy.gps_enabled,useDr,measurement,walkingDr,fix,drStep,anchorAt:dr.anchorTimestamp,
         heading:dr.getHeading(now),accuracy:drAccuracy,active:isDrActive,sensor:dr.getStepDiagnostics(),
-        snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
+        geometrySource:geometry?.live?'live':geometry?'local':'unavailable',snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
         along:tracker.along,routeM:tracker.routeM,display:tracker.display,position:tracker.snappedGeo,
         routeDistance:tracker.routeDistance,issue:tracker.walkIssue,course:tracker.drCourse,
         correction:progress.geometryCorrection,estimate:progress.estimate,departure:progress.drReroute??progress.rerouteFix,
@@ -1758,16 +1763,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         position: tracker.display?.reason, offset: tracker.display?.offsetM, limit: tracker.display?.limitM,
         decision: tracker.walkIssue ?? (progress.lateralFix ? 'lateral' : progress.walkingFix ? 'gps'
           : progress.estimate ? 'step' : departure ? 'departure' : tracker.walkRecovery ? 'recovering' : 'hold'),
-        walkable: walkableAreas === null ? 'unavailable' : walkableAreas.length ? 'ready' : 'empty',
+        walkable: walkableAreas === null ? 'unavailable' : !geometry.live ? 'local' : walkableAreas.length ? 'ready' : 'empty',
         corrected: Boolean(progress.geometryCorrection), heading: dr.getHeading(now),
         uncertainty: stepUncertainty(drAccuracy, dr.distanceSinceAnchor, policy),
         rerouteDistance: policy.reroute_distance_m, warningLimit: policy.warning_uncertainty_m,
         arrived: progress.arrived, repeated, pending: Boolean(walkingRerouteRequest.current)
       } }));
     }
-    if (!departure || !walkableAreas?.length || routeRequests.current || walkingRerouteRequest.current || correctionRequest.current || document.hidden
+    if (!departure || !liveAccess || routeRequests.current || walkingRerouteRequest.current || correctionRequest.current || document.hidden
       || repeated) {
-      if (departure) traceNavigation('reroute.blocked',{reason:!walkableAreas?.length?'no-live-access':'busy-or-cooldown',origin:departure,estimated,owner:routeRequests.current?.kind,
+      if (departure) traceNavigation('reroute.blocked',{reason:!liveAccess?'no-live-access':'busy-or-cooldown',origin:departure,estimated,owner:routeRequests.current?.kind,
         pending:Boolean(walkingRerouteRequest.current),correction:Boolean(correctionRequest.current),hidden:document.hidden,repeated,cooldownMs});
       return;
     }
@@ -1810,9 +1815,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const latest = estimated ? episode.latest : tracker.walkDeparture;
       if (!isFresh(latest.timestamp)) {traceNavigation('reroute.rejected',{reason:'stale-latest-position',latest});return;}
       const coordinates = activeRouteCoordinates(result.geo, result.steps[0]);
-      const snapshot = walkableSnapshot.current;
-      const areas = snapshot && snapshot.floor === sessionFloor && snapshot.gender === gender && snapshot.routeGeo === routeGeo
-        && Date.now() - snapshot.at <= 30000 ? snapshot.areas : null;
+      const snapshot = walkableTrip.current?.read(sessionFloor, gender, routeGeo);
+      const areas = snapshot?.live ? snapshot.areas : null;
       if (estimated && episode.viaDoor && tracker.departureDoor?.areas !== areas) {
         traceNavigation('reroute.rejected',{reason:'door-snapshot-changed'});
         return;

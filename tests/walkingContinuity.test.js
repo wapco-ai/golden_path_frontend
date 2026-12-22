@@ -1,4 +1,4 @@
-import { planWalkingRejoin, normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
+import { localWalkableGeometry, planWalkingRejoin, normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
 import { projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -1389,4 +1389,46 @@ if(process.env.GP_TURN_LOG) test('field replay: all recorded steps from 223 to 2
   const h=replayDoorTurn('open',samples);
   assert.ok(h.at(-1).left<.3 && h.at(-1).left>.05268,JSON.stringify(h.slice(-2)));
   assert.equal(h.filter(s=>s.review).length,1);
+});
+
+const localGround = () => localWalkableGeometry(normalizeWalkableAreas({floor:0,areas:[
+  {type:'Polygon',areaId:1,coordinates:[line([[-10,-10],[-10,60],[510,60],[510,-10],[-10,-10]])]}
+]}),0);
+
+for (const gps_enabled of [true,false]) {
+  test(`local geometry keeps 260 DR steps in a corridor with 80 cm offset, GPS policy=${gps_enabled}`,()=>{
+    const sim=walk({...v19,gps_enabled},[[0],[400]],route,localGround(),[]);
+    sim.tracker.snappedGeo=sim.tracker.drGeometryPosition=point(0,.8);
+    for(let i=1;i<=260;i++){
+      const progress=sim.step(i*.7,.8);
+      assert.equal(progress.arrived,false);
+      assert.ok(!progress.drReroute);
+      if (i>=OPTION_DEFAULTS.heading_recovery_samples) close(sim.tracker.along,i*.7);
+    }
+    close(sim.tracker.along,182);
+  });
+}
+
+test('local GPS can guide on the same floor but cannot certify arrival or a reroute',()=>{
+  const sim=walk(v19,[[0],[22]],route,localGround(),[]);
+  for (const n of [0,4,8,12,16,20,22,22,22,22,22,22]) assert.equal(sim.gps(n).arrived,false);
+  close(sim.tracker.along,22);
+  const departure=walk(v19,[[0],[100]],route,localGround(),[]);
+  for(let i=0;i<14;i++) assert.ok(!departure.gps(0,i*3).rerouteFix);
+});
+
+test('offline polygon overlap cannot move GPS or DR beyond a pending route door',()=>{
+  const gates = [{type:'stepPassDoor',segmentId:1,routeM:.1,floor:0,doorId:42,accessId:7,
+    fromAreaId:1,toAreaId:2,coord:{lon:lng,lat:point(10).lat}}];
+  for (const source of ['gps','dr','blind']) {
+    const sim=walk({...v19,gps_enabled:source!=='blind'},[[0],[100]],route,localGround(),gates);
+    for(let i=1;i<=26;i++) {
+      const result=source==='gps' ? sim.gps(i*.7) : sim.step(i*.7);
+      assert.equal(result.arrived,false);
+      assert.equal(sim.tracker.passedDoors,0);
+      assert.ok(sim.tracker.along<10,source+' guide step '+i);
+      assert.ok(north(sim.tracker.snappedGeo)<10,source+' marker step '+i);
+    }
+    assert.ok(sim.tracker.along>8);
+  }
 });
