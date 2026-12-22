@@ -820,3 +820,240 @@ test('cancelled preview cannot announce readiness or leak late geometry to anoth
   assert.deepEqual(updates,[['preparing',0]]);
   assert.equal(trip.read(0,'male',route),null);
 });
+
+function leaseResponse(url, {offline=true,ttl=10800000,doors,version='a'.repeat(64),extra={},boundary=10}={}) {
+  const params=new URL(url).searchParams;
+  const floor=Number(params.get('floor'));
+  const {point,...door}=grant;
+  const areas=[[-5,boundary],[boundary,210]].map(([south,north],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[rect(-5,south,5,north)]
+  }));
+  const issuedAt=Date.now();
+  return {ok:true,json:async()=>({floor,gender:params.get('gender'),snapshot:params.get('snapshot'),
+    mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+ttl,layoutVersion:version,
+    layout:params.get('layoutVersion')===version ? null : JSON.stringify({areas,points:[[grant.accessId,xy(0,boundary)]]}),
+    doors:doors??[{...door,floor,offline}],...extra})};
+}
+
+test('cached public access keeps direction and exact point after disconnect, then expires without renewal', async t=>{
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    if (++calls>1) throw new TypeError('offline');
+    return leaseResponse(url);
+  });
+  await settleGeometry();
+  const read=(now)=>trip.read(0,'male',route,now);
+  const old=certifiedRouteDoors([passage],route,'leg',0,read().areas);
+  t.mock.timers.tick(15000);
+  await settleGeometry();
+  const {areas,leased,live}=read();
+  assert.ok(leased && !live);
+  const a=geo(0,9.7), b=geo(0,10.3);
+  assert.ok(legalLiveDoorCrossing(a,b,areas,.7));
+  assert.ok(!legalLiveDoorCrossing(b,a,areas,.7));
+  assert.ok(!legalLiveDoorCrossing(geo(2,9.7),geo(2,10.3),areas,.7));
+  assert.ok(!legalRouteInterval(route,9,11,areas,old));
+  assert.equal(certifiedRouteDoors([passage],route,'leg',0,areas).length,1);
+  assert.equal(certifiedRouteDoors([{...passage,accessId:8}],route,'leg',0,areas).length,0);
+  assert.equal(read(100000+10800000-1).leased,true);
+  assert.equal(read(100000+10800000).leased,false);
+  assert.equal(read().leased,false);
+});
+
+test('same version revalidates permissions and a later transport failure cannot undo revocation',async t=>{
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    if (++calls===1) return leaseResponse(url);
+    if (calls===2) {
+      assert.equal(new URL(url).searchParams.get('layoutVersion'),'a'.repeat(64));
+      return leaseResponse(url,{doors:[]});
+    }
+    throw new TypeError('offline');
+  });
+  await settleGeometry();
+  const read=()=>trip.read(0,'male',route);
+  const valid=()=>legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),read().areas,.7);
+  assert.ok(valid());
+  t.mock.timers.tick(15000);await settleGeometry();
+  assert.ok(read().live && !valid());
+  t.mock.timers.tick(15000);await settleGeometry();
+  assert.ok(!read().leased && !valid());
+});
+
+test('online-only doors never inherit offline grants, even after pause or clock rollback',async t=>{
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    if (++calls===1) return leaseResponse(url,{offline:false});
+    throw new TypeError('offline');
+  });
+  await settleGeometry();
+  const read=()=>trip.read(0,'male',route);
+  assert.ok(legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),read().areas,.7));
+  trip.watch(0);await settleGeometry();
+  assert.ok(isLocalGeometry(read().areas));
+  assert.ok(!legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),read().areas,.7));
+});
+
+test('a session may reuse a public door but never a previous route certificate or another user',async t=>{
+  const {walkingSessionFor}=await import('../src/services/walkingAccess.js');
+  const old=globalThis.fetch;
+  let offline=false;
+  globalThis.fetch=async url=>{
+    if (offline) throw new TypeError('offline');
+    return leaseResponse(url);
+  };
+  const make=(key,session)=>createWalkableTrip(key,'male',[],undefined,undefined,session);
+  const session=walkingSessionFor(1,123,'male');
+  const first=make(route,session);
+  t.after(()=>{first.close();globalThis.fetch=old;});
+  first.watch(0);await settleGeometry();
+  const doors=certifiedRouteDoors([passage],route,'leg',0,first.read(0,'male',route).areas);
+  first.close();offline=true;
+  const next=route.slice(), second=make(next,session);
+  t.after(()=>second.close());
+  second.watch(0);await settleGeometry();
+  const read=()=>second.read(0,'male',next);
+  assert.ok(read().leased);
+  assert.ok(!legalRouteInterval(route,9,11,read().areas,doors));
+  assert.equal(second.read(0,'female',next),null);
+  assert.equal(second.read(1,'male',next),null);
+  assert.equal(second.read(0,'male',route),null);
+  const third=make(next,walkingSessionFor(2,456,'male'));
+  t.after(()=>third.close());
+  third.watch(0);await settleGeometry();
+  assert.equal(third.read(0,'male',next),null);
+  assert.ok(!read().leased);
+});
+
+test('floor prefetch uses only server-authorized offline doors, reconnect applies a changed layout',async t=>{
+  const listeners=new Map();
+  const backup=[globalThis.addEventListener,globalThis.removeEventListener];
+  globalThis.addEventListener=(name,cb)=>listeners.set(name,cb);
+  globalThis.removeEventListener=(name,cb)=>{if(listeners.get(name)===cb) listeners.delete(name);};
+  t.after(()=>{[globalThis.addEventListener,globalThis.removeEventListener]=backup;});
+  let mode='initial';
+  const trip=tripTest(t,async url=>{
+    if(mode==='offline')throw new TypeError('offline');
+    return leaseResponse(url,mode==='changed'?{version:'b'.repeat(64),boundary:12}:{});
+  },[{floor:0,toFloor:1}]);
+  await settleGeometry();mode='offline';
+  trip.watch(1);await settleGeometry();
+  const read=()=>trip.read(1,'male',route);
+  assert.ok(read().leased && !read().live);
+  assert.ok(legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),read().areas,.7));
+  mode='changed';listeners.get('online')();await settleGeometry();
+  assert.ok(read().live);
+  assert.ok(!legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),read().areas,.7));
+  assert.ok(legalLiveDoorCrossing(geo(0,11.7),geo(0,12.3),read().areas,.7));
+  trip.close();assert.equal(listeners.size,0);
+});
+
+for (const [label,reply] of [
+  ['denied',()=>({ok:false,status:403})],
+  ['oversized TTL',url=>leaseResponse(url,{ttl:10800001})],
+  ['incorrect scope',url=>leaseResponse(url,{extra:{gender:'female'}})],
+  ['unrecognized cached version',url=>leaseResponse(url,{extra:{layoutVersion:'b'.repeat(64),layout:null}})]
+]) test('invalid access cannot reuse previous lease: '+label,async t=>{
+  let calls=0;
+  const trip=tripTest(t,async url=>++calls===1?leaseResponse(url):reply(url));
+  await settleGeometry();
+  t.mock.timers.tick(15000);await settleGeometry();
+  assert.equal(trip.read(0,'male',route),null);
+});
+
+for (const offline of [true,false]) test('38.22m boundary over 154m of simulated steps, offline grant='+offline,async t=>{
+  let calls=0;
+  const boundary=38.22018061950508;
+  const trip=tripTest(t,async url=>{
+    if(++calls>1) throw new TypeError('offline');
+    return leaseResponse(url,{boundary,offline});
+  });
+  await settleGeometry();
+  setNavigationPolicy({...DEFAULT_NAVIGATION_POLICY,gps_enabled:true,warning_uncertainty_m:100});
+  const tracker=new NavigationProgressTracker();
+  const coordinates=[xy(0,0),xy(0,200)];
+  const door={...passage,routeM:boundary/200,coord:{lon:lng,lat:geo(0,boundary).lat}};
+  const steps=[{type:'stepStart',floor:0,segmentId:'leg',routeM:0},door,
+    {type:'stepArriveDestination',floor:0,segmentId:'leg',routeM:1}];
+  const anchor={...geo(0,0),timestamp:Date.now(),accuracy:3};
+  tracker.walkDistance=0;
+  tracker.snappedGeo=tracker.drGeometryPosition=anchor;
+  let currentStep=0;
+  for(let i=1;i<=220;i++){
+    t.mock.timers.tick(600);await settleGeometry();
+    const now=Date.now(), data=trip.read(0,'male',route);
+    const dr={...geo(0,i*.7),timestamp:now,heading:0,accuracy:3+i*.21,trusted:true,
+      source:'dead_reckoning',positionTimestamp:now,distanceSinceAnchor:i*.7};
+    const p=tracker.update({mode:'walk',floor:0,currentStep,steps,coordinates,context:'offline',
+      walkableAreas:data.areas,now,doorPassages:[door],
+      gpsWalk:{anchor,trustedAnchor:anchor,distance:i*.7,stepTimestamp:now,dr}});
+    currentStep=p.nextStep;
+    assert.ok(!p.arrived && !p.drReroute);
+    if(i===55) assert.equal(data.leased,offline);
+  }
+  assert.equal(tracker.passedDoors,offline ? 1 : 0);
+  assert.ok(offline ? tracker.along>153 : tracker.along<boundary);
+});
+
+test('a clock rollback cannot reactivate a lease, and local constraints expire at 24 hours',async t=>{
+  const trip=tripTest(t,async url=>leaseResponse(url));
+  await settleGeometry();
+  const read=now=>trip.read(0,'male',route,now);
+  assert.ok(read(131000).leased);
+  assert.ok(!read(130000).leased);
+  assert.ok(!read(132000).leased);
+  assert.equal(read(100000+86400000),null);
+  assert.equal(read(133000),null);
+});
+
+test('a successful refresh renews a short lease but a timeout cannot extend it',async t=>{
+  let calls=0;
+  const trip=tripTest(t,async (url,{signal})=>{
+    if (++calls<=2) return leaseResponse(url,{ttl:25000});
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
+  });
+  await settleGeometry();
+  for (const delay of [15000,15000,6000]) {
+    t.mock.timers.tick(delay);
+    await settleGeometry();
+  }
+  assert.ok(trip.read(0,'male',route).leased);
+  assert.ok(!trip.read(0,'male',route,140000).leased);
+});
+
+test('server zero TTL cannot issue offline access',async t=>{
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    if (++calls===1) return leaseResponse(url,{ttl:0});
+    throw new TypeError('offline');
+  });
+  await settleGeometry();
+  t.mock.timers.tick(15000);
+  await settleGeometry();
+  assert.ok(isLocalGeometry(trip.read(0,'male',route).areas));
+});
+
+test('unchanged versions renew access without resending the layout or door list; mismatches revoke it',async t=>{
+  const accessVersion='c'.repeat(64);
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    const params=new URL(url).searchParams;
+    if (++calls===1) {
+      assert.equal(params.has('accessVersion'),false);
+      return leaseResponse(url,{ttl:20000,extra:{accessVersion}});
+    }
+    assert.equal(params.get('accessVersion'),accessVersion);
+    assert.equal(params.get('layoutVersion'),'a'.repeat(64));
+    if (calls===3) throw new TypeError('offline');
+    return leaseResponse(url,{ttl:20000,extra:{doors:null,accessVersion:calls===2?accessVersion:'d'.repeat(64)}});
+  });
+  const read=()=>trip.read(0,'male',route);
+  await settleGeometry();
+  t.mock.timers.tick(15000);await settleGeometry();
+  assert.ok(read().live);
+  t.mock.timers.tick(15000);await settleGeometry();
+  assert.ok(read().leased);
+  assert.ok(legalLiveDoorCrossing(geo(0,9.7),geo(0,10.3),read().areas,.7));
+  t.mock.timers.tick(1000);await settleGeometry();
+  assert.equal(read(),null);
+});
