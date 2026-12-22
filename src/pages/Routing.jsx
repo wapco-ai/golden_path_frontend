@@ -1,4 +1,5 @@
 import { beginWalkingTrace, navigationTraceEnabled, traceNavigation } from '../utils/navigationTrace.js';
+import { walkingSessionFor } from '../services/walkingAccess.js';
 import { createWalkableTrip } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
 import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
@@ -1649,13 +1650,14 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   }, [isRoutingActive, isDemoMode, hasArrived, language]);
   useEffect(() => {
     if (!walkingTripRequired) return;
-    const trip = createWalkableTrip(routeGeo, gender, routeSteps);
+    const session = walkingSessionFor(userSessionGeneration, user?.id, gender);
+    const trip = createWalkableTrip(routeGeo, gender, routeSteps, undefined, undefined, session);
     walkableTrip.current = trip;
     return () => {
       walkableTrip.current = null;
       trip.close();
     };
-  }, [walkingTripRequired, gender, routeGeo, routeSteps]);
+  }, [walkingTripRequired, userSessionGeneration, user?.id, gender, routeGeo, routeSteps]);
   useEffect(() => {
     if (isPaused) return;
     const trip = walkableTrip.current;
@@ -1663,7 +1665,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     // React may replay effects before the first request has started.
     queueMicrotask(() => { if (!cancelled) stop = trip?.watch(geometryFloor); });
     return () => { cancelled = true; stop?.(); };
-  }, [walkingTripRequired, gender, routeGeo, routeSteps, geometryFloor, isPaused]);
+  }, [walkingTripRequired, userSessionGeneration, user?.id, gender, routeGeo, routeSteps, geometryFloor, isPaused]);
 
   // fromM is the real segment boundary, including unequal two-step routes.
   useEffect(() => {
@@ -1721,7 +1723,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         decision:progress.arrived?'arrival':progress.rerouteFix||progress.drReroute?'reroute':progress.walkingFix?'gps':progress.estimate?'step':'hold',step:currentStep,nextStep:progress.nextStep,stepType:step?.type,segment:step?.segmentId,
         floor:sessionFloor,gpsEnabled:policy.gps_enabled,useDr,measurement,walkingDr,fix,drStep,anchorAt:dr.anchorTimestamp,
         heading:dr.getHeading(now),accuracy:drAccuracy,active:isDrActive,sensor:dr.getStepDiagnostics(),
-        geometrySource:geometry?.live?'live':geometry?'local':'unavailable',snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
+        geometrySource:geometry?.live?'live':geometry?.leased?'lease':geometry?'local':'unavailable',snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
         along:tracker.along,routeM:tracker.routeM,display:tracker.display,position:tracker.snappedGeo,
         routeDistance:tracker.routeDistance,issue:tracker.walkIssue,course:tracker.drCourse,
         correction:progress.geometryCorrection,estimate:progress.estimate,departure:progress.drReroute??progress.rerouteFix,
