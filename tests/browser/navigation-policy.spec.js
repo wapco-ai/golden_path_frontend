@@ -7,7 +7,7 @@ import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationO
 
 const arrivalMessage = 'شما به مقصد رسیدید.';
 
-async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false, navDebug = false) {
+async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false, navDebug = false, preparation = {}) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
   await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
@@ -142,12 +142,13 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
   const margin = Math.max(0.005, length / 50000);
   let failedAreas = false;
-  await page.route('**/api/v1/routing/walkable-areas?*', route => {
+  await page.route('**/api/v1/routing/walkable-areas?*', async route => {
     if (failFirstAreas && !failedAreas) {
       failedAreas = true;
       return route.abort('failed');
     }
     const { searchParams } = new URL(route.request().url());
+    await preparation.onRequest?.(searchParams);
     return route.fulfill({ json: {
       floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
       snapshot: searchParams.get('snapshot'),
@@ -181,6 +182,11 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
   if (entrance?.freezeClock) {
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
   }
+  if (preparation.previewOnly) return;
+  await startPreview(page, gpsEnabled, entrance);
+}
+
+async function startPreview(page, gpsEnabled = false, entrance = null) {
   await page.locator('.start-routing-button').click();
   const presence = page.locator('.nav-decision[data-kind="start"] .nav-primary');
   // A silent GPS watch has the full start window before the manual prompt.
@@ -2214,4 +2220,63 @@ test('steady departure on live ground triggers one DR request despite accumulate
   await expect.poll(()=>calls.length).toBe(1);
   await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
   expect(calls[0].origin.lon).toBeGreaterThan(59.6154);
+});
+
+
+test('route preview prepares geometry and activation reuses the same snapshot', async ({page}) => {
+  let requests = 0;
+  await setup(page, 40, false, false, null, false, false, null, false, null,
+    null, {}, false, true, {previewOnly:true,onRequest:()=>{requests++;}});
+  const status = page.locator('#rng-geometry-status');
+  await expect(status).toHaveAttribute('data-status','ready');
+  await expect(status).toContainText('اطلاعات مسیر آماده است');
+  expect(requests).toBe(1);
+  await startPreview(page);
+  await expect(status).toHaveCount(0);
+  expect(requests).toBe(1);
+  await walk(page, 5);
+  expect(requests).toBe(1);
+});
+
+test('a slow geometry request does not block an explicitly limited start or restart the download', async ({page}) => {
+  let requests = 0, release;
+  const gate = new Promise(resolve=>{release=resolve;});
+  try {
+    await setup(page, 40, false, false, null, false, false, null, false, null,
+      null, {}, false, true, {previewOnly:true,onRequest:async()=>{requests++;await gate;}});
+    const status = page.locator('#rng-geometry-status');
+    await expect.poll(()=>requests).toBe(1);
+    await expect(status).toHaveAttribute('data-status','preparing');
+    await expect(page.locator('.start-routing-button')).toHaveText('شروع با محدودیت');
+    await startPreview(page);
+    await expect(status).toBeVisible();
+    expect(requests).toBe(1);
+    release();
+    await expect(status).toHaveCount(0);
+    expect(requests).toBe(1);
+  } finally { release(); }
+});
+
+test('changing the selected gender discards the old preview readiness', async ({page}) => {
+  const requested = [];
+  let release;
+  const gate = new Promise(resolve=>{release=resolve;});
+  try {
+    await setup(page, 40, false, false, null, false, false, null, false, null,
+      null, {}, false, true, {previewOnly:true,onRequest:async params=>{
+        requested.push(params.get('gender'));
+        if(params.get('gender')==='male') await gate;
+      }});
+    const status=page.locator('#rng-geometry-status');
+    await expect(status).toHaveAttribute('data-status','ready');
+    await page.evaluate(async()=>{
+      const {useRouteStore}=await import('/src/store/routeStore.js');
+      useRouteStore.setState({gender:'male'});
+    });
+    await expect.poll(()=>requested).toEqual(['female','male']);
+    await expect(status).toHaveAttribute('data-status','preparing');
+    await expect(page.locator('.start-routing-button')).toHaveText('شروع با محدودیت');
+    release();
+    await expect(status).toHaveAttribute('data-status','ready');
+  } finally { release(); }
 });

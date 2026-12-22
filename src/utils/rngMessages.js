@@ -136,3 +136,43 @@ export const rngQrMessages = {
     retry: 'دوبارہ کوشش کریں', continue: 'موجودہ راستہ جاری رکھیں', updated: '{place} سے راستہ اپ ڈیٹ ہو گیا۔'
   }
 };
+
+// Readiness covers geometry only; door permissions and recalculation remain online.
+export const rngGeometryMessages = {
+  fa: {
+    preparing: 'در حال آماده‌سازی اطلاعات مسیر',
+    ready: 'اطلاعات مسیر آماده است',
+    limited: 'آماده‌سازی اطلاعات مسیر کامل نشده است',
+    limitedHint: 'می‌توانید منتظر بمانید یا با محدودیت شروع کنید. بدون اطلاعات مسیر ممکن است راهنمایی دقیق نباشد یا متوقف شود. عبور از درب‌ها و مسیریابی مجدد به اینترنت نیاز دارد.',
+    readyHint: 'عبور از درب‌ها و مسیریابی مجدد همچنان به اینترنت نیاز دارد. با تغییر مسیر، اطلاعات دوباره آماده می‌شود.',
+    liveHint: 'راهنمایی محدود است؛ عبور از درب‌ها بدون مجوز معتبر ممکن نیست.',
+    startLimited: 'شروع با محدودیت'
+  },
+  en: {
+    preparing: 'Preparing route information',
+    ready: 'Route information is ready',
+    limited: 'Route preparation is incomplete',
+    limitedHint: 'Wait or start with limitations. Without route information, guidance may be inaccurate or stop. Door access and recalculation require internet.',
+    readyHint: 'Door access and recalculation still require internet. Route changes require preparation again.',
+    liveHint: 'Guidance is limited; doors require valid access permission.',
+    startLimited: 'Start with limitations'
+  },
+  ar: {
+    preparing: 'جارٍ تجهيز معلومات المسار',
+    ready: 'معلومات المسار جاهزة',
+    limited: 'لم يكتمل تجهيز معلومات المسار',
+    limitedHint: 'يمكنك الانتظار أو البدء بقيود. قد تتوقف الإرشادات دون معلومات المسار. عبور الأبواب وإعادة حساب المسار يتطلبان الإنترنت.',
+    readyHint: 'عبور الأبواب وإعادة حساب المسار يتطلبان الإنترنت. تغيير المسار يتطلب تجهيزًا جديدًا.',
+    liveHint: 'الإرشادات محدودة، ولا يمكن عبور الأبواب دون إذن صالح.',
+    startLimited: 'البدء بقيود'
+  },
+  ur: {
+    preparing: 'راستے کی معلومات تیار ہو رہی ہیں',
+    ready: 'راستے کی معلومات تیار ہیں',
+    limited: 'راستے کی معلومات مکمل تیار نہیں ہیں',
+    limitedHint: 'انتظار کریں یا محدود رہنمائی کے ساتھ شروع کریں۔ راستے کی معلومات کے بغیر رہنمائی بند ہو سکتی ہے۔ دروازوں اور نئے راستے کے لیے انٹرنیٹ درکار ہے۔',
+    readyHint: 'دروازوں سے گزرنے اور نیا راستہ بنانے کے لیے انٹرنیٹ درکار ہے۔ راستہ بدلنے پر دوبارہ تیاری ہوگی۔',
+    liveHint: 'رہنمائی محدود ہے؛ دروازوں سے گزرنے کے لیے درست اجازت درکار ہے۔',
+    startLimited: 'محدود رہنمائی کے ساتھ شروع کریں'
+  }
+};
