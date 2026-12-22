@@ -8,6 +8,7 @@ import { ambiguousProjection, headingDifference } from './walkingMotion.js';
 // A refresh, route change or revoked grant cannot reuse a previous credential.
 const snapshots = new WeakMap();
 const areaIds = new WeakMap();
+const bounds = new WeakMap();
 const credentials = new WeakMap();
 const positiveId = id => Number.isSafeInteger(id) && id > 0;
 const validPoint = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)
@@ -57,6 +58,7 @@ export function normalizeWalkableAreas(body) {
     for(const poly of polygons){
       if(!Array.isArray(poly)||!poly.length||poly.some(r=>!Array.isArray(r)||r.length<4||r.some(p=>!validPoint(p))||r[0].some((v,i)=>v!==r.at(-1)[i])))return null;
       if (poly.some(r => !r.some((point,i) => i>0 && cross(sub(point,r[0]),sub(r[i-1],r[0])) !== 0))) return null;
+      bounds.set(poly, polygonBounds(poly));
       areaIds.set(poly,g.areaId);
       result.push(poly);
     }
@@ -65,15 +67,32 @@ export function normalizeWalkableAreas(body) {
   return result;
 }
 
-// Keep only polygons whose bounds touch the small motion envelope.
+// A distinct array identity prevents even previously certified route doors
+// from following the polygons into local guidance. Never copy credentials.
+export function localWalkableGeometry(areas, floor) {
+  if (!Number.isInteger(floor) || snapshots.get(areas)?.floor !== floor) return null;
+  const local = areas.slice();
+  snapshots.set(local, { floor, grants: [], local: true });
+  return local;
+}
+
+export const isLocalGeometry = areas => snapshots.get(areas)?.local === true;
+
+function polygonBounds(poly) {
+  let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
+  for(const p of poly[0]){
+    west=Math.min(west,p[0]); east=Math.max(east,p[0]);
+    south=Math.min(south,p[1]); north=Math.max(north,p[1]);
+  }
+  return {west,east,south,north};
+}
+
+// Normalized snapshots are immutable. Scan their bounds, not every vertex,
+// on each step. Legacy raw inputs retain their original mutable behavior.
 function nearbyPolygons(areas, origin, distance) {
   const scale=111195*Math.cos(origin[1]*Math.PI/180);
   return (areas??[]).filter(poly=>{
-    let west=Infinity,east=-Infinity,south=Infinity,north=-Infinity;
-    for(const p of poly[0]){
-      west=Math.min(west,p[0]); east=Math.max(east,p[0]);
-      south=Math.min(south,p[1]); north=Math.max(north,p[1]);
-    }
+    const { west, east, south, north } = bounds.get(poly) ?? polygonBounds(poly);
     return origin[0]>=west-distance/scale && origin[0]<=east+distance/scale
       && origin[1]>=south-distance/111195 && origin[1]<=north+distance/111195;
   }).map(poly=>{
@@ -136,7 +155,7 @@ export function legalLiveDoorCrossing(from, to, areas, budget) {
 }
 
 export function hasLiveFloor(areas, floor) {
-  return Number.isInteger(floor) && snapshots.get(areas)?.floor === floor;
+  return Number.isInteger(floor) && snapshots.get(areas)?.floor === floor && !isLocalGeometry(areas);
 }
 
 export function liveCrossingGrant(from, to, areas, budget) {
