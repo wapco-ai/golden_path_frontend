@@ -43,3 +43,35 @@ test('IndexedDB stores only polygons, restores holes without grants and clears t
   });
   expect(result).toEqual({keys:['at','chunks','floor'],exact:true,reloaded:true,live:false,hole:false});
 });
+
+test('versioned layouts exclude grants and reject expired or damaged disk data', async ({page}) => {
+  await page.route('**/geometry-test', request => request.fulfill({ contentType:'text/html', body:'<!doctype html>' }));
+  await page.goto('/geometry-test');
+  const result = await page.evaluate(async () => {
+    const {layoutStorage, LAYOUT_MAX_AGE_MS} = await import('/src/services/tripGeometry.js');
+    const storage = layoutStorage();
+    const key = 'floor-test';
+    const layout = JSON.stringify({areas:[],points:[[32,[59,36]]]});
+    const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(layout));
+    const version = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+    const row = {layout,version,at:Date.now(),doors:[{accessId:32,offline:true}]};
+    await storage.save(key,row);
+    const cached = await storage.read(key);
+    const keys = await new Promise((resolve,reject) => {
+      const conn = indexedDB.open('gp-trip-geometry',1);
+      conn.onsuccess = () => {
+        const get = conn.result.transaction('floors').objectStore('floors').get(['walk-v1',key]);
+        get.onsuccess = () => {conn.result.close();resolve(Object.keys(get.result).sort());};
+        get.onerror = () => reject(get.error);
+      };
+      conn.onerror = () => reject(conn.error);
+    });
+    await storage.save(key,{...row,at:row.at-LAYOUT_MAX_AGE_MS});
+    const expired = await storage.read(key);
+    await storage.save(key,{...row,layout:layout+' '});
+    const damaged = await storage.read(key);
+    storage.close();
+    return {keys,valid:cached?.layout===layout,expired,damaged};
+  });
+  expect(result).toEqual({keys:['at','layout','version'],valid:true,expired:null,damaged:null});
+});
