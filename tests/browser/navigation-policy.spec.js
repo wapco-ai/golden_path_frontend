@@ -2223,42 +2223,60 @@ test('steady departure on live ground triggers one DR request despite accumulate
 });
 
 
-test('route preview prepares geometry and activation reuses the same snapshot', async ({page}) => {
+function preparationStatuses(page) {
+  const statuses = [];
+  page.on('console', message => {
+    const line = message.text();
+    if (!line.startsWith('[GP-NAV] ')) return;
+    const event = JSON.parse(line.slice('[GP-NAV] '.length));
+    if (event.event === 'geometry.preparation') statuses.push(event.status);
+  });
+  return statuses;
+}
+
+const internetWarning = 'اینترنت قطع شده است. ممکن است راهنمایی و اصلاح مسیر محدود شود.';
+
+test('route preview prepares geometry silently and activation reuses the same snapshot', async ({page}) => {
   let requests = 0;
+  const statuses = preparationStatuses(page);
   await setup(page, 40, false, false, null, false, false, null, false, null,
     null, {}, false, true, {previewOnly:true,onRequest:()=>{requests++;}});
-  const status = page.locator('#rng-geometry-status');
-  await expect(status).toHaveAttribute('data-status','ready');
-  await expect(status).toContainText('اطلاعات مسیر آماده است');
+  await expect.poll(()=>statuses.at(-1)).toBe('ready');
+  await expect(page.locator('#rng-geometry-status')).toHaveCount(0);
+  await expect(page.locator('.start-routing-button')).toHaveText('شروع مسیریابی');
   expect(requests).toBe(1);
   await startPreview(page);
-  await expect(status).toHaveCount(0);
+  await expect(page.locator('#rng-geometry-status')).toHaveCount(0);
+  await expect(page.getByText(internetWarning,{exact:true})).toHaveCount(0);
   expect(requests).toBe(1);
   await walk(page, 5);
   expect(requests).toBe(1);
 });
 
-test('a slow geometry request does not block an explicitly limited start or restart the download', async ({page}) => {
+test('a slow geometry request neither changes the start button nor blocks a valid start', async ({page}) => {
   let requests = 0, release;
   const gate = new Promise(resolve=>{release=resolve;});
+  const statuses = preparationStatuses(page);
   try {
     await setup(page, 40, false, false, null, false, false, null, false, null,
       null, {}, false, true, {previewOnly:true,onRequest:async()=>{requests++;await gate;}});
-    const status = page.locator('#rng-geometry-status');
     await expect.poll(()=>requests).toBe(1);
-    await expect(status).toHaveAttribute('data-status','preparing');
-    await expect(page.locator('.start-routing-button')).toHaveText('شروع با محدودیت');
+    await expect.poll(()=>statuses.at(-1)).toBe('preparing');
+    await expect(page.locator('#rng-geometry-status')).toHaveCount(0);
+    await expect(page.locator('.start-routing-button')).toHaveText('شروع مسیریابی');
     await startPreview(page);
-    await expect(status).toBeVisible();
+    await expect(page.getByText(internetWarning,{exact:true})).toHaveCount(0);
+    await expect(page.locator('#rng-geometry-status')).toHaveCount(0);
     expect(requests).toBe(1);
     release();
-    await expect(status).toHaveCount(0);
+    await expect.poll(()=>statuses.at(-1)).toBe('ready');
     expect(requests).toBe(1);
   } finally { release(); }
 });
 
-test('changing the selected gender discards the old preview readiness', async ({page}) => {
+test('changing the selected gender discards the old preview readiness without changing the layout', async ({page}) => {
   const requested = [];
+  const statuses = preparationStatuses(page);
   let release;
   const gate = new Promise(resolve=>{release=resolve;});
   try {
@@ -2267,16 +2285,40 @@ test('changing the selected gender discards the old preview readiness', async ({
         requested.push(params.get('gender'));
         if(params.get('gender')==='male') await gate;
       }});
-    const status=page.locator('#rng-geometry-status');
-    await expect(status).toHaveAttribute('data-status','ready');
+    await expect.poll(()=>statuses.at(-1)).toBe('ready');
     await page.evaluate(async()=>{
       const {useRouteStore}=await import('/src/store/routeStore.js');
       useRouteStore.setState({gender:'male'});
     });
     await expect.poll(()=>requested).toEqual(['female','male']);
-    await expect(status).toHaveAttribute('data-status','preparing');
-    await expect(page.locator('.start-routing-button')).toHaveText('شروع با محدودیت');
+    await expect.poll(()=>statuses.at(-1)).toBe('preparing');
+    await expect(page.locator('#rng-geometry-status')).toHaveCount(0);
+    await expect(page.locator('.start-routing-button')).toHaveText('شروع مسیریابی');
     release();
-    await expect(status).toHaveAttribute('data-status','ready');
+    await expect.poll(()=>statuses.at(-1)).toBe('ready');
   } finally { release(); }
+});
+
+test('internet loss is warned once per outage during navigation, including an offline start', async ({page}) => {
+  const statuses = preparationStatuses(page);
+  await setup(page, 40, false, false, null, false, false, null, false, null,
+    null, {}, false, true, {previewOnly:true});
+  await expect.poll(()=>statuses.at(-1)).toBe('ready');
+  const notice = page.getByText(internetWarning,{exact:true});
+  try {
+    await page.context().setOffline(true);
+    await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+    await expect(notice).toHaveCount(0);
+    await startPreview(page);
+    await expect(notice).toBeVisible();
+    await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+    await expect(notice).toHaveCount(1);
+    await page.context().setOffline(false);
+    await expect(notice).toHaveCount(0);
+    await page.context().setOffline(true);
+    await expect(notice).toBeVisible();
+    await expect(page.locator('#rng-geometry-status')).toHaveCount(0);
+  } finally {
+    await page.context().setOffline(false);
+  }
 });
