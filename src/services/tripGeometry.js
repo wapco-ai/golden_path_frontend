@@ -1,8 +1,8 @@
 import { localWalkableGeometry, normalizeWalkableAreas } from '../utils/walkableDr.js';
 import { traceNavigation } from '../utils/navigationTrace.js';
 
-// The key lives only for this trip. Never persist an API response, a route,
-// a user, an area ID or a door grant. Index only the time for orphan cleanup.
+// Trip records contain coordinates only. Versioned layouts also include area
+// and point IDs. Neither format persists user identity, routes or grants.
 const storeName = 'floors';
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -69,7 +69,7 @@ async function encode(polygons, current) {
 // rewriting a megabyte of identical geometry on every permission check.
 function sameCoordinates(a, b) {
   return a.length === b.length && a.every((polygon, i) =>
-    polygon.length === b[i].length && polygon.every((ring, j) => {
+    polygon === b[i] || polygon.length === b[i].length && polygon.every((ring, j) => {
       const other = b[i][j];
       if (ring.length !== other.length) return false;
       for (let k = 0; k < ring.length; k++) {
@@ -162,6 +162,42 @@ export function createTripGeometry() {
           db.close();
         }
       }).catch(storageFailure);
+    }
+  };
+}
+
+// Cross-trip storage is deliberately separate from per-trip records. A
+// layout contains polygon IDs and point coordinates, never a permission.
+// A stored layout can only be used after the server echoes its exact version.
+export const LAYOUT_MAX_AGE_MS = 86400000;
+export function layoutStorage() {
+  let db;
+  async function access(mode, action) {
+    if (!globalThis.indexedDB || !globalThis.crypto?.subtle) return null;
+    db ??= openDatabase().catch(() => null);
+    const connection = await db;
+    return connection && transaction(connection, mode, action);
+  }
+  return {
+    async read(key) {
+      try {
+        const row = await access('readonly', store => store.get(['walk-v1', key]));
+        if (!row || typeof row.layout !== 'string' || !Number.isSafeInteger(row.at)) return null;
+        const age = Date.now() - row.at;
+        if (age < 0 || age >= LAYOUT_MAX_AGE_MS) return null;
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(row.layout));
+        const version = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('');
+        return version === row.version ? {version, layout:row.layout, at:row.at} : null;
+      } catch { return null; }
+    },
+    async save(key, {version, layout, at}) {
+      try {
+        await access('readwrite', store => store.put({version, layout, at}, ['walk-v1', key]));
+      } catch { storageFailure(); }
+    },
+    close() {
+      void db?.then(connection => connection?.close());
+      db = null;
     }
   };
 }
