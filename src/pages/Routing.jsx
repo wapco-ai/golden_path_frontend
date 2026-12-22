@@ -45,7 +45,7 @@ import { doorEndpoint, doorRouteErrorMessage } from '../utils/doorRouteEndpoint'
 import useGuidanceImage from '../hooks/useGuidanceImage.js';
 import { NAVIGATION_IMAGE_OPTIONS } from '../services/landmarkViewImageService.js';
 import { nextDemoStep, projectPointOnRoute, resolveNavigationFrame } from '../utils/rngNavigation.js';
-import { finalStepDistanceMeters, liveStepInstruction, rngGeometryMessages, rngMessages, rngQrMessages, rngPauseMessages, withPreviewArrivalInstruction } from '../utils/rngMessages.js';
+import { finalStepDistanceMeters, liveStepInstruction, rngInternetMessages, rngMessages, rngQrMessages, rngPauseMessages, withPreviewArrivalInstruction } from '../utils/rngMessages.js';
 import { pauseRouteKey, readPausedNavigation, savePausedNavigation, getResumePosition, getWalkingResumePosition, walkingResumeEvidence, getCorrectionPosition, resumeStepAt } from '../utils/rngPause.js';
 import { getSessionFloor, setSessionFloor, subscribeToSessionFloor } from '../utils/sessionFloor';
 import { finishTripHistory } from '../utils/navigationHistory';
@@ -1622,20 +1622,34 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   }, [routeGeo,routeSteps,sessionFloor,transportMode,isRoutingActive,isPaused,isDemoMode,policy]);
   const walkableTrip = useRef(null);
   const geometryFloor = isRoutingActive && !isDemoMode ? sessionFloor : routeOriginFloor;
-  const [preparedGeometry, setPreparedGeometry] = useState(null);
-  const limitedStart = useRef(null);
-  const geometryStatus = preparedGeometry && preparedGeometry.route === routeGeo && preparedGeometry.gender === gender
-    && preparedGeometry.steps === routeSteps && preparedGeometry.floor === geometryFloor
-    ? preparedGeometry.status : 'preparing';
-  const geometryText = rngGeometryMessages[language] || rngGeometryMessages.fa;
-  const geometryPreview = walkingTripRequired && !isRoutingActive;
-  const limitedGeometryPreview = geometryPreview && geometryStatus !== 'ready';
-  const limitedGeometryLive = walkingTripRequired && isRoutingActive && !isDemoMode && !isPaused
-    && geometryStatus !== 'ready';
+  // Network notifications are transient; background geometry preparation
+  // must not change the preview layout or delay an otherwise valid start.
+  useEffect(() => {
+    if (!isRoutingActive || isDemoMode || hasArrived) return;
+    const toastId = 'rng-internet-offline';
+    let notified = false;
+    const check = () => {
+      if (navigator.onLine === false) {
+        if (notified) return;
+        notified = true;
+        toast.warn(rngInternetMessages[language] || rngInternetMessages.fa, {toastId, autoClose:6000});
+      } else {
+        notified = false;
+        toast.dismiss(toastId);
+      }
+    };
+    window.addEventListener('offline', check);
+    window.addEventListener('online', check);
+    check();
+    return () => {
+      window.removeEventListener('offline', check);
+      window.removeEventListener('online', check);
+      toast.dismiss(toastId);
+    };
+  }, [isRoutingActive, isDemoMode, hasArrived, language]);
   useEffect(() => {
     if (!walkingTripRequired) return;
-    const trip = createWalkableTrip(routeGeo, gender, routeSteps, undefined,
-      (status, floor) => setPreparedGeometry({route:routeGeo, gender, steps:routeSteps, floor, status}));
+    const trip = createWalkableTrip(routeGeo, gender, routeSteps);
     walkableTrip.current = trip;
     return () => {
       walkableTrip.current = null;
@@ -2359,7 +2373,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       document.removeEventListener('visibilitychange', visibility);
       cancel();
       acceptedOrigin.current = null;
-      limitedStart.current = null;
     };
   }, [origin, destination, routeGeo, routeSteps, gender, transportMode]);
 
@@ -2368,7 +2381,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const walking = gpsWalking || blindWalking;
     if (starting.current || routeRequests.current || !routeData?.steps?.length || !routeGeo) return;
     if (!walking) return activateRoute(null);
-    if (!confirmed) limitedStart.current = limitedGeometryPreview ? routeGeo : null;
     const reselect = () => navigate('/mpr', { state: { chooseOriginFor: destination } });
     if (!validPoint(startPoint) || getPointFloor(startPoint) === null || (accessPoint && !validPoint(accessPoint))) return reselect();
     if (zeroTrip(startPoint, destination)) return;
@@ -2441,8 +2453,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         persistRouteData(result.geo, result.steps, result.alternatives, result.sahns,
           { ...point, timestamp: verified.timestamp, accuracy: verified.accuracy });
         // A verified GPS origin can replace the route during activation.
-        // Prepare the new scope and show limited guidance, without delaying
-        // the existing start flow or borrowing the former scope's readiness.
+        // Prepare the new scope without delaying the existing start flow
+        // or borrowing the former scope's readiness.
         return activateRoute(verified, permissions, true);
       }
       activateRoute(start, permissions);
@@ -2458,11 +2470,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }
     if (walking) {
       const status = replacedRoute ? 'preparing' : walkableTrip.current?.preparation() ?? 'preparing';
-      if (!replacedRoute && status !== 'ready' && limitedStart.current !== routeGeo) {
-        // Readiness may have changed during the existing GPS start check.
-        setConfirmStart(false);
-        return;
-      }
       traceNavigation('geometry.start',{status,limited:status !== 'ready',replacedRoute});
     }
     setConfirmStart(false);
@@ -3452,18 +3459,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
                 </div>
               )}
 
-              {(geometryPreview || limitedGeometryLive) && (
-                <div className="rng-geometry-status" style={{display:'grid',gap:3,margin:'5px 10px 0',
-                  color:geometryStatus === 'ready' ? '#166534' : '#6b4b18',fontSize:'0.78rem',lineHeight:1.55}} id="rng-geometry-status" data-status={geometryStatus} role="status">
-                  <strong>{geometryText[geometryStatus]}</strong>
-                  <span>{limitedGeometryLive ? geometryText.liveHint : limitedGeometryPreview
-                    ? geometryText.limitedHint : geometryText.readyHint}</span>
-                </div>
-              )}
               <div className="bottom-controls">
                 <button
                   className={`start-routing-button ${isRoutingActive || hasArrived ? 'stop-routing' : ''}`}
-                  aria-describedby={geometryPreview ? 'rng-geometry-status' : undefined}
                   onClick={() => {
                     if (isRoutingActive || hasArrived) return endTrip();
                     startRouting();
@@ -3471,7 +3469,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
                 >
                   {isRoutingActive || hasArrived ? (
                     <FormattedMessage id="stopRouting" />
-                  ) : limitedGeometryPreview ? geometryText.startLimited : (
+                  ) : (
                     <FormattedMessage id="startRouting" />
                   )}
                 </button>
