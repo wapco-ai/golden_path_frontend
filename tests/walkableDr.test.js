@@ -743,3 +743,80 @@ test('a late successful response after a suspended timeout cannot grant access',
   await settleGeometry();
   assert.equal(trip.read(0,'male',route),null);
 });
+
+test('readiness waits for the response body, not HTTP headers, and reports an initial timeout', async t => {
+  let calls = 0;
+  const trip = tripTest(t, async (url,{signal}) => {
+    if (++calls > 1) return responseFor(url);
+    return { ok:true, json:() => new Promise((_,reject) =>
+      signal.addEventListener('abort',()=>reject(signal.reason))) };
+  });
+  await settleGeometry();
+  assert.equal(trip.preparation(),'preparing');
+  t.mock.timers.tick(6000);
+  await settleGeometry();
+  assert.equal(trip.preparation(),'limited');
+  assert.equal(trip.read(0,'male',route),null);
+  t.mock.timers.tick(1000);
+  await settleGeometry();
+  assert.equal(trip.preparation(),'ready');
+  assert.ok(trip.read(0,'male',route).areas.length);
+});
+
+test('preview readiness requires nonempty geometry on every route floor and retries a missing floor', async t => {
+  const requests = [];
+  let otherFloorCalls = 0;
+  const trip = tripTest(t, async url => {
+    const floor = Number(new URL(url).searchParams.get('floor'));
+    requests.push(floor);
+    return floor === -1 && ++otherFloorCalls === 1
+      ? responseFor(url,{areas:[],doors:[]}) : responseFor(url);
+  }, [{floor:0,toFloor:-1}]);
+  assert.equal(trip.preparation(),'preparing');
+  await settleGeometry();
+  assert.equal(trip.preparation(),'limited');
+  assert.deepEqual(requests,[0,-1]);
+  t.mock.timers.tick(15000);
+  await settleGeometry();
+  assert.equal(trip.preparation(),'ready');
+  assert.deepEqual(requests,[0,-1,0,-1]);
+  assert.equal(trip.read(-1,'male',route),null);
+});
+
+test('prepared constraints survive a failed refresh but an explicit invalidation changes readiness', async t => {
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    if (++calls===1) return responseFor(url);
+    if (calls===2) throw new TypeError('offline');
+    return {ok:false,status:403};
+  });
+  await settleGeometry();
+  assert.equal(trip.preparation(),'ready');
+  t.mock.timers.tick(15000);
+  await settleGeometry();
+  assert.equal(trip.preparation(),'ready');
+  assert.equal(trip.read(0,'male',route).live,false);
+  t.mock.timers.tick(1000);
+  await settleGeometry();
+  assert.equal(trip.preparation(),'limited');
+  assert.equal(trip.read(0,'male',route),null);
+});
+
+test('cancelled preview cannot announce readiness or leak late geometry to another selection', async t => {
+  const original=globalThis.fetch;
+  let deliver;
+  const updates=[];
+  globalThis.fetch=async url=>({ok:true,json:()=>new Promise(resolve=>{
+    deliver=async()=>resolve(await responseFor(url).json());
+  })});
+  const trip=createWalkableTrip(route,'male',[],undefined,(status,floor)=>updates.push([status,floor]));
+  t.after(()=>{trip.close();globalThis.fetch=original;});
+  trip.watch(0);
+  await settleGeometry();
+  assert.deepEqual(updates,[['preparing',0]]);
+  trip.close();
+  await deliver();
+  await settleGeometry();
+  assert.deepEqual(updates,[['preparing',0]]);
+  assert.equal(trip.read(0,'male',route),null);
+});
