@@ -1,7 +1,7 @@
 import { traceNavigation, navigationTraceEnabled } from './navigationTrace.js';
 import { getNavigationOptions, getNavigationPolicy, POLICY_FIELDS } from '../services/navigationPolicy.js';
 import {
-  liveCrossingGrant, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, approachTurnDoor, recoverDoorApproach, hasLiveFloor, isLocalGeometry,
+  liveCrossingGrant, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, approachTurnDoor, recoverDoorApproach, hasLiveFloor, isLocalGeometry, hasLeasedAccess,
   legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr,
   canDisplayWalkableSnap, certifiedRouteDoors, legalRouteInterval, legalWalkingFix
 } from './walkableDr.js';
@@ -211,7 +211,7 @@ export class NavigationProgressTracker {
     }
     const terminal = steps?.[progress.nextStep];
     const terminalFloor = normalizeFloor(terminal?.floor);
-    const offlineWalk = ['walk','walking'].includes(input.mode) && (input.walkableAreas === null || isLocalGeometry(input.walkableAreas));
+    const offlineWalk = ['walk','walking'].includes(input.mode) && (input.walkableAreas === null || isLocalGeometry(input.walkableAreas) || hasLeasedAccess(input.walkableAreas));
     const arrived = !this.pendingDoor && !offlineWalk && progress.arrived && terminal?.type === 'stepArriveDestination'
       && progress.nextStep === steps.length - 1
       && terminal.segmentId === steps[currentStep]?.segmentId
@@ -356,7 +356,7 @@ export class NavigationProgressTracker {
       this.drEvidence = null;
       if (this.drDeparture?.corroborated) this.drDeparture = null;
     }
-    if (walkableAreas === null || isLocalGeometry(walkableAreas)) {
+    if (walkableAreas === null || isLocalGeometry(walkableAreas) || hasLeasedAccess(walkableAreas)) {
       // A stale request must not be committed after live data recovers.
       this.walkDeparture = this.drDeparture = this.walkArrival = this.approachAt = null;
     }
@@ -512,6 +512,9 @@ export class NavigationProgressTracker {
   // One polygon can span both sides of a route door (overlapping rooms).
   // Without grants constrain observations AND the projected guide to this leg.
   withinLocalLeg(areas, projection) {
+    if (hasLeasedAccess(areas) && this.pendingDoor && !this.liveDoor) {
+      return Boolean(projection && projection.routeM < this.pendingDoor.routeM);
+    }
     if (!isLocalGeometry(areas) || !this.routeDoors?.length) return true;
     if (!projection) return false;
     const previous = this.routeDoors[this.passedDoors - 1];
@@ -607,7 +610,8 @@ export class NavigationProgressTracker {
           this.walkArrival = null;
           this.walkEstimated = true;
           if (pendingDeparture) this.drEvidence = this.drDeparture = null;
-          if (walkableAreas !== null && !isLocalGeometry(walkableAreas) && this.confirmWalkingDeparture(fix, now, policy, candidate.lateralDistanceM)) {
+          if (walkableAreas !== null && !isLocalGeometry(walkableAreas) && !hasLeasedAccess(walkableAreas)
+            && this.confirmWalkingDeparture(fix, now, policy, candidate.lateralDistanceM)) {
             this.drDeparture = null;
             this.drCourse = null;
             this.walkDeparture.confirmedAt = fix.timestamp;
@@ -862,7 +866,7 @@ export class NavigationProgressTracker {
       && point.timestamp-rejected.at<policy.heading_max_age_ms;
     let result = repeated ? null : constrainWalkingDr({ raw, previous, areas, coordinates, along: this.along, meters,
       doors, boundaries, policy });
-    if (result && isLocalGeometry(areas) && this.routeDoors?.length
+    if (result && (isLocalGeometry(areas) || hasLeasedAccess(areas)) && this.routeDoors?.length
       && !this.withinLocalLeg(areas,projectPointOnRoute([result.geo.lng,result.geo.lat],coordinates))) {
       traceNavigation('dr.gate',{reason:'local-door-boundary',accessId:this.pendingDoor?.accessId});
       result = null;
@@ -1080,10 +1084,11 @@ export class NavigationProgressTracker {
     const evidence = this.validStride && verified && outside && isFresh(point.timestamp, now, policy.heading_max_age_ms)
       ? this.confirmDrDeparture(point, nearest, uncertainty, policy, areas) : null;
     if (!evidence) this.drEvidence = null;
-    if (isLocalGeometry(areas) || (!clear && !evidence?.confirmed)) {
+    const noLiveAccess = isLocalGeometry(areas) || hasLeasedAccess(areas);
+    if (noLiveAccess || (!clear && !evidence?.confirmed)) {
       this.drDeparture = null;
       this.reviewDeparture = Boolean(evidence?.review);
-      const reason = isLocalGeometry(areas) ? 'no-live-access' : !nearest ? 'no-route-projection' : uncertainty === null ? 'invalid-uncertainty'
+      const reason = noLiveAccess ? 'no-live-access' : !nearest ? 'no-route-projection' : uncertainty === null ? 'invalid-uncertainty'
         : !reliable ? 'uncertainty-limit' : evidence?.reason ?? 'insufficient-offset';
       traceNavigation('dr.departureBlocked',{reason,offset,uncertainty,warningLimit:policy.warning_uncertainty_m,
         rerouteDistance:policy.reroute_distance_m,samples:this.drCourse.samples,review:this.reviewDeparture});
@@ -1267,7 +1272,7 @@ export class NavigationProgressTracker {
     const nearEnd = steps[nextStep]?.type === 'stepArriveDestination'
       && projection.lateralDistanceM <= Math.max(1,fix.accuracy)
       && remaining <= radius && direct <= radius;
-    const live = hasLiveFloor(walkableAreas,this.observationFloor);
+    const live = hasLiveFloor(walkableAreas,this.observationFloor) && !hasLeasedAccess(walkableAreas);
     if (recovering || retreat || this.pendingDoor || !live || remaining > 3*radius || direct > 3*radius) this.approachAt = null;
     if (live && !this.pendingDoor && remaining >= 2 && remaining <= 3*radius && direct <= 3*radius
       && projection.lateralDistanceM <= 2 && !recovering && !retreat) this.approachAt = fix.timestamp;
@@ -1280,7 +1285,7 @@ export class NavigationProgressTracker {
       && !ambiguousProjection(projectPointOnRoute([fix.lng,fix.lat],coordinates),projection,policy.route_window_m)
       && !ambiguousRejoin(projection,policy.route_window_m)
       && legalWalkableConnection(fix,endpoint,walkableAreas);
-    if (isLocalGeometry(walkableAreas) || !nearEnd || (!precise && !stable)) this.walkArrival = null;
+    if (isLocalGeometry(walkableAreas) || hasLeasedAccess(walkableAreas) || !nearEnd || (!precise && !stable)) this.walkArrival = null;
     else {
       const prior = this.walkArrival;
       if (!prior || prior.stable !== stable || (stable && (fix.timestamp-prior.last > 2500

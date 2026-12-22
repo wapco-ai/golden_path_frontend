@@ -1,18 +1,26 @@
 import { traceNavigation } from '../utils/navigationTrace.js';
 import appConfig from '../config/appConfig.js';
-import { createTripGeometry } from './tripGeometry.js';
+import { createTripGeometry, LAYOUT_MAX_AGE_MS } from './tripGeometry.js';
 import { normalizeFloor } from '../utils/floors.js';
-import { normalizeWalkableAreas } from '../utils/walkableDr.js';
+import { createWalkingSession, InvalidSnapshot } from './walkingAccess.js';
+import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../utils/walkableDr.js';
 
 const REQUEST_TIMEOUT_MS = 6000;
 const LIVE_MAX_AGE_MS = 30000;
-class InvalidSnapshot extends Error {}
 
-export async function fetchWalkableAreas(floor, gender, signal) {
+
+export async function fetchWalkableAreas(floor, gender, signal, session) {
+  const monotonic = performance.now();
   const started = Date.now();
   const snapshot = `${started}-${Math.random().toString(36).slice(2)}`;
   const query = new URLSearchParams({ floor: String(floor), gender, mode: 'walk', snapshot });
-  traceNavigation('geometry.request',{floor,gender,snapshot});
+  const pending = session?.known(floor,gender);
+  const known = pending?.then ? await pending : pending;
+  if (signal?.aborted) throw signal.reason;
+  if (session) query.set('protocol','walk-v1');
+  if (known) query.set('layoutVersion',known.version);
+  if (known?.accessVersion) query.set('accessVersion',known.accessVersion);
+  traceNavigation('geometry.request',{floor,gender,snapshot,conditional:Boolean(known)});
   const response = await fetch(`${appConfig.apiBaseUrl}/api/v1/routing/walkable-areas?${query}`, { signal, cache: 'no-store' });
   traceNavigation('geometry.response',{floor,snapshot,status:response.status,ok:response.ok});
   if (!response.ok) {
@@ -21,44 +29,67 @@ export async function fetchWalkableAreas(floor, gender, signal) {
   }
   const body = await response.json();
   if (body?.floor !== floor || body.gender !== gender || body.snapshot !== snapshot) throw new InvalidSnapshot('Walkable geometry context changed');
-  const areas = normalizeWalkableAreas(body);
+  let decoded;
+  if (body.protocol !== undefined) {
+    if (!session) throw new InvalidSnapshot('Unexpected access protocol');
+    try { decoded = session.decode(body,known,started,monotonic); }
+    catch { throw new InvalidSnapshot('Invalid versioned snapshot'); }
+  }
+  const areas = decoded ? decoded.live : normalizeWalkableAreas(body);
   if (!areas) throw new InvalidSnapshot('Invalid walkable geometry');
   const elapsed = Date.now() - started;
-  if (signal?.aborted || elapsed < 0 || elapsed > REQUEST_TIMEOUT_MS) throw new Error('Late walkable geometry');
-  traceNavigation('geometry.ready',{floor,snapshot,polygons:areas.length,grants:body.doors?.length??0});
+  if (signal?.aborted) throw signal.reason;
+  if (elapsed < 0 || elapsed > REQUEST_TIMEOUT_MS) throw new InvalidSnapshot('Late walkable geometry');
+  if (decoded) decoded.commit();
+  else session?.forget(floor,gender);
+  traceNavigation('geometry.ready',{floor,snapshot,polygons:areas.length,grants:decoded?.count??body.doors?.length??0,
+    layoutReused:body.layout===null,accessRevalidated:body.doors===null,offlineGrants:decoded?.offlineCount??0});
   return areas;
 }
 
-// A failed access check immediately invalidates door permissions. Retry with
+// Transport failure keeps only explicit unexpired offline grants. Retry with
 // a fresh snapshot and a bounded delay, never overlapping two requests.
-export function watchWalkableAreas(floor, gender, onChange) {
+export function watchWalkableAreas(floor, gender, onChange, session) {
   let stopped = false, retryMs = 1000, timer, controller;
+  let busy = false, reconnect = false;
   const refresh = async () => {
+    if (busy || stopped) return;
+    busy = true;
     controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     let delay = 15000;
     let areas = null, invalidate = false;
     try {
-      areas = await fetchWalkableAreas(floor, gender, controller.signal);
+      areas = await fetchWalkableAreas(floor, gender, controller.signal, session);
       if (controller.signal.aborted) areas = null;
     } catch (error) {
       invalidate = error instanceof InvalidSnapshot || error instanceof SyntaxError;
       traceNavigation('geometry.failed',{floor,reason:error?.message,name:error?.name,aborted:controller.signal.aborted});
       // Only a new validated response may restore access.
     } finally {
+      busy = false;
       clearTimeout(timeout);
     }
     if (stopped) return;
+    if (invalidate) session?.forget(floor,gender);
     if (areas === null) {
       delay = retryMs;
       retryMs = Math.min(15000, retryMs * 2);
     } else retryMs = 1000;
     traceNavigation('geometry.snapshot',{floor,available:areas!==null,polygons:areas?.length,nextRefreshMs:delay});
     onChange(areas, invalidate);
-    if (!stopped) timer = setTimeout(refresh, delay);
+    if (!stopped) timer = setTimeout(refresh, reconnect && !areas ? 0 : delay);
+    reconnect = false;
   };
+  const online = () => {
+    if (busy) { reconnect = true; return; }
+    clearTimeout(timer);
+    void refresh();
+  };
+  globalThis.addEventListener?.('online', online);
   void refresh();
   return () => {
+    globalThis.removeEventListener?.('online', online);
     stopped = true;
     clearTimeout(timer);
     controller.abort();
@@ -66,8 +97,9 @@ export function watchWalkableAreas(floor, gender, onChange) {
 }
 
 // A route owns its geometry. A single foreground watcher owns live grants.
-// Other floors are prepared sequentially and can only supply local constraints.
-export function createWalkableTrip(route, gender, steps = [], cache = createTripGeometry(), onPreparation = () => {}) {
+// Prefetched floors can supply scoped offline grants until the next live check.
+export function createWalkableTrip(route, gender, steps = [], cache = createTripGeometry(), onPreparation = () => {}, sharedSession) {
+  const session = sharedSession ?? createWalkingSession();
   const floors = new Set();
   const segments = route?.properties?.segments;
   for (const step of [...(Array.isArray(segments) ? segments : []), ...(steps ?? [])]) {
@@ -108,6 +140,18 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     }
   }
 
+  function leaseFor(state, now) {
+    const record = session.lease(state.floor, gender, now);
+    if (!record) {
+      state.lease = null;
+      return null;
+    }
+    if (state.lease?.record !== record) {
+      state.lease = {record, areas:withDoorGrants(record.decoded.polygons,state.floor,record.offline,true)};
+    }
+    return state.lease;
+  }
+
   function watch(floor) {
     active?.stop();
     if (closed || !Number.isInteger(floor) || normalizeFloor(floor) === null) return;
@@ -115,6 +159,12 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     let pending = null, settled = false;
     const state = {floor, live:null, local:null, at:null};
     active = state;
+    const savedLease = leaseFor(state,Date.now());
+    if (savedLease) {
+      state.local = localWalkableGeometry(savedLease.areas,floor);
+      state.at = savedLease.record.started;
+      record(floor,state.local);
+    }
     report();
 
     async function prepareFloors() {
@@ -126,11 +176,15 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
         pending = controller;
         const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
         try {
-          const areas = await fetchWalkableAreas(other, gender, controller.signal);
+          const areas = await fetchWalkableAreas(other, gender, controller.signal, session);
           if (active !== state || controller.signal.aborted) break;
           record(other, cache.put(other, areas, Date.now()));
           traceNavigation('geometry.prepared',{floor:other,polygons:areas.length});
-        } catch {
+        } catch (error) {
+          if (active === state && (error instanceof InvalidSnapshot || error instanceof SyntaxError)) {
+            session.forget(other,gender);
+            cache.remove(other);
+          }
           if (active === state) failed.add(other);
           traceNavigation('geometry.prefetchFailed',{floor:other});
         } finally {
@@ -144,7 +198,7 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     // Disk reads race the network. A new snapshot (including an empty or
     // denied one) wins unconditionally, even if the older read finishes last.
     void cache.activate(floor).then(saved => {
-      if (active !== state || settled) return;
+      if (active !== state || settled || savedLease) return;
       if (!saved) {
         if (prepared.has(floor)) record(floor, null);
         report();
@@ -159,6 +213,7 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     const cancel = watchWalkableAreas(floor, gender, (areas, invalidate) => {
       if (active !== state) return;
       state.live = areas;
+      state.lease = null;
       if (areas !== null) {
         settled = true;
         state.at = Date.now();
@@ -174,8 +229,9 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
         record(floor, null);
       }
       report();
-      traceNavigation('geometry.source',{floor,source:areas ? 'live' : state.local ? 'local' : 'unavailable'});
-    });
+      const source = areas ? 'live' : leaseFor(state,Date.now()) ? 'lease' : state.local ? 'local' : 'unavailable';
+      traceNavigation('geometry.source',{floor,source});
+    }, session);
     state.stop = () => {
       if (active !== state) return;
       active = null;
@@ -192,14 +248,25 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     read(floor, currentGender, currentRoute, now = Date.now()) {
       if (!active || active.floor !== floor || currentGender !== gender || currentRoute !== route) return null;
       const age = now - active.at;
-      if (active.live && (age < 0 || age > LIVE_MAX_AGE_MS)) active.live = null;
-      const areas = active.live ?? active.local;
-      return areas && { areas, at:active.at, live:Boolean(active.live) };
+      if (active.at !== null && (age < 0 || age >= LAYOUT_MAX_AGE_MS)) {
+        session.forget(floor,gender);
+        active.live = active.lease = active.local = null;
+        cache.remove(floor);
+        active.at = null;
+        return null;
+      }
+      if (active.live && age > LIVE_MAX_AGE_MS) active.live = null;
+      if (globalThis.navigator?.onLine === false) active.live = null;
+      const live = active.live;
+      const lease = !live && leaseFor(active,now);
+      const areas = live ?? lease?.areas ?? active.local;
+      return areas && {areas, at:active.at, live:Boolean(live), leased:Boolean(lease)};
     },
     close() {
       closed = true;
       active?.stop();
       cache.close();
+      if (!sharedSession) session.close();
     }
   };
 }

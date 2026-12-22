@@ -734,3 +734,14 @@ export function planWalkingRejoin(previous, measured, along, coordinates, areas,
   }
   return best;
 }
+
+// A new identity on each change of authority prevents previously certified
+// route edges from authorizing a different movement. Reuse indexed polygons.
+export function withDoorGrants(areas, floor, grants, leased = false) {
+  if (snapshots.get(areas)?.floor !== floor || isLocalGeometry(areas)) return null;
+  const copy = areas.slice();
+  snapshots.set(copy, {floor, grants, leased});
+  return copy;
+}
+
+export const hasLeasedAccess = areas => snapshots.get(areas)?.leased === true;
