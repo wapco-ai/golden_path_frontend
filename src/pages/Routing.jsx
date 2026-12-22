@@ -1643,7 +1643,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     };
   }, [walkingTripRequired, gender, routeGeo, routeSteps]);
   useEffect(() => {
-    if (!isPaused) return walkableTrip.current?.watch(geometryFloor);
+    if (isPaused) return;
+    const trip = walkableTrip.current;
+    let cancelled = false, stop;
+    // React may replay effects before the first request has started.
+    queueMicrotask(() => { if (!cancelled) stop = trip?.watch(geometryFloor); });
+    return () => { cancelled = true; stop?.(); };
   }, [walkingTripRequired, gender, routeGeo, routeSteps, geometryFloor, isPaused]);
 
   // fromM is the real segment boundary, including unequal two-step routes.
