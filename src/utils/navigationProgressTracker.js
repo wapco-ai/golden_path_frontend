@@ -492,20 +492,24 @@ export class NavigationProgressTracker {
     const run = this.stationary;
     if (!this.withinStationaryRun(fix)) return false;
     if (run.frozen) return true;
-    if (walked > 0) {
-      const usable = dr?.trusted && !dr.bridged && dr.timestamp === stepTimestamp
-        && Number.isFinite(dr.heading) && isFresh(stepTimestamp, now, policy.heading_max_age_ms);
-      run.course = usable ? nextCourse(run.course, dr.heading, stepTimestamp, now, policy) : null;
-      run.meters = run.course?.samples > 1 ? run.meters + walked : usable ? walked : 0;
-    }
+    // Only the step that can spend the accumulated distance may switch to DR.
+    // A clock tick, duplicate observation or GPS refresh has no new stride.
+    if (!(walked > 0)) return false;
+    const usable = dr?.trusted && !dr.bridged && dr.timestamp === stepTimestamp
+      && Number.isFinite(dr.heading)
+      && isFresh(stepTimestamp, now, Math.min(policy.heading_max_age_ms, policy.measurement_max_age_ms));
+    run.course = usable ? nextCourse(run.course, dr.heading, stepTimestamp, now, policy) : null;
+    run.meters = run.course?.samples > 1 ? run.meters + walked : usable ? walked : 0;
     if (gap(fix, run.origin) <= STATIONARY_RADIUS_M
-      && run.course?.samples >= Math.max(STATIONARY_STEPS, getNavigationOptions().heading_recovery_samples) && isFresh(run.course.timestamp, now, policy.heading_max_age_ms)
-      && now - run.origin.timestamp >= STATIONARY_TIME_MS) {
+      && run.course?.samples >= Math.max(STATIONARY_STEPS, getNavigationOptions().heading_recovery_samples)
+      && stepTimestamp - run.origin.timestamp >= STATIONARY_TIME_MS) {
       run.frozen = true;
       this.walkRecovery = null;
       // These steps already satisfied the direction gate. Do not start a
       // second waiting period or consume any of their distances twice.
       this.walkHeading = { ...run.course, pending: 0 };
+      traceNavigation('dr.gpsHandoff', { stepTimestamp, originAt: run.origin.timestamp,
+        samples: run.course.samples, stepMeters: walked, budgetMeters: run.meters });
     }
     return run.frozen;
   }
@@ -549,7 +553,7 @@ export class NavigationProgressTracker {
     const frozen = precise && this.frozenGps(fix, dr, stepTimestamp, walked, now, policy);
     // The sensor kept walking while GPS repeated. Validate that displacement
     // once against all confirmed steps, not just the final stride.
-    const stepBudget = frozen && !alreadyFrozen && walked > 0 ? this.stationary.meters : walked;
+    const stepBudget = frozen && !alreadyFrozen ? this.stationary.meters : walked;
     if (newStep && dr?.trusted && !dr.bridged && dr.timestamp === stepTimestamp && Number.isFinite(dr.heading)
       && isFresh(stepTimestamp, now)) this.unmatchedDistance += walked;
     if (frozen) {
