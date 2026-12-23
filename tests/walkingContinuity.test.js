@@ -45,13 +45,14 @@ function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas, 
       fix = { ...point(n, e), timestamp: now, accuracy };
       return update();
     },
-    step(n, e = 0, heading = 0, gps = null, dt = 600) {
+    step(n, e = 0, heading = 0, gps = null, dt = 600, processingDelay = 0) {
       now += dt;
       distance += .7;
       stepTimestamp = now;
       dr = { ...point(n, e), heading, trusted: true, accuracy: anchor.accuracy + distance * .3, source: 'dead_reckoning',
         positionTimestamp: now, timestamp: now, distanceSinceAnchor: distance };
       if (gps) fix = { ...gps, timestamp: now };
+      now += processingDelay;
       return update();
     },
     wait(ms) { now += ms; return update(); }
@@ -804,6 +805,55 @@ const liveGround = (eastLimit=110) => normalizeWalkableAreas({floor:0, doors:[],
   {type:'Polygon',areaId:1,coordinates:[line([[-10,-10],[-10,eastLimit],[260,eastLimit],[260,-10],[-10,-10]])]}
 ]});
 
+// Dec 23: sensor times relative to the last GPS fix, on a straight open leg.
+// In the first trip a timer ran between steps 41 and 42. Insert the same
+// race in the second trip and vary delivery without changing sensor times.
+for (const [trip, times, tick] of [
+  ['17:50', [89, 698, 1318, 1911, 2513], 2434],
+  ['17:55', [317, 906, 1510, 2113], 2050]
+]) {
+  for (const schedule of ['steps only', 'timer', 'delayed step']) {
+    test(`GPS to DR ${trip}: keep every directed stride exactly once (${schedule})`, () => {
+      const t = walk(v19, [[0], [100]], route, liveGround());
+      t.gps(0);
+      let elapsed = 0;
+      for (const [i, at] of times.slice(0, -1).entries()) {
+        const delay = schedule === 'delayed step' && i === times.length - 2 ? tick - at : 0;
+        t.step((i + 1) * .7, 0, 0, null, at - elapsed, delay);
+        elapsed = at + delay;
+      }
+      if (schedule === 'timer') {
+        t.wait(tick - elapsed);
+        t.wait(0);
+        elapsed = tick;
+      }
+      assert.equal(t.source(), 'gps');
+      close(t.tracker.along, 0);
+      const expected = times.length * .7;
+      t.step(expected, 0, 0, null, times.at(-1) - elapsed);
+      assert.equal(t.source(), 'dr');
+      close(t.tracker.along, expected);
+      close(north(t.tracker.drGeometryPosition), expected);
+      t.wait(0);
+      t.wait(100);
+      close(t.tracker.along, expected);
+      t.step(expected + .7);
+      close(t.tracker.along, expected + .7);
+    });
+  }
+}
+
+test('moving GPS supersedes pending strides even after a timer crosses the freeze threshold', () => {
+  const t = walk(v19, [[0], [100]], route, liveGround());
+  t.gps(0);
+  for (let i = 1; i <= 3; i++) t.step(i * .7);
+  t.wait(250);
+  assert.ok(t.gps(2.1, 0, 3, 10).walkingFix);
+  t.step(2.8);
+  assert.equal(t.source(), 'gps');
+  close(t.tracker.along, 2.1);
+});
+
 for (const gps_enabled of [true,false]) {
   test('sustained legal departure retains full uncertainty, GPS='+gps_enabled,()=>{
     const policy={...corridorPolicy,gps_enabled};
@@ -943,6 +993,18 @@ const missedDoors=[10,20].map((n,i)=>({type:'stepPassDoor',segmentId:1,doorId:41
   floor:0,fromAreaId:i+1,toAreaId:i+2,routeM:n/100,coord:{lon:lng,lat:point(n).lat},point:line([[n]])[0]}));
 const missedGround=(doors,width=15)=>normalizeWalkableAreas({floor:0,doors,areas:[[-5,10],[10,20],[20,110]]
   .map(([s,n],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[s,-15],[s,i?width:15],[n,i?width:15],[n,-15],[s,-15]])]}))});
+
+test('the first accumulated DR displacement cannot bypass an ungranted door', () => {
+  const t = walk(v19, [[0], [100]], route, missedGround([]), missedDoors);
+  for (const n of [0, 3, 6, 8]) t.gps(n);
+  close(t.tracker.along, 8);
+  for (let i = 1; i <= 3; i++) t.step(8 + i * .7);
+  t.wait(250);
+  t.step(10.8, 0, 0, null, 350);
+  assert.equal(t.tracker.passedDoors, 0);
+  assert.ok(t.tracker.along < 10);
+  assert.ok(north(t.tracker.drGeometryPosition) < 10);
+});
 
 for (const mode of ['live','missing','reversed','revoked','near-seam','stale','wrong-access']) {
   test('GPS spanning two doors without a geometry outage: '+mode,()=>{
