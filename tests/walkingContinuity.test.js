@@ -1673,3 +1673,155 @@ for(const side of [-1,1]) test('live GPS across two doors, then DR hits the next
   }
   assert.ok(t.tracker.along>34.6 && t.tracker.along<35);
 });
+
+// 19:04:22. Reconstruct the two adjacent rooms (no polygon dump in the
+// trace). The incoming and outgoing bearings and both tracks are recorded.
+function replayEarlyDoor(mode='open', recorded) {
+  setNavigationPolicy(corridorPolicy);
+  const xy=[59.61544023797121,36.28778801348379], angle=8.645605*Math.PI/180;
+  const local=(n,e)=>[xy[0]+(Math.sin(angle)*n+Math.cos(angle)*e)/(111195*Math.cos(xy[1]*Math.PI/180)),
+    xy[1]+(Math.cos(angle)*n-Math.sin(angle)*e)/111195];
+  const turn=(123.68725-8.645605)*Math.PI/180;
+  const coordinates=[local(-30.897,0),xy,local(40*Math.cos(turn),40*Math.sin(turn))];
+  const m=projectPointOnRoute(xy,coordinates);
+  const gate={type:'stepPassDoor',segmentId:1,doorId:2000426,accessId:50730,floor:0,
+    fromAreaId:1000081,toAreaId:1000082,point:xy,coord:{lon:xy[0],lat:xy[1]},routeM:m.routeM};
+  const seam=e=>local(-.68*e,e);
+  const areas=[
+    {type:'Polygon',areaId:gate.fromAreaId,coordinates:[[local(-35,-6),local(-35,5.4),seam(5.4),seam(-6),local(-35,-6)]]},
+    {type:'Polygon',areaId:gate.toAreaId,coordinates:[[seam(-6),seam(42),local(10,42),local(10,-6),seam(-6)]]}
+  ];
+  const ground=normalizeWalkableAreas({floor:0,areas,doors:[gate]});
+  const denied=normalizeWalkableAreas({floor:0,areas,doors:[]});
+  const t=new NavigationProgressTracker();
+  t.reset(26.7278/m.totalDistanceM,29.4);
+  t.walkDistance=29.4;
+  t.snappedGeo=t.drGeometryPosition={lat:36.28775116270072,lng:59.615432861204134};
+  const base=1798040062167;
+  t.unmatchedDr={lat:36.287790770288524,lng:59.6154260877,timestamp:base,trusted:true,heading:8.645605};
+  t.displayCourse={timestamp:base,heading:8.645605,samples:4};
+  const history=[];
+  for(let i=0;i<(recorded?.length??12);i++){
+    const s=recorded?.[i], now=s?.stepTimestamp??(base+600*(i+1)+(mode==='stale' && i>0?6000:0));
+    const distance=s?.walkedDistance??(30.1+.7*i);
+    const dr={lat:36.28778908466699-i*.000003494357,lng:59.61543361860334+i*.0000065034,
+      ...s?.geoPosition,timestamp:now,positionTimestamp:now,accuracy:s?.positionAccuracy??19.03+.21*i,
+      heading:s?.heading??(i?123.68725:105.519),trusted:true,distanceSinceAnchor:distance,source:'dead_reckoning'};
+    if(mode==='gyro')dr.bridged=true;
+    if(mode==='uncertain')dr.accuracy=105;
+    if(mode==='wrong')dr.heading=270;
+    const snapshot=mode==='closed'||(mode==='revoke'&&i>=3)?denied:ground;
+    const prev=t.drGeometryPosition;
+    const result=t.update({coordinates:coordinates.slice(),steps:route,currentStep:0,context:'19:04',mode:'walk',floor:0,
+      walkableAreas:snapshot,doorPassages:[gate],now,gpsWalk:{distance,dr,stepTimestamp:now}});
+    assert.equal(result.arrived,false);
+    assert.equal(result.drReroute,undefined);
+    assert.equal(t.passedDoors,0);
+    assert.ok(legalWalkableConnection(prev,t.drGeometryPosition,snapshot));
+    history.push({step:43+i,left:m.alongDistanceM-t.along,decision:t.stall?.decision,review:t.reviewDeparture});
+    if(mode==='proof' && t.reviewDeparture){
+      // Physical sample starts at the entrance and crosses the certified seam.
+      const [lng,lat]=local(.5,0);
+      const timestamp=now+600;
+      const observed={...dr,lat,lng,heading:8.645605,timestamp,positionTimestamp:timestamp,distanceSinceAnchor:distance+.7};
+      const input={coordinates,steps:route,currentStep:0,context:'19:04',mode:'walk',floor:0,
+        walkableAreas:ground,doorPassages:[gate],now:timestamp,gpsWalk:{distance:distance+.7,dr:observed,stepTimestamp:timestamp}};
+      t.update(input);
+      t.update(input);
+      assert.equal(t.passedDoors,1);
+      assert.equal(t.turnIncoming,null);
+      return history;
+    }
+  }
+  assert.notEqual(mode,'proof','entrance was never reached');
+  return history;
+}
+
+function checkEarlyDoor(h){
+  close(h[0].left,4.169);
+  assert.equal(h[1].decision,'turn-approach',JSON.stringify(h.slice(0,9)));
+  for(let i=1;i<=6;i++)assert.ok(h[i].left<h[i-1].left && h[i-1].left-h[i].left<.71);
+  assert.ok(h[7].left>.05 && h[7].left<.3,JSON.stringify(h));
+  assert.equal(h.filter(x=>x.review).length,1);
+  assert.ok(h.slice(7).every(x=>x.left>.05 && x.left<.3));
+}
+
+test('19:04 DR corrects the early turn before wall contact without claiming a crossing',()=>{
+  checkEarlyDoor(replayEarlyDoor());
+});
+
+if(process.env.GP_EARLY_TURN_LOG) test('19:04 recorded steps 43–75 approach access 50730 safely',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const samples=readFileSync(process.env.GP_EARLY_TURN_LOG,'utf8').split(/\r?\n/)
+    .filter(row=>row.includes('[GP-NAV] {') && row.includes('"type":"stepDetected"'))
+    .map(row=>JSON.parse(row.slice(row.indexOf('{'),row.lastIndexOf('}')+1)))
+    .filter(x=>x.stepCount>=43 && x.stepCount<=75);
+  assert.deepEqual(samples.map(x=>x.stepCount),Array.from({length:33},(_,i)=>i+43));
+  checkEarlyDoor(replayEarlyDoor('open',samples));
+});
+
+test('19:04 reject unreliable turns and stop early approach after revocation',()=>{
+  for(const mode of ['gyro','uncertain','wrong','closed']){
+    const h=replayEarlyDoor(mode);
+    assert.ok(h.every(x=>x.decision!=='turn-approach' && x.decision!=='verify-door'),mode);
+  }
+  const h=replayEarlyDoor('revoke');
+  assert.equal(h[1].decision,'turn-approach');
+  assert.ok(h.slice(3).every(x=>x.decision!=='turn-approach' && x.decision!=='verify-door'));
+  close(replayEarlyDoor('stale')[1].left,4.169);
+});
+
+test('19:04 permit a fresh physical crossing after early approach exactly once',()=>{
+  replayEarlyDoor('proof');
+});
+
+for(const gps of [true,false]) test('bounded longitudinal recovery on a translated straight, GPS='+gps,()=>{
+  const t=new NavigationProgressTracker();
+  setNavigationPolicy({...corridorPolicy,gps_enabled:gps});
+  const ground=liveGround(), coordinates=line([[0],[100]]);
+  t.reset(.1,10);
+  t.walkDistance=10;
+  t.snappedGeo=t.drGeometryPosition=point(10);
+  t.unmatchedDr={...point(13),timestamp:100000,heading:0,trusted:true};
+  t.displayCourse={timestamp:100000,heading:0,samples:4};
+  t.walkHeading={...t.displayCourse,pending:0};
+  for(let i=1;i<=8;i++){
+    const now=100000+i*600, distance=10+i*.7;
+    const dr={...point(13+i*.7),heading:0,timestamp:now,positionTimestamp:now,accuracy:10,
+      source:'dead_reckoning',distanceSinceAnchor:distance,trusted:true};
+    const input={coordinates,steps:route,currentStep:0,context:'lag',mode:'walk',floor:0,
+      walkableAreas:ground,doorPassages:[],now,measurement:gps?null:dr,
+      gpsWalk:gps?{distance,dr,stepTimestamp:now}:null};
+    const result=t.update(input);
+    assert.equal(result.arrived,false);
+    assert.ok(!result.drReroute);
+    close(t.along,10+i*.8);
+    close(north(t.drGeometryPosition),10+i*.8);
+    t.update(input);
+    close(t.along,10+i*.8);
+  }
+});
+
+test('residual DR lag cannot spend extra distance across a gate, on bad evidence or near arrival',()=>{
+  setNavigationPolicy(corridorPolicy);
+  const ground=liveGround(), coordinates=line([[0],[100]]);
+  for(const mode of ['door','uncertain','bridged','stale','reverse','near-end','excess']){
+    const t=new NavigationProgressTracker();
+    const start=mode==='near-end'?92:10;
+    t.reset();
+    t.along=start;
+    t.observationFloor=0;
+    t.observationNow=101000;
+    t.displayCourse={timestamp:100400,heading:0,samples:5};
+    const last={...point(start+(mode==='excess'?8:3)),heading:0,timestamp:100400,trusted:true};
+    const dr={...point(north(last)+.7),timestamp:101000,trusted:true,heading:0,accuracy:10};
+    if(mode==='uncertain')dr.accuracy=101;
+    if(mode==='stale')t.observationNow+=10000;
+    if(mode==='bridged')dr.bridged=true;
+    if(mode==='reverse')dr.heading=180;
+    const result={geo:point(start+.7),corrected:false};
+    t.closeRejoinGap(point(start),dr,last,result,.7,coordinates,ground,[],mode==='door'?[12]:[],corridorPolicy);
+    assert.equal(result.corrected,false,mode);
+    close(north(result.geo),start+.7);
+  }
+});
