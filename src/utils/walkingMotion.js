@@ -3,6 +3,17 @@ import { isFresh } from './locationQuality.js';
 import { projectPointOnRoute } from './rngNavigation.js';
 import { getLineDistanceMeters, haversineMeters } from './routeSegments.js';
 
+// Physical limits shared by the geometry solver and the progress tracker.
+// Do not use the single-stride budget as the search radius for a connector.
+export const MIN_FORWARD_M = .04;
+export const STRIDE_MARGIN_M = .12;
+export const localRecoveryRadius = policy => Math.min(policy.route_window_m, policy.marker_snap_m);
+
+export function departureReady(samples, elapsed, minimumSamples) {
+  const { reroute_samples, reroute_dwell_ms } = getNavigationOptions();
+  return samples >= Math.max(minimumSamples, reroute_samples) && elapsed >= reroute_dwell_ms;
+}
+
 const delta = (a, b) => ((a - b + 540) % 360) - 180;
 export const headingDifference = (a, b) => Math.abs(delta(a, b));
 

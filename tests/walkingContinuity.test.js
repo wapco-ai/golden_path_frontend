@@ -1825,3 +1825,70 @@ test('residual DR lag cannot spend extra distance across a gate, on bad evidence
     close(north(result.geo),start+.7);
   }
 });
+
+test('a long raw lead does not disqualify a short, legal connector after a heading reset',()=>{
+  const {t,step}=stalledTrack(true);
+  const open=pocketGround();
+  const closed=normalizeWalkableAreas({floor:0,areas:[{type:'Polygon',areaId:1,coordinates:[
+    line([[0,-8],[0,8],[200,8],[200,-8],[0,-8]]),
+    line([[80,.3],[80,.7],[93.76,.7],[93.76,3],[94,3],[94,.3],[80,.3]])]}]});
+  for(let i=0;i<35;i++)step(closed);
+  const before=t.drGeometryPosition;
+  step(closed,90);
+  for(let i=0;i<5;i++){
+    const prev=t.drGeometryPosition;
+    const result=step(open);
+    assert.ok(Math.hypot(north(t.drGeometryPosition)-north(prev),east(t.drGeometryPosition)-east(prev))<=.83);
+    assert.equal(result.drReroute,undefined);
+    assert.equal(result.arrived,false);
+  }
+  assert.ok(east(t.drGeometryPosition)<east(before),'local recovery can start without spending the raw lead');
+});
+
+test('blocked recovery uses the configured heading run, without an extra three-step minimum',()=>{
+  for(const count of [2,5]){
+    const {t,step}=stalledTrack(true);
+    assert.ok(setNavigationPolicy(corridorPolicy,1.2,{options_version:1,options:{
+      ...OPTION_DEFAULTS,heading_recovery_samples:count
+    }}));
+    const areas=pocketGround();
+    for(let i=1;i<count;i++){
+      step(areas);
+      assert.ok(!t.stall?.plan);
+    }
+    step(areas);
+    assert.ok(t.stall?.plan);
+  }
+});
+
+test('verified outward course respects configured dwell and sample count with overlapping uncertainty',()=>{
+  const policy={...corridorPolicy,step_length_m:1.1,drift_per_meter:.05,reroute_distance_m:3};
+  const areas=liveGround();
+  for(const [samples,dwell,expected] of [[2,1500,4],[6,1500,6],[2,3600,7]]){
+    assert.ok(setNavigationPolicy(policy,1.2,{options_version:1,options:{
+      ...OPTION_DEFAULTS,reroute_samples:samples,reroute_dwell_ms:dwell,heading_recovery_samples:2
+    }}));
+    const tracker=new NavigationProgressTracker();
+    tracker.reset();
+    const coordinates=line([[0],[100]]);
+    for(let i=1;i<=expected;i++){
+      const now=100000+i*600;
+      const p={...point(10,3.2+(i-1)*1.1),trusted:true,heading:90,timestamp:now,accuracy:14+i*.055};
+      tracker.geometrySample=p;
+      tracker.validStride=true;
+      const origin=tracker.observeDrDeparture(p,90,coordinates,policy,now,areas);
+      assert.equal(Boolean(origin),i===expected);
+      if(origin) assert.equal(origin.accuracy,p.accuracy);
+    }
+  }
+});
+
+test('resuming a translated step cannot spend two strides after a rejected heading',()=>{
+  const {t,step}=stalledTrack(true);
+  const a=pocketGround({sealed:true});
+  for(let i=0;i<35;i++)step(a);
+  step(a,90);
+  const from=t.drGeometryPosition;
+  step(pocketGround());
+  assert.ok(Math.hypot(north(t.drGeometryPosition)-north(from),east(t.drGeometryPosition)-east(from))<=.83);
+});
