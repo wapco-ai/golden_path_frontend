@@ -12,6 +12,19 @@
     <div><small>گلدن‌پث / محیط محلی</small><h1>آزمایش مسیریابی</h1></div>
     <div class="actions"><button id="indoor">تست زیر ساختمان · ۵ کیلومتر</button><button id="restart">شروع دوباره</button><button id="export">دریافت گزارش</button></div>
   </header>
+  <section id="replayPanel">
+    <div class="bar"><h2>ضبط و بازپخش تصمیم‌های پیاده</h2><output id="recordCount">آماده‌سازی</output></div>
+    <p>ضبط محلی با مسیریابی شروع می‌شود و با بارگذاری سفر جدید پاک می‌شود. فایل شامل موقعیت، هندسه و مجوز درب‌هاست. پیش از اشتراک‌گذاری بررسی کنید.</p>
+    <div class="actions">
+      <button id="saveReplay">ذخیره ضبط</button>
+      <button id="currentReplay" class="primary">بازپخش تا این لحظه</button>
+      <label>بازپخش از فایل<input id="openReplay" type="file" accept=".json,application/json"></label>
+      <button id="cancelReplay" hidden>توقف بازپخش</button>
+      <button id="reportReplay" hidden>ذخیره مقایسه</button>
+    </div>
+    <output id="replayStatus" aria-live="polite"></output>
+    <table id="comparison"></table>
+  </section>
   <div class="layout">
     <article>
       <section>

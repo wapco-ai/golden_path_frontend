@@ -745,3 +745,17 @@ export function withDoorGrants(areas, floor, grants, leased = false) {
 }
 
 export const hasLeasedAccess = areas => snapshots.get(areas)?.leased === true;
+
+// Used only by Navigation Lab. A JSON round trip of the polygon array alone
+// loses the WeakMap metadata needed to reproduce access decisions.
+export function describeWalkableSnapshot(areas) {
+  const snapshot = snapshots.get(areas);
+  if (!snapshot) throw new Error('Unregistered walkable geometry');
+  const { floor, grants, leased, local } = snapshot;
+  return {
+    floor, source: local ? 'local' : leased ? 'lease' : 'live',
+    areas: areas.map(coordinates => ({ type: 'Polygon', areaId: areaIds.get(coordinates), coordinates })),
+    doors: grants.map(({doorId, accessId, fromAreaId, toAreaId, floor, point, bidirectional, offline}) =>
+      ({doorId, accessId, fromAreaId, toAreaId, floor, point, bidirectional, offline}))
+  };
+}

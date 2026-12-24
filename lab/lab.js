@@ -1,3 +1,5 @@
+import { MAX_BYTES } from './tape.js';
+import { downloadJson, installReplayPanel } from './replayPanel.js';
 import { getLineDistanceMeters, haversineMeters } from '../src/utils/routeSegments.js';
 import { bearingAtRouteM, projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import { start, advance, at, shift, synthetic, serverRoute, diagram } from './geometry.js';
@@ -41,14 +43,11 @@ function resetLog() {
   $('events').replaceChildren();
 }
 $('clear').onclick = resetLog;
+const recording = () => window.navigationLab?.recording;
+const updateRecording = installReplayPanel(recording);
 $('export').onclick = () => {
-  const report = { journey, policy: child()?.policy?.(), samples, log };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'navigation-' + Date.now() + '.json';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const size=downloadJson({ journey, policy: child()?.policy?.(), samples, log, replay:recording() }, 'navigation');
+  if (size>MAX_BYTES) status('برای بازپخش از گزینه ذخیره ضبط استفاده کنید.');
 };
 
 function sample() {
@@ -230,7 +229,7 @@ async function load() {
     if (!seed) put('total', '—');
     journey = { route, source, seed };
     window.navigationLab = {
-      seed, sample, decision, failed: status,
+      seed, sample, decision, failed: status, person: () => person,
       routeRequested() { put('requests', format(++requests)); record('درخواست مسیر از سرور'); },
       routeChanged(geo, continuing) {
         setLine(geo, !continuing);
@@ -270,6 +269,7 @@ $('route').onchange = () => {
 const modes = { live: 'مسیریابی', preview: 'پیش‌نمایش', paused: 'توقف موقت', arrived: 'رسیده' };
 const prompts = { start: 'تأیید مبدأ', arrival: 'تأیید رسیدن' };
 function monitor() {
+  updateRecording();
   const page = find('.routing-page');
   const mode = page?.dataset.navigationMode;
   const dialog = find('.nav-decision')?.dataset.kind;

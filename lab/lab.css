@@ -56,3 +56,12 @@ li {padding:5px 0;border-top:1px solid #edf2f4}
   main {padding:12px}
   section {padding:12px}
 }
+
+#replayPanel .bar {margin:0}
+#replayPanel .actions {align-items:end}
+#replayPanel label {max-width:100%}
+#replayStatus {display:block;overflow-wrap:anywhere;margin-top:8px}
+#comparison {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#comparison td {border-bottom:1px solid #e3edef;padding:5px 8px}
+#comparison tr:first-child {background:#e5efee;font-weight:bold}
+#comparison td:not(:first-child) {text-align:center}
