@@ -113,6 +113,8 @@ async function mount() {
       && s.origin !== prev.origin && s.origin?.source === 'gps';
     lab.routeChanged(s.routeGeo, mode === 'live' || mode === 'paused' || startFix);
   });
+  const { attachRecorder } = await import('./record.js');
+  attachRecorder(lab);
   await import('../src/main.jsx');
   const { getNavigationPolicy } = await import('../src/services/navigationPolicy.js');
   window.policy = getNavigationPolicy;
