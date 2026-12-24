@@ -24,6 +24,7 @@ const labels={
 };
 const number=v=>v==null?'—':v.toLocaleString('fa-IR',{maximumFractionDigits:3});
 export function installReplayPanel(getTape) {
+  const pdr = new URLSearchParams(location.search).get('pdr') === '1';
   const $=id=>document.getElementById(id);
   const status=msg=>{ $('replayStatus').textContent=msg; };
   let worker, result;
@@ -40,6 +41,23 @@ export function installReplayPanel(getTape) {
       const tr=table.insertRow();
       for (const value of values) tr.insertCell().textContent=value;
     };
+    if (data.experiment === 'pdr') {
+      const summary = data.summary;
+      row('بدون GPS','قدم خام','موتور فعلی','فیلتر ذره‌ای');
+      for (const [key,label] of Object.entries({
+        p95M:'صدک ۹۵ خطا (متر)', maxErrorM:'بیشترین خطا (متر)', finalErrorM:'خطای آخرین قدم (متر)',
+        maxJumpM:'بیشترین جابه‌جایی در یک قدم (متر)', longestHoldSteps:'بیشترین قدم متوالی با مارکر ثابت',
+        passes:'عبور تخمینی از درهای مسیر'
+      })) {
+        row(label,number(summary.raw[key]),number(summary.tracker[key]),number(summary.particle[key]));
+      }
+      status('آزمایش از مبدأ مسیر با '+number(summary.steps)+' قدم معتبر و '+number(summary.skipped)+
+        ' قدم حذف‌شده. فیلتر در '+number(summary.blocked)+' قدم راه مجاز پیدا نکرد. '+
+        number(summary.uncertain)+' قدم نامطمئن و '+number(summary.missingGeometry)+' قدم بدون هندسه بود.'+
+        (summary.firstLoss ? ' از فریم '+number(summary.firstLoss.frame)+' به بعد، موقعیت نیاز به بازبینی دارد.' : ''));
+      $('reportReplay').hidden=false;
+      return;
+    }
     row('شاخص','ضبط','بازپخش');
     for (const [k,label] of Object.entries(labels)) row(label,number(data.recorded[k]),number(data.replayed[k]));
     const first=data.changes[0];
@@ -63,7 +81,7 @@ export function installReplayPanel(getTape) {
       else show(data.result);
     };
     worker.onerror=()=>{stop();status('اجرای موتور بازپخش ناموفق بود.');};
-    worker.postMessage(file);
+    worker.postMessage(pdr ? {file,pdr} : file);
   }
   $('openReplay').onchange=e=>{
     const file=e.target.files[0];
