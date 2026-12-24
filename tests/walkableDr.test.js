@@ -1057,3 +1057,28 @@ test('unchanged versions renew access without resending the layout or door list;
   t.mock.timers.tick(1000);await settleGeometry();
   assert.equal(read(),null);
 });
+
+test('search beyond one stride only approaches a reachable authorized entrance on the source side',()=>{
+  const policy={...DEFAULT_NAVIGATION_POLICY,marker_snap_m:10,route_window_m:6};
+  const previous=geo(1.403,9.607);
+  // A recess blocks the perpendicular projection but not the diagonal entry.
+  const areas=normalizeWalkableAreas({floor:0,doors:[grant],areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-5,-5,5,10),rect(.3,9.5,.6,9.7)]},
+    {type:'Polygon',areaId:2,coordinates:[rect(-5,10,5,110)]}
+  ]});
+  const doors=certifiedRouteDoors([passage],route,'leg',0,areas);
+  const input={previous,raw:{...raw(.913,10.107,316),trusted:true,accuracy:3},
+    areas,doors,policy,coordinates:route,along:9.607,meters:.7};
+  const first=constrainWalkingDr(input);
+  assert.ok(first?.corrected && !first.crossing && !first.wallSlide);
+  assert.ok(distance(previous,first.geo)<=.701);
+  assert.ok(first.geo.lat<geo(0,10).lat);
+  assert.ok(distance(first.geo,geo(0,10))<.77);
+  for(const change of [{areas:snapshot([])},{doors:[]},
+    {raw:{...input.raw,trusted:false}},{raw:{...input.raw,bridged:true}},
+    {raw:{...input.raw,accuracy:policy.warning_uncertainty_m}},
+    {policy:{...policy,route_window_m:1}},{raw:{...raw(1.893,10.107,44),trusted:true,accuracy:3}}]){
+    const held=constrainWalkingDr({...input,...change});
+    assert.ok(!held || (!held.crossing && distance(held.geo,geo(0,10))>.8));
+  }
+});

@@ -2,7 +2,7 @@ import { traceNavigation } from './navigationTrace.js';
 import { getLineDistanceMeters, haversineMeters, sliceLineByDistance } from './routeSegments.js';
 import { bearingAtRouteM, projectPointOnRoute } from './rngNavigation.js';
 import { normalizeFloor } from './floors.js';
-import { ambiguousProjection, headingDifference } from './walkingMotion.js';
+import { ambiguousProjection, headingDifference, localRecoveryRadius, MIN_FORWARD_M, STRIDE_MARGIN_M } from './walkingMotion.js';
 
 // Keep snapshot metadata attached to the exact geometry and route instances.
 // A refresh, route change or revoked grant cannot reuse a previous credential.
@@ -128,6 +128,7 @@ export function legalWalkableConnection(from, to, areas) {
 }
 
 const doorToleranceM = .75;
+const doorSetbackM = .1;
 
 function liveDoorBetween(areas, originAreas, destinationAreas, origin, distanceToMotion, connects) {
   const snapshot = snapshots.get(areas);
@@ -214,7 +215,7 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
     prior = along;
     if (expectedIndex !== undefined && index++ !== expectedIndex) continue;
     const [expected] = sliceLineByDistance(coordinates,along,along);
-    if (!expected || haversineMeters(point,expected) > .75) { reject('access-point-not-on-route'); break; }
+    if (!expected || haversineMeters(point,expected) > doorToleranceM) { reject('access-point-not-on-route'); break; }
     if (areas !== undefined) {
       const grants = snapshot?.grants.filter(g => g && g.doorId===doorId && g.accessId===accessId
         && g.floor===floor && validPoint(g.point) && haversineMeters(point,g.point)<=.15
@@ -233,7 +234,7 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
 
 function permitsTransition(doors, coordinates, areas, from, to, atM, owners, next, usedDoors) {
   const scope = credentials.get(doors);
-  const matches = doors.filter(d => Math.abs(d-atM)<=.75);
+  const matches = doors.filter(d => Math.abs(d-atM)<=doorToleranceM);
   const door = matches[0];
   const detail = scope?.records.get(door);
   const reject = reason => {
@@ -275,7 +276,7 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
   const scope = credentials.get(doors);
   const useLivePassages = scope?.useLivePassages && scope.areas === areas && scope.coordinates === coordinates;
   if (!startingPolygons(local(actualStart),polys).length
-    && !useLivePassages && !doors.some(d=>Math.abs(d-from)<=.75))
+    && !useLivePassages && !doors.some(d=>Math.abs(d-from)<=doorToleranceM))
     return reject('start-outside-or-ambiguous',{actualStart});
   const originOwners = polys.filter(p=>covers(local(actualStart),p));
   const ambiguousStart = !startingPolygons(local(actualStart),polys).length;
@@ -303,14 +304,14 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
           return reject('no-certified-door',{atM:crossing,
             fromIds:previous.map(p=>areaIds.get(p)),toIds:next.map(p=>areaIds.get(p))});
         if (audit && live) audit.passages.push({atM:crossing,doorId:live.doorId,accessId:live.accessId});
-        const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=.75);
+        const door=doors.find(d=>!usedDoors.has(d)&&Math.abs(d-(along+ts[j-1]*length))<=doorToleranceM);
         if(door!==undefined)usedDoors.add(door);
       }
       owners=compatible?.length ? compatible : next;
     }
     along+=length;
   }
-  if (snapshots.has(areas) && doors.some(d=>d>start+.75 && d<end-.75 && !usedDoors.has(d)))
+  if (snapshots.has(areas) && doors.some(d=>d>start+doorToleranceM && d<end-doorToleranceM && !usedDoors.has(d)))
     return reject('missing-area-transition');
   if (requireAll && usedDoors.size !== doors.length) return reject('incomplete-door-prefix');
   const covered=polys.some(p=>covers(local(path[0]),p))&&polys.some(p=>covers(local(path.at(-1)),p));
@@ -353,14 +354,18 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const startingAreas=startingPolygons(a,localAreas);
   const reachable=p=>startingAreas.some(poly=>coveredLine(a,local(p),[poly]));
   const heading=raw.heading*Math.PI/180, direction=[Math.sin(heading),Math.cos(heading)];
-  const plausible=p=>{const d=local(p);return Math.hypot(...d)<=meters+.12 && dot(d,direction)>.04;};
+  const budget = meters + STRIDE_MARGIN_M;
+  const plausible = p => {
+    const d = local(p);
+    return Math.hypot(...d) <= budget && dot(d,direction) > MIN_FORWARD_M;
+  };
   const toGeo=p=>({lat:p[1],lng:p[0]});
   if (plausible(target) && reachable(target)) {
     const approach = snapshots.has(areas) && !startingPolygons(b, localAreas).length ? from : undefined;
     return decision('legal-raw', { geo: toGeo(target), corrected: false, approach });
   }
   const crossing = policy && raw.trusted && !raw.bridged && plausible(target)
-    && liveCrossingGrant(previous, raw, areas, meters + .12);
+    && liveCrossingGrant(previous, raw, areas, budget);
   if (crossing) {
     const { doorId, accessId } = crossing;
     return decision('live-door-crossing',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
@@ -405,7 +410,7 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       const displacement = p && local(p);
       const distanceM = displacement && Math.hypot(...displacement);
       const forwardM = displacement && dot(displacement, direction);
-      Object.assign(attempt,{ distanceM, forwardM, distanceLimitM: meters+.12, minForwardM: .04, minHeadingCosine: .5 });
+      Object.assign(attempt,{ distanceM, forwardM, distanceLimitM: budget, minForwardM: MIN_FORWARD_M, minHeadingCosine: .5 });
       if (!p) attempt.reason = 'no-route-endpoint';
       else if (match && sign>0) {
         const heading = bearingAtRouteM([path[0],p],0);
@@ -416,18 +421,18 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
           attempt.reason = 'route-projection-unreachable';
         else if (!legalRouteInterval(coordinates,route.alongDistanceM,next,areas,doors))
           attempt.reason = 'route-interval-rejected';
-        else if (legalWalkingFix(previous,raw,coordinates,areas,doors,meters+.12,routeOffsetLimitM)) {
+        else if (legalWalkingFix(previous,raw,coordinates,areas,doors,budget,routeOffsetLimitM)) {
           // Keep the actual observation for the next step and departure checks.
           return decision('matched-passage',{geo:toGeo(target),corrected:false},{routeCorrection});
         }
-        else if (distanceM>meters+.12 && doors.some(d=>d>=route.alongDistanceM && d<=next))
+        else if (distanceM>budget && doors.some(d=>d>=route.alongDistanceM && d<=next))
           attempt.reason = 'needs-gradual-door-approach';
       }
-      else if (!plausible(p)) attempt.reason = distanceM > meters+.12 ? 'step-distance-exceeds-limit' : 'insufficient-forward-motion';
+      else if (!plausible(p)) attempt.reason = distanceM > budget ? 'step-distance-exceeds-limit' : 'insufficient-forward-motion';
       else if (forwardM < distanceM*.5) attempt.reason = 'heading-disagrees-with-route';
       else if (areas!==null && !startingAreas.length && route.lateralDistanceM>.01)
         attempt.reason = 'outside-starting-area';
-      else if (areas!==null && !startingAreas.length && !doors.some(d=>Math.abs(d-route.alongDistanceM)<=.75))
+      else if (areas!==null && !startingAreas.length && !doors.some(d=>Math.abs(d-route.alongDistanceM)<=doorToleranceM))
         attempt.reason = 'no-certified-door-at-start';
       else if (areas!==null && !(haversineMeters(from,path[0])<=.000001 || startingAreas.some(poly=>coveredLine(a,local(path[0]),[poly]))))
         attempt.reason = 'route-projection-unreachable';
@@ -446,18 +451,20 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   // direction, and the known current geometry does not prohibit the segment.
   if(routeCandidates.length===1)return decision('route-correction',routeCandidates[0],context);
   if(routeCandidates.length>1)return decision('ambiguous-route',null,context);
-  // A small lateral error may put a straight step against the jamb. Move
-  // only to a unique, reachable access point within this measured stride.
-  // Crossing needs a separate step and a fresh access check.
+  // Only a trusted, live observation may look beyond a stride. The approach
+  // below must stay in the source polygon and still spends at most one step.
+  const approachRadius = match && Number.isFinite(raw.accuracy) && raw.accuracy >= 0 && raw.accuracy < policy.warning_uncertainty_m
+    && !hasLeasedAccess(areas) && !isLocalGeometry(areas)
+    ? Math.max(meters, localRecoveryRadius(policy)) : meters;
   const doorApproach = {
     reason: !route ? 'no-route-projection' : areas === null ? 'geometry-unavailable'
-      : !startingAreas.length ? 'no-starting-area' : route.lateralDistanceM > meters ? 'route-offset-exceeds-stride'
+      : !startingAreas.length ? 'no-starting-area' : route.lateralDistanceM > approachRadius ? 'route-offset-exceeds-approach-limit'
       : ambiguousProjection(route,route,meters) ? 'ambiguous-route-projection' : 'doors-evaluated',
-    routeOffsetLimitM: meters,
+    routeOffsetLimitM: approachRadius,
     projectedAlongLimitM: meters,
-    progressAlongLimitM: meters+.75,
+    progressAlongLimitM: meters+doorToleranceM,
     entryDistanceLimitM: meters+.01,
-    minForwardM: .04,
+    minForwardM: MIN_FORWARD_M,
     candidates: doors.map(door=>({
       ...credentials.get(doors)?.records.get(door),
       alongM: door,
@@ -467,7 +474,8 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   };
   context.doorApproach = doorApproach;
   if (doorApproach.reason === 'doors-evaluated') {
-    const nearby = doorApproach.candidates.filter(door=>door.fromProjectionM<=meters && door.fromProgressM<=meters+.75);
+    const nearby = doorApproach.candidates.filter(door=>
+      door.fromProjectionM<=doorApproach.projectedAlongLimitM && door.fromProgressM<=doorApproach.progressAlongLimitM);
     if (!nearby.length) doorApproach.reason = doors.length ? 'certified-door-outside-window' : 'no-certified-door';
     else if (nearby.length>1) doorApproach.reason = 'multiple-certified-doors-in-window';
     else {
@@ -480,11 +488,15 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
         doorApproach.reason = 'entry-beyond-step-budget';
         const scope = credentials.get(doors);
         const grant = scope?.records.get(door);
-        // A short approach within the origin polygon can reduce lateral drift
-        // over two steps. The actual boundary crossing still needs its own step.
-        if (snapshots.has(areas) && scope?.areas===areas && scope.coordinates===coordinates
+        // For a wider search, require a unique source and a heading towards
+        // the actual entrance, not just a forward component along the route.
+        const nearbyEntry = route.lateralDistanceM <= meters || (
+          startingAreas.length === 1 && doorApproach.entryDistanceM <= approachRadius
+          && headingDifference(raw.heading,bearingAtRouteM([from,entry],0)) <= policy.heading_tolerance_deg
+        );
+        if (nearbyEntry && snapshots.has(areas) && scope?.areas===areas && scope.coordinates===coordinates
           && grant && route.alongDistanceM<door
-          && doorApproach.entryForwardM>.04
+          && doorApproach.entryForwardM>doorApproach.minForwardM
           && startingAreas.some(poly=>areaIds.get(poly)===grant.fromAreaId && coveredLine(a,local(entry),[poly]))
           && legalRouteInterval(coordinates,route.alongDistanceM,door,areas,doors)) {
           const approach=at(from,entry,meters/doorApproach.entryDistanceM);
@@ -507,7 +519,7 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   // corridor. Keep the tangential component of the measured displacement
   // even when the compass points mostly into the wall.
   const candidates=[];
-  if (Math.hypot(...b)>meters+.12) return decision('step-budget-exceeded',null,context);
+  if (Math.hypot(...b)>budget) return decision('step-budget-exceeded',null,context);
   for(const poly of startingAreas){
     if(coveredLine(a,b,[poly]))continue;
     const ts=cuts(a,b,poly).sort((x,y)=>x-y);
@@ -533,7 +545,7 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       for(const sign of [-1,1]){
         const inward=[on[0]-sign*.02*tangent[1],on[1]+sign*.02*tangent[0]];
         const geo=[from[0]+inward[0]/(111195*Math.cos(from[1]*Math.PI/180)),from[1]+inward[1]/111195];
-        if(Math.hypot(...inward)<=meters+.12 && Math.hypot(...inward)>.04
+        if(Math.hypot(...inward)<=budget && Math.hypot(...inward)>MIN_FORWARD_M
           && (slide ? dot(inward,direction)>0 : plausible(geo)) && coveredLine(a,inward,[poly])){
           // Movement along the wall must agree with the recorded tangential
           // direction, and the correction may never exceed the step budget.
@@ -594,18 +606,22 @@ export function approachTurnDoor(previous, measured, meters, along, coordinates,
   if (!legalRouteInterval(coordinates,along,measured.alongDistanceM,areas,doors,true,audit)) return null;
   const [passage]=audit.passages;
   if (audit.passages.length!==1 || passage.doorId!==grant.doorId || passage.accessId!==grant.accessId) return null;
-  const stop=Math.min(door,passage.atM)-.1;
+  const stop=Math.min(door,passage.atM)-doorSetbackM;
   if (stop<along-.001) return null;
   const from=[previous.lng,previous.lat], [target]=sliceLineByDistance(coordinates,stop,stop);
   const distance=haversineMeters(from,target);
-  if (distance>Math.min(policy.marker_snap_m,policy.route_window_m)) return null;
-  const owners=startingPolygons([0,0],nearbyPolygons(areas,from,distance));
-  if (owners.length!==1 || areaIds.get(owners[0])!==grant.fromAreaId
-    || !coveredLine([0,0],metric(target,from),owners)) return null;
+  if (distance>localRecoveryRadius(policy)) return null;
+  if (!insideDoorSource(from,target,areas,distance,grant)) return null;
   const [lng,lat]=at(from,target,distance<=meters?1:meters/distance);
   const local=projectPointOnRoute([lng,lat],coordinates,{minAlong:along,maxAlong:Math.min(stop,along+meters),clipToWindow:true});
   if (!local || !canDisplayWalkableSnap({lng,lat},local.geo,areas)) return null;
   return {geo:{lng,lat},along:local.alongDistanceM,ready:distance<=meters+.001};
+}
+
+function insideDoorSource(from, target, areas, distance, grant) {
+  const owners = startingPolygons([0,0],nearbyPolygons(areas,from,distance));
+  return owners.length===1 && areaIds.get(owners[0])===grant.fromAreaId
+    && coveredLine([0,0],metric(target,from),owners);
 }
 
 // Recover only inside the origin polygon. The next physical stride must
@@ -615,17 +631,15 @@ export function recoverDoorApproach(previous, measured, heading, meters, along, 
   const door = doors[0];
   const grant = scope?.records.get(door);
   if (!grant || doors.length!==1 || scope.coordinates!==coordinates || scope.areas!==areas
-    || Math.abs(door-along)>policy.route_window_m || door<.1
+    || Math.abs(door-along)>policy.route_window_m || door<doorSetbackM
     || measured.alongDistanceM<door || measured.lateralDistanceM>policy.marker_snap_m
     || ambiguousProjection(measured,measured,policy.route_window_m)
     || headingDifference(heading,bearingAtRouteM(coordinates,grant.routeM))>Math.min(45,policy.heading_tolerance_deg)) return null;
   const from = [previous.lng,previous.lat];
-  const [target] = sliceLineByDistance(coordinates,door-.1,door);
+  const [target] = sliceLineByDistance(coordinates,door-doorSetbackM,door);
   const distance = haversineMeters(from,target);
-  if (distance<.04 || distance>policy.marker_snap_m) return null;
-  const owners = startingPolygons([0,0],nearbyPolygons(areas,from,distance));
-  if (owners.length!==1 || areaIds.get(owners[0])!==grant.fromAreaId
-    || !coveredLine([0,0],metric(target,from),owners)) return null;
+  if (distance<MIN_FORWARD_M || distance>policy.marker_snap_m) return null;
+  if (!insideDoorSource(from,target,areas,distance,grant)) return null;
   const [lng,lat] = at(from,target,Math.min(1,meters/distance));
   return {lat,lng};
 }
@@ -666,14 +680,14 @@ export function planWalkingRejoin(previous, measured, along, coordinates, areas,
     || !snapshots.has(areas)) return null;
   const from=[previous.lng,previous.lat];
   const window=policy.route_window_m;
-  const limit=Math.min(window,policy.marker_snap_m);
+  const limit=localRecoveryRadius(policy);
   const local=projectPointOnRoute(from,coordinates);
   if (!local || local.lateralDistanceM>limit || ambiguousRejoin(local,window)
     || Math.abs(local.alongDistanceM-along)>window) return null;
   const floorM=Math.max(0,along-window,...boundaries.filter(d=>d<=along).map(d=>d+.05));
   const end=Math.min(measured.totalDistanceM-policy.arrival_radius_m,along+window,
     measured.alongDistanceM,...boundaries.filter(d=>d>along).map(d=>d-.05));
-  if (end<=along+.04 || floorM>along || !legalRouteInterval(coordinates,along,end,areas,doors)) return null;
+  if (end<=along+MIN_FORWARD_M || floorM>along || !legalRouteInterval(coordinates,along,end,areas,doors)) return null;
   const polys=nearbyPolygons(areas,from,window*2);
   const owners=startingPolygons([0,0],polys);
   if (owners.length!==1) return null;
@@ -692,7 +706,7 @@ export function planWalkingRejoin(previous, measured, along, coordinates, areas,
       : visible(from,corner) && visible(corner,target) ? [corner,target] : null;
     if (!path) continue;
     const length=getLineDistanceMeters([from,...path]);
-    if (length<.04 || length>limit || length+end-m>2*window
+    if (length<MIN_FORWARD_M || length>limit || length+end-m>2*window
       || (best && length+end-m>=best.cost)) continue;
     if (m<along && !legalRouteInterval(coordinates,m,along,areas,doors)) continue;
     best={path,cost:length+end-m,join:m,end};
@@ -712,7 +726,7 @@ export function planWalkingRejoin(previous, measured, along, coordinates, areas,
   // Between separate rooms, replay only a measured, authorized crossing.
   const verified=observed?.areas===areas && observed.grant
     && liveCrossingGrant(observed.a,observed.b,areas,observed.budget)===observed.grant;
-  for (let m=end;m>along+.04;m-=step) {
+  for (let m=end;m>along+MIN_FORWARD_M;m-=step) {
     const target=station(m);
     if (!target) continue;
     if (covers(metric(target,from),owner)) {
