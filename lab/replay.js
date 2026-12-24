@@ -14,7 +14,7 @@ function item(table,key) {
   requireData(Number.isSafeInteger(key) && key>=0 && key<table.length && table[key], 'ارجاع رکورد');
   return table[key];
 }
-function restoreSnapshot(s, layouts) {
+export function restoreSnapshot(s, layouts) {
   requireData(Number.isInteger(s.floor) && ['live','local','lease'].includes(s.source)
     && Array.isArray(s.doors), 'مجوز طبقه');
   requireData(s.source!=='local' || !s.doors.length,'مجوز محلی');

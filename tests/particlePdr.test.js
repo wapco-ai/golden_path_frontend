@@ -1,0 +1,168 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ParticlePdr, displace } from '../lab/particlePdr.js';
+import { comparePdr } from '../lab/pdrReplay.js';
+import { FORMAT } from '../lab/tape.js';
+import { normalizeWalkableAreas, legalWalkableConnection } from '../src/utils/walkableDr.js';
+import { DEFAULT_NAVIGATION_POLICY, getNavigationPolicy, getNavigationOptions,
+  getWalkSpeedMps } from '../src/services/navigationPolicy.js';
+import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../src/services/navigationOptions.js';
+import { haversineMeters } from '../src/utils/routeSegments.js';
+import { STRIDE_MARGIN_M } from '../src/utils/walkingMotion.js';
+
+const origin = {lat:36.287,lng:59.615};
+const step = .7;
+const model = {particles:48,seed:42};
+const policy = {...DEFAULT_NAVIGATION_POLICY,step_length_m:step};
+const point = (n,e=0) => {
+  const pos = displace(displace(origin,0,n),90,e);
+  return [pos.lng,pos.lat];
+};
+const rect = (w,s,e,n) => [point(s,w),point(s,e),point(n,e),point(n,w),point(s,w)];
+const areas = [
+  {type:'Polygon',areaId:1,coordinates:[rect(-6,-4,6,5)]},
+  {type:'Polygon',areaId:2,coordinates:[rect(-6,5,6,20)]}
+];
+const gate = {type:'stepPassDoor',floor:0,segmentId:0,doorId:101,accessId:112,fromAreaId:1,toAreaId:2,
+  routeM:5/14,coord:{lon:point(5)[0],lat:point(5)[1]}};
+const grant = {...gate,point:point(5),bidirectional:false,offline:false};
+const route = {coordinates:[point(0),point(14)],doorPassages:[gate],steps:[
+  {type:'stepStart',floor:0,segmentId:0,fromM:0},
+  {type:'stepArriveDestination',floor:0,segmentId:0,fromM:1}
+]};
+
+function recording(blind=false) {
+  const frames = Array.from({length:18},(_,i) => {
+    const now = 100000+i*600;
+    const dr = {timestamp:now,heading:0,positionTimestamp:now,source:'dead_reckoning',trusted:true,
+      distanceSinceAnchor:i*step,...displace(origin,0,i*step)};
+    return {now,mode:'walk',floor:0,context:'route',route:0,settings:0,snapshot:0,
+      ...(i===0?{start:{}}:{}),person:point(i*step),measurement:dr,
+      gpsWalk:blind?null:{distance:i*step,stepTimestamp:now,dr}};
+  });
+  return structuredClone({format:FORMAT,settings:[{policy:{...policy,gps_enabled:!blind},speed:1.2,
+    options:OPTION_DEFAULTS,options_version:OPTIONS_VERSION}],layouts:[areas],snapshots:[
+    {layout:0,floor:0,source:'live',doors:[grant]},
+    {layout:0,floor:0,source:'live',doors:[]}
+  ],routes:[route],frames});
+}
+
+test('reproducible, step-only and GPS-wrapper recordings give the same estimates',()=>{
+  const tape=recording();
+  const copy=structuredClone(tape);
+  const a=comparePdr(tape,model);
+  assert.deepEqual(tape,copy);
+  assert.deepEqual(a,comparePdr({replay:tape},model));
+  assert.deepEqual(a,comparePdr(recording(true),model));
+  assert.equal(a.summary.particle.passes,1);
+  assert.equal(a.summary.steps,17);
+  assert.ok(a.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
+  assert.ok(a.summary.particle.p95M<step);
+  assert.ok(a.rows.every(r=>r.particle.spreadM>=0 && r.particle.ess>0));
+});
+
+test('scoring only sees the reference after estimation, ignoring GPS fixes and stored decisions',()=>{
+  const t=recording();
+  const a=comparePdr(t,model);
+  for (const f of t.frames) {
+    f.person=null;
+    f.expected={passed:999,marker:point(40)};
+    f.gpsWalk.fix=f.gpsWalk.anchor={lng:0,lat:0,timestamp:f.now,accuracy:1};
+    f.gpsWalk.dr.lat=0;
+    f.gpsWalk.dr.lng=0;
+    f.currentStep=99;
+  }
+  const b=comparePdr(t,model);
+  assert.equal(b.summary.particle.p95M,null);
+  for (const key of ['particle','tracker','raw']) {
+    assert.deepEqual(b.rows.map(r=>r[key].marker),a.rows.map(r=>r[key].marker));
+  }
+});
+
+test('repeated timers, stale and unpaired headings do not generate steps',()=>{
+  const t=recording();
+  const f=t.frames;
+  f[2].gpsWalk.dr.heading=null;
+  f[4].gpsWalk.dr.timestamp--;
+  f[6].gpsWalk.dr.trusted=false;
+  f[8].gpsWalk.dr.timestamp=f[8].gpsWalk.stepTimestamp=f[8].now-30000;
+  f.splice(2,0,structuredClone(f[1]));
+  const result=comparePdr(t,model);
+  assert.equal(result.summary.steps,12);
+  assert.equal(result.rows[0].frame,2);
+  assert.ok(result.rows.every(r=>r.frame!==3));
+});
+
+test('access is evaluated against the current snapshot, including revocation and wrong direction',()=>{
+  for (const change of ['revoked','reversed','wrongId','local','lease','missing','denied']) {
+    const t=recording();
+    if (change==='revoked') t.frames.slice(5).forEach(f=>f.snapshot=1);
+    if (change==='reversed') Object.assign(t.snapshots[0].doors[0],{fromAreaId:2,toAreaId:1});
+    if (change==='wrongId') t.snapshots[0].doors[0].accessId++;
+    if (change==='local') Object.assign(t.snapshots[0],{source:'local',doors:[]});
+    if (change==='lease') Object.assign(t.snapshots[0],{source:'lease',doors:[]});
+    if (change==='missing') t.frames.slice(5).forEach(f=>f.snapshot=null);
+    if (change==='denied') t.routes[0].doorPassages[0].authorized=false;
+    const r=comparePdr(t,model);
+    assert.equal(r.summary.particle.passes,0,change);
+    assert.ok(r.rows.every(x=>x.particle.marker[1]<=point(5)[1]),change);
+  }
+});
+
+test('the published marker cannot cut through a hole or jump through a wall',()=>{
+  const map=normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-9,-5,9,15),rect(-4,3,4,4)]}
+  ]});
+  const filter=new ParticlePdr({...route,doorPassages:[]},0,policy,model);
+  let prev=origin;
+  for(let i=0;i<14;i++){
+    const pose=filter.step({areas:map,stride:step,heading:0});
+    const geo={lng:pose.marker[0],lat:pose.marker[1]};
+    assert.ok(legalWalkableConnection(prev,geo,map));
+    assert.ok(geo.lat<point(3)[1]);
+    prev=geo;
+  }
+});
+
+test('free movement can leave the line and reverse direction',()=>{
+  const map=normalizeWalkableAreas({floor:0,areas});
+  const filter=new ParticlePdr(route,0,policy,model);
+  for(let i=0;i<5;i++) filter.step({areas:map,stride:step,heading:90});
+  assert.ok(haversineMeters(point(0,3.5),filter.reading().marker)<step);
+  for(let i=0;i<5;i++) filter.step({areas:map,stride:step,heading:270});
+  assert.ok(haversineMeters(point(0),filter.reading().marker)<step);
+});
+
+test('unsupported journeys and invalid options fail explicitly and restore settings',()=>{
+  const prev=[getNavigationPolicy(), getNavigationOptions(),getWalkSpeedMps()];
+  const t=recording();
+  assert.throws(()=>comparePdr(t,{particles:-1}));
+  assert.throws(()=>comparePdr(t,{particleCount:10}));
+  t.frames[5].floor=2;
+  assert.throws(()=>comparePdr(t));
+  t.frames[5].floor=0;
+  t.frames[5].snapshot=400;
+  assert.throws(()=>comparePdr(t));
+  assert.deepEqual([getNavigationPolicy(),getNavigationOptions(),getWalkSpeedMps()],prev);
+});
+
+test('malformed evaluation points do not turn into zero error',()=>{
+  const t=recording();
+  t.frames.at(-1).person=[9,100];
+  const r=comparePdr(t,model);
+  assert.equal(r.summary.particle.samples,16);
+  assert.equal(r.summary.particle.finalErrorM,null);
+  assert.equal(r.summary.firstLoss,null);
+});
+
+test('a later live grant cannot conceal an earlier hold or trigger a jump',()=>{
+  const t=recording();
+  t.frames.slice(5,13).forEach(f=>f.snapshot=1);
+  const r=comparePdr(t,model);
+  const loss=r.summary.firstLoss;
+  assert.ok(loss.frame<=13);
+  assert.equal(loss.nextDoorId,gate.doorId);
+  assert.equal(r.summary.particle.passes,1);
+  assert.ok(r.rows.filter(row=>row.frame<=13).every(row=>row.particle.passed===0));
+  assert.ok(r.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
+});
