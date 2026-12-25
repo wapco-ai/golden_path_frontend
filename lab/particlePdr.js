@@ -4,7 +4,7 @@ import { EARTH_RADIUS_METERS, haversineMeters, getLineDistanceMeters, sliceLineB
 import { bearingAtRouteM, projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import { headingDifference, STRIDE_MARGIN_M } from '../src/utils/walkingMotion.js';
 import { certifiedRouteDoors, crossedDoor, legalWalkableConnection, legalWalkingFix,
-  liveCrossingGrant, hasLeasedAccess, hasLiveFloor } from '../src/utils/walkableDr.js';
+  liveCrossingGrant, hasLeasedAccess, hasLiveFloor, matchesAccessGeometry } from '../src/utils/walkableDr.js';
 
 export const PDR_DEFAULTS = Object.freeze({
   particles: 200, seed: 1, headingSigmaDeg: 5, strideSigmaFraction: 0.05,
@@ -47,9 +47,30 @@ function systematicResample(states, count, uniform) {
   return sampled;
 }
 
-// Both the proposed particles and the reported position must pass the same
-// movement checks. A weighted mean alone can lie beyond a wall or locked gate.
-function transitions(route, floor, areas, policy, budget) {
+function routeStepFits(from, to, coordinates, budget) {
+  const start = projectPointOnRoute(xy(from), coordinates);
+  const end = projectPointOnRoute(xy(to), coordinates);
+  const advance = end.alongDistanceM - start.alongDistanceM;
+  return advance > 0 && start.lateralDistanceM + advance + end.lateralDistanceM <= budget;
+}
+
+// The motion index records a hypothesis, never a confirmed passage.
+function motionTransition(route, floor, areas, budget) {
+  return (from, to, index) => {
+    if (distance(from,to) > budget) return null;
+    if (legalWalkableConnection(from,to,areas)) return index;
+    const gate = route.doorPassages[index];
+    if (gate?.floor !== floor || !matchesAccessGeometry(from,to,gate,areas)) return null;
+    const access = {lat:gate.coord.lat, lng:gate.coord.lon};
+    const direct = distance(from,access) + distance(access,to) <= budget
+      && legalWalkableConnection(from,access,areas) && legalWalkableConnection(to,access,areas);
+    return direct || routeStepFits(from,to,route.coordinates,budget) ? index + 1 : null;
+  };
+}
+
+// The guide must validate its own movement and the next directional grant
+// against the current snapshot even when the estimated pedestrian is ahead.
+function guideTransition(route, floor, areas, policy, budget) {
   const {coordinates, doorPassages} = route;
   const certified = new Map();
   return function transition(from, to, passed) {
@@ -69,10 +90,7 @@ function transitions(route, floor, areas, policy, budget) {
     }
     // A bend can require the certified route through the access point.
     if (!legalWalkingFix(from, to, coordinates, areas, doors, budget, policy.marker_snap_m)) return null;
-    const start = projectPointOnRoute(xy(from), coordinates);
-    const end = projectPointOnRoute(xy(to), coordinates);
-    const length = start.lateralDistanceM + end.alongDistanceM - start.alongDistanceM + end.lateralDistanceM;
-    return length <= budget ? passed + 1 : null;
+    return routeStepFits(from,to,coordinates,budget) ? passed + 1 : null;
   };
 }
 
@@ -98,11 +116,13 @@ export class ParticlePdr {
     const [lng, lat] = route.coordinates[0];
     this.marker = {lng, lat};
     this.passed = 0;
+    this.motion = {point:this.marker, index:0};
+    this.estimate = {marker:xy(this.marker), spreadM:originSigmaM, state:'origin'};
     this.pendingSteps = [];
     this.cloud = Array.from({length: particles}, () => ({
       point: displace(this.marker, uniform()*360, originSigmaM*normal()),
       bias: headingSigmaDeg*normal(), scale: 1 + strideSigmaFraction*normal(),
-      along: originSigmaM ? null : 0, passed: 0, weight: 1/particles
+      along: originSigmaM ? null : 0, index: 0, weight: 1/particles
     }));
   }
 
@@ -140,31 +160,85 @@ export class ParticlePdr {
 
   step({heading, stride, areas, bridged}) {
     if (!Number.isFinite(heading) || !Number.isFinite(stride) || stride <= 0) return this.reading('invalid-step');
+    const step = {heading,stride};
     if (!areas?.length) {
-      this.pendingSteps.push({heading, stride});
+      this.pendingSteps.push(step);
+      this.advanceInertial(step);
       return this.reading('no-geometry');
     }
 
-    // Reconcile past motion using the restored floor geometry. The snapshot
-    // cannot supply past door grants. Only the live step can advance the
-    // displayed marker or consume a grant.
+    // Only the motion model sees deferred steps. A new snapshot is never
+    // used as authority for a previous crossing.
     const pending = this.pendingSteps;
     this.pendingSteps = [];
+    // Retain the same-area reconciliation count. A hypothesized crossing
+    // during the gap is excluded even if its geometry is plausible.
     let reconciledSteps = 0;
-    for (const step of pending) {
-      const withinArea = (from,to,passed) => distance(from,to) <= step.stride + STRIDE_MARGIN_M
-        && legalWalkableConnection(from,to,areas) ? passed : null;
-      if (this.predict(step,withinArea)) reconciledSteps++;
+    for (const past of pending) {
+      const before = this.motion.index;
+      const matched = this.matchMotion(past,areas);
+      if (matched && this.motion.index === before) reconciledSteps++;
     }
 
-    const budget = stride + STRIDE_MARGIN_M;
-    const move = transitions(this.route, this.floor, areas, this.policy, budget);
-    const prediction = this.predict({heading,stride,bridged},move);
-    const result = prediction ? this.publish(prediction,move,stride,bridged) : this.reading('blocked');
+    const previous = this.estimate;
+    let prediction = null;
+    if (previous.state !== 'inertial' || pending.length) {
+      prediction = this.matchMotion(step,areas);
+    }
+    const [lng,lat] = previous.marker;
+    const offset = distance({lng,lat},this.motion.point);
+    if (prediction && offset <= stride + STRIDE_MARGIN_M) {
+      this.estimate = {marker:xy(this.motion.point), state:'matched', spreadM:prediction.spreadM};
+    } else {
+      this.advanceInertial(step);
+      prediction = this.reacquire(areas);
+    }
+    const result = prediction ? this.publish(prediction,areas,stride,bridged) : this.reading('blocked');
     return pending.length ? {...result, deferredSteps:pending.length, reconciledSteps} : result;
   }
 
-  predict({heading, stride, bridged}, move) {
+  advanceInertial({heading,stride}) {
+    const [lng,lat] = this.estimate.marker;
+    const point = displace({lng,lat},heading,stride);
+    const noise = stride * Math.hypot(this.model.headingSigmaDeg * rad,this.model.strideSigmaFraction);
+    this.estimate = {marker:xy(point), state:'inertial', spreadM:Math.hypot(this.estimate.spreadM,noise)};
+  }
+
+  // With no surviving hypotheses, keep integrating measured steps until
+  // the estimate can reconnect within the last mapped area. Reacquisition
+  // is never a door event. The guide still has a one-step movement budget.
+  reacquire(areas) {
+    const [lng,lat] = this.estimate.marker;
+    const point = {lng,lat};
+    if (!legalWalkableConnection(this.motion.point,point,areas)) return null;
+    const {point:anchor,index} = this.motion;
+    const {spreadM} = this.estimate;
+    // Translate the prior within this area, retaining learned heading and
+    // stride errors. A blocked particle cannot migrate across a boundary.
+    const deltaLat = point.lat - anchor.lat;
+    const deltaLng = point.lng - anchor.lng;
+    this.cloud = this.cloud.map(p => {
+      const shifted = {lat:p.point.lat + deltaLat, lng:p.point.lng + deltaLng};
+      const valid = p.index === index && legalWalkableConnection(point,shifted,areas);
+      return {...p,point:valid ? shifted : point, index, along:null};
+    });
+    this.motion = {point,index};
+    this.estimate = {...this.estimate,state:'reacquired'};
+    return {centre:point, candidates:[{point,index,weight:1}], spreadM};
+  }
+
+  matchMotion(step,areas) {
+    const move = motionTransition(this.route,this.floor,areas,step.stride + STRIDE_MARGIN_M);
+    const prediction = this.predict(step,move);
+    if (!prediction) return null;
+    const {point,index} = this.motion;
+    const next = this.select(prediction,move,step.stride,point,index);
+    if (!next) return null;
+    this.motion = next;
+    return prediction;
+  }
+
+  predict({heading, stride}, move) {
     const budget = stride + STRIDE_MARGIN_M;
     const {normal, uniform} = this.random;
     const model = this.model;
@@ -174,19 +248,18 @@ export class ParticlePdr {
       const length = stride * (p.scale + model.strideSigmaFraction * normal());
       if (length <= 0 || length > budget) continue;
       const {point,along,likelihood} = this.propose(p,heading,length);
-      const passed = move(p.point, point, p.passed);
-      if (passed === null || (bridged && passed !== p.passed)) continue;
+      const index = move(p.point, point, p.index);
+      if (index === null) continue;
       const weight = p.weight * likelihood;
       mass += weight;
-      candidates.push({...p, point, passed, along, weight});
+      candidates.push({...p, point, index, along, weight});
     }
     if (!mass) return null;
-    let squareSum = 0, crossingMass = 0, bias = 0, scale = 0;
+    let squareSum = 0, bias = 0, scale = 0;
     const centre = {lat:0, lng:0};
     for (const p of candidates) {
       p.weight /= mass;
       squareSum += p.weight*p.weight;
-      if (p.passed > this.passed) crossingMass += p.weight;
       centre.lng += p.point.lng*p.weight;
       centre.lat += p.point.lat*p.weight;
       bias += p.bias*p.weight;
@@ -204,22 +277,39 @@ export class ParticlePdr {
         p.scale += model.strideSigmaFraction*normal()/diffusion;
       }
     }
-    return {candidates, centre, spreadM, ess, bias, scale, crossingMass};
+    return {candidates, centre, spreadM, ess, bias, scale};
   }
 
-  publish({candidates, centre, spreadM, ess, bias, scale, crossingMass},move,stride,bridged) {
+  publish(prediction,areas,stride,bridged) {
+    const move = guideTransition(this.route,this.floor,areas,this.policy,stride + STRIDE_MARGIN_M);
+    const {spreadM,ess,bias,scale} = prediction;
+    const crossingMass = this.crossingMass(prediction,this.passed);
+    const next = this.select(prediction,move,stride,this.marker,this.passed,bridged ? 0 : crossingMass);
+    if (next) {
+      this.marker = next.point;
+      this.passed = next.index;
+    }
+    return {...this.reading(next ? 'tracked' : 'blocked'), spreadM, ess, bias, scale, crossingMass};
+  }
+
+  crossingMass({candidates},index) {
+    return candidates.reduce((sum,p) => p.index > index ? sum + p.weight : sum,0);
+  }
+
+  select(prediction,move,stride,marker,index,crossingMass=this.crossingMass(prediction,index)) {
+    const {candidates,centre} = prediction;
     const budget = stride + STRIDE_MARGIN_M;
-    const targetPrefix = this.passed + (crossingMass > 0.5 && !bridged ? 1 : 0);
-    const gap = distance(this.marker,centre);
+    const targetPrefix = index + (crossingMass > 0.5 ? 1 : 0);
+    const gap = distance(marker,centre);
     const fraction = Math.min(1, stride/gap);
     const mean = {
-      lat: this.marker.lat + (centre.lat-this.marker.lat)*fraction,
-      lng: this.marker.lng + (centre.lng-this.marker.lng)*fraction
+      lat: marker.lat + (centre.lat-marker.lat)*fraction,
+      lng: marker.lng + (centre.lng-marker.lng)*fraction
     };
     let chosen = null;
-    let prefix = this.passed;
+    let prefix = index;
     const accept = point => {
-      const count = move(this.marker,point,this.passed);
+      const count = move(marker,point,index);
       if (count === null || count > targetPrefix) return false;
       prefix = count;
       return true;
@@ -228,7 +318,7 @@ export class ParticlePdr {
     const routeWeight = aligned.reduce((sum,p) => sum+p.weight,0);
     if (routeWeight > 0.5) {
       const along = aligned.reduce((sum,p) => sum+p.weight*p.along,0)/routeWeight;
-      const foot = projectPointOnRoute(xy(this.marker),this.route.coordinates);
+      const foot = projectPointOnRoute(xy(marker),this.route.coordinates);
       // Leave 1 mm for coordinate interpolation. The final movement check uses the exact budget.
       const room = Math.max(0,budget-foot.lateralDistanceM-0.001);
       const bounded = Math.min(foot.alongDistanceM+room, Math.max(foot.alongDistanceM-room,along));
@@ -237,18 +327,14 @@ export class ParticlePdr {
     }
     if (!chosen && accept(mean)) chosen = mean;
     if (!chosen) {
-      const nearby = candidates.filter(p => p.passed === targetPrefix && distance(this.marker,p.point) <= budget);
+      const nearby = candidates.filter(p => p.index === targetPrefix && distance(marker,p.point) <= budget);
       nearby.sort((a,b) => distance(a.point,centre)-distance(b.point,centre));
       chosen = nearby.find(p => accept(p.point))?.point;
     }
-    if (chosen) {
-      this.marker = chosen;
-      this.passed = prefix;
-    }
-    return {...this.reading(chosen ? 'tracked' : 'uncertain'), spreadM, ess, bias, scale, crossingMass};
+    return chosen ? {point:chosen, index:prefix} : null;
   }
 
   reading(state) {
-    return {state, marker:xy(this.marker), passed:this.passed};
+    return {state, marker:xy(this.marker), passed:this.passed, estimate:this.estimate};
   }
 }

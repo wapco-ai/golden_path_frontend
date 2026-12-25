@@ -132,8 +132,10 @@ function estimate(tape, route, floor, policy, model) {
     strideSquares += step.stride**2;
     const spreadM = Math.hypot(originSigmaM,motionNoise*Math.hypot(haversineMeters(origin,marker),Math.sqrt(strideSquares)));
     const tracker = blind(step,areas);
-    const particle = filter.step({...step,areas});
-    rows.push({...step,source,raw:{marker,spreadM},tracker,particle});
+    // Keep particle.marker and particle.passed as the existing constrained
+    // guide output. The independent location has no authorization state.
+    const {estimate, ...particle} = filter.step({...step,areas});
+    rows.push({...step,source,raw:{marker,spreadM},tracker,estimate,particle});
   }
   return {rows,model:filter.model};
 }
@@ -167,7 +169,7 @@ function evaluate(tape, experiment, route) {
   for (const row of rows) {
     const person = tape.frames[row.frame-1].person;
     const previous = tape.frames[row.frame-2]?.person;
-    for (const key of ['raw','tracker','particle']) {
+    for (const key of ['raw','tracker','estimate','particle']) {
       row[key].errorM = validPoint(person) ? haversineMeters(person,row[key].marker) : null;
     }
     if (validPoint(previous) && validPoint(person) && haversineMeters(previous,person) > 0) {
@@ -187,7 +189,7 @@ function evaluate(tape, experiment, route) {
     blocked:rows.filter(r=>r.particle.state === 'blocked').length,
     uncertain:rows.filter(r=>r.particle.state === 'uncertain').length,
     missingGeometry:rows.filter(r=>r.particle.state === 'no-geometry').length};
-  for (const key of ['raw','tracker','particle']) summary[key] = score(rows,key,route.coordinates[0]);
+  for (const key of ['raw','tracker','estimate','particle']) summary[key] = score(rows,key,route.coordinates[0]);
   return {experiment:'pdr',frames:tape.frames.length,summary,...experiment};
 }
 
