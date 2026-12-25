@@ -98,6 +98,7 @@ export class ParticlePdr {
     const [lng, lat] = route.coordinates[0];
     this.marker = {lng, lat};
     this.passed = 0;
+    this.pendingSteps = [];
     this.cloud = Array.from({length: particles}, () => ({
       point: displace(this.marker, uniform()*360, originSigmaM*normal()),
       bias: headingSigmaDeg*normal(), scale: 1 + strideSigmaFraction*normal(),
@@ -139,9 +140,32 @@ export class ParticlePdr {
 
   step({heading, stride, areas, bridged}) {
     if (!Number.isFinite(heading) || !Number.isFinite(stride) || stride <= 0) return this.reading('invalid-step');
-    if (!areas?.length) return this.reading('no-geometry');
+    if (!areas?.length) {
+      this.pendingSteps.push({heading, stride});
+      return this.reading('no-geometry');
+    }
+
+    // Reconcile past motion using the restored floor geometry. The snapshot
+    // cannot supply past door grants. Only the live step can advance the
+    // displayed marker or consume a grant.
+    const pending = this.pendingSteps;
+    this.pendingSteps = [];
+    let reconciledSteps = 0;
+    for (const step of pending) {
+      const withinArea = (from,to,passed) => distance(from,to) <= step.stride + STRIDE_MARGIN_M
+        && legalWalkableConnection(from,to,areas) ? passed : null;
+      if (this.predict(step,withinArea)) reconciledSteps++;
+    }
+
     const budget = stride + STRIDE_MARGIN_M;
     const move = transitions(this.route, this.floor, areas, this.policy, budget);
+    const prediction = this.predict({heading,stride,bridged},move);
+    const result = prediction ? this.publish(prediction,move,stride,bridged) : this.reading('blocked');
+    return pending.length ? {...result, deferredSteps:pending.length, reconciledSteps} : result;
+  }
+
+  predict({heading, stride, bridged}, move) {
+    const budget = stride + STRIDE_MARGIN_M;
     const {normal, uniform} = this.random;
     const model = this.model;
     const candidates = [];
@@ -156,7 +180,7 @@ export class ParticlePdr {
       mass += weight;
       candidates.push({...p, point, passed, along, weight});
     }
-    if (!mass) return this.reading('blocked');
+    if (!mass) return null;
     let squareSum = 0, crossingMass = 0, bias = 0, scale = 0;
     const centre = {lat:0, lng:0};
     for (const p of candidates) {
@@ -180,6 +204,11 @@ export class ParticlePdr {
         p.scale += model.strideSigmaFraction*normal()/diffusion;
       }
     }
+    return {candidates, centre, spreadM, ess, bias, scale, crossingMass};
+  }
+
+  publish({candidates, centre, spreadM, ess, bias, scale, crossingMass},move,stride,bridged) {
+    const budget = stride + STRIDE_MARGIN_M;
     const targetPrefix = this.passed + (crossingMass > 0.5 && !bridged ? 1 : 0);
     const gap = distance(this.marker,centre);
     const fraction = Math.min(1, stride/gap);
