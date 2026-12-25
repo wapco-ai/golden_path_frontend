@@ -149,6 +149,33 @@ function liveDoorBetween(areas, originAreas, destinationAreas, origin, distanceT
   return matches.length === 1 ? matches[0] : null;
 }
 
+// Geometric evidence for a motion hypothesis only. No credentials are
+// issued here. The two parts of the step must meet on the same boundary
+// near the route access point, with no uncovered gap or interior hole.
+export function matchesAccessGeometry(from, to, gate, areas) {
+  if (!from || !to || !gate || !Array.isArray(areas)) return false;
+  const origin = [from.lng,from.lat];
+  const target = [to.lng,to.lat];
+  const access = [gate.coord?.lon,gate.coord?.lat];
+  if (!validPoint(origin) || !validPoint(target) || !validPoint(access)
+      || !positiveId(gate.fromAreaId) || !positiveId(gate.toAreaId)
+      || gate.fromAreaId === gate.toAreaId) return false;
+  const start = [0,0];
+  const end = metric(target,origin);
+  const point = metric(access,origin);
+  const length = Math.hypot(...end);
+  if (Math.hypot(...point) > length + doorToleranceM) return false;
+  const polygons = nearbyPolygons(areas,origin,length + doorToleranceM);
+  const sources = startingPolygons(start,polygons).filter(poly => areaIds.get(poly) === gate.fromAreaId);
+  const targets = startingPolygons(end,polygons).filter(poly => areaIds.get(poly) === gate.toAreaId);
+  return sources.some(source => cuts(start,end,source).some(t => {
+    const boundary = at(start,end,t);
+    return Math.hypot(...sub(point,boundary)) <= doorToleranceM
+      && coveredLine(start,boundary,[source])
+      && targets.some(target => coveredLine(boundary,end,[target]));
+  }));
+}
+
 // Accept a local crossing only when both sides connect to the same live
 // access point. The observed displacement must pass near that access point.
 export function legalLiveDoorCrossing(from, to, areas, budget) {

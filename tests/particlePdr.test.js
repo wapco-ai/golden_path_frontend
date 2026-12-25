@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ParticlePdr, displace } from '../lab/particlePdr.js';
 import { comparePdr } from '../lab/pdrReplay.js';
 import { FORMAT } from '../lab/tape.js';
-import { normalizeWalkableAreas, legalWalkableConnection } from '../src/utils/walkableDr.js';
+import { normalizeWalkableAreas, legalWalkableConnection, matchesAccessGeometry } from '../src/utils/walkableDr.js';
 import { DEFAULT_NAVIGATION_POLICY, getNavigationPolicy, getNavigationOptions,
   getWalkSpeedMps } from '../src/services/navigationPolicy.js';
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../src/services/navigationOptions.js';
@@ -74,7 +74,7 @@ test('scoring only sees the reference after estimation, ignoring GPS fixes and s
   }
   const b=comparePdr(t,model);
   assert.equal(b.summary.particle.p95M,null);
-  for (const key of ['particle','tracker','raw']) {
+  for (const key of ['particle','tracker','raw','estimate']) {
     assert.deepEqual(b.rows.map(r=>r[key].marker),a.rows.map(r=>r[key].marker));
   }
 });
@@ -206,4 +206,60 @@ test('motion persists during a later outage and restored grants cannot certify p
   assert.ok(r.rows.every(row=>row.particle.passed===0 && row.particle.marker[1]<=point(5)[1]));
   assert.ok(haversineMeters(r.rows[2].raw.marker,r.rows[11].raw.marker)>5);
   assert.ok(r.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
+});
+
+test('a grant outage only stops the guide, including across two successive access points',()=>{
+  const t=recording();
+  const second={...gate,doorId:102,accessId:113,fromAreaId:2,toAreaId:3,
+    routeM:8/14,coord:{lon:point(8)[0],lat:point(8)[1]}};
+  t.layouts[0][1].coordinates=[rect(-6,5,6,8)];
+  t.layouts[0].push({type:'Polygon',areaId:3,coordinates:[rect(-6,8,6,20)]});
+  t.routes[0].doorPassages.push(second);
+  t.snapshots[0].doors.push({...second,point:point(8),bidirectional:false});
+  const reference=comparePdr(t,model);
+  const gap=structuredClone(t);
+  gap.frames.slice(5,13).forEach(f=>f.snapshot=1);
+  const recovered=comparePdr(gap,model);
+  assert.deepEqual(recovered.rows.map(r=>r.estimate),reference.rows.map(r=>r.estimate));
+  const held=recovered.rows.find(r=>r.frame===13);
+  assert.ok(held.estimate.marker[1]>point(8)[1]);
+  assert.ok(held.particle.marker[1]<point(5)[1]);
+  assert.equal(held.particle.passed,0);
+  assert.equal(recovered.summary.estimate.passes,null);
+  assert.ok(recovered.summary.estimate.p95M<step);
+  assert.equal(recovered.summary.particle.passes,2);
+  assert.ok(recovered.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
+  const crossings=recovered.rows.filter((r,i)=>r.particle.passed>(recovered.rows[i-1]?.particle.passed??0));
+  assert.equal(crossings.length,2);
+  assert.ok(crossings.every(r=>r.frame>13 && r.snapshot===0));
+  // Restoring only the first grant cannot approve the intervening second door.
+  gap.snapshots[0].doors.pop();
+  const partial=comparePdr(gap,model);
+  assert.deepEqual(partial.rows.map(r=>r.estimate),reference.rows.map(r=>r.estimate));
+  assert.equal(partial.summary.particle.passes,1);
+  assert.ok(partial.rows.every(r=>r.particle.marker[1]<=point(8)[1]));
+});
+
+test('motion still has an uncertainty estimate during a gap and cannot create a bridged passage',()=>{
+  const t=recording();
+  t.frames.slice(0,6).forEach(f=>f.snapshot=null);
+  t.frames.slice(6).forEach(f=>f.gpsWalk.dr.bridged=true);
+  const r=comparePdr(t,model);
+  assert.ok(r.rows.slice(0,5).every(row=>row.estimate.state==='inertial' && row.estimate.spreadM>0));
+  assert.ok(r.rows[4].estimate.spreadM>r.rows[0].estimate.spreadM);
+  assert.ok(r.rows.at(-1).estimate.marker[1]>point(5)[1]);
+  assert.ok(r.summary.estimate.maxJumpM<=step+STRIDE_MARGIN_M);
+  assert.equal(r.summary.particle.passes,0);
+});
+
+test('a physical door hypothesis requires the correct shared boundary and access location',()=>{
+  const map=normalizeWalkableAreas({floor:0,areas,doors:[]});
+  const from=displace(origin,0,4.7);
+  const to=displace(origin,0,5.4);
+  assert.ok(matchesAccessGeometry(from,to,gate,map));
+  assert.equal(matchesAccessGeometry(to,from,gate,map),false);
+  assert.equal(matchesAccessGeometry(from,to,{...gate,coord:{lon:point(5,4)[0],lat:point(5)[1]}},map),false);
+  const gap=structuredClone(areas);
+  gap[1].coordinates=[rect(-6,5.1,6,20)];
+  assert.equal(matchesAccessGeometry(from,to,gate,normalizeWalkableAreas({floor:0,areas:gap})),false);
 });
