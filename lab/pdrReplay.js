@@ -108,7 +108,13 @@ function estimate(tape, route, floor, policy, model) {
   const filter = new ParticlePdr(route,floor,policy,model);
   const blind = blindTracker(route,floor,policy,filter.marker);
   const geometry = new Map(), rows = [];
+  const origin = xy(filter.marker);
   const integrator = odometer(filter.marker,policy);
+  // Group the model's persistent bias and independent step noise separately.
+  // This is a linearised RMS spread, expressed in metres.
+  const {originSigmaM, headingSigmaDeg, strideSigmaFraction} = filter.model;
+  const motionNoise = Math.hypot(headingSigmaDeg*Math.PI/180,strideSigmaFraction);
+  let strideSquares = 0;
   for (const step of observations(tape.frames,policy)) {
     const key = step.snapshot;
     const snapshot = key == null ? null : tape.snapshots[key];
@@ -122,10 +128,12 @@ function estimate(tape, route, floor, policy, model) {
       rows.push({...step,source, skipped:true});
       continue;
     }
-    const raw = integrator.advance(step);
+    const marker = xy(integrator.advance(step));
+    strideSquares += step.stride**2;
+    const spreadM = Math.hypot(originSigmaM,motionNoise*Math.hypot(haversineMeters(origin,marker),Math.sqrt(strideSquares)));
     const tracker = blind(step,areas);
     const particle = filter.step({...step,areas});
-    rows.push({...step,source,raw:{marker:xy(raw)},tracker,particle});
+    rows.push({...step,source,raw:{marker,spreadM},tracker,particle});
   }
   return {rows,model:filter.model};
 }
@@ -167,11 +175,13 @@ function evaluate(tape, experiment, route) {
       lengths.push(Math.abs(haversineMeters(previous,person)-row.stride));
     }
   }
-  // A later legal transition does not recover the distance lost during a hold.
   const loss = rows.find(row => row.particle.state !== 'tracked');
   const firstLoss = loss ? {frame:loss.frame, state:loss.particle.state, source:loss.source,
     nextDoorId:route.doorPassages[loss.particle.passed]?.doorId ?? null} : null;
-  const summary = {firstLoss, steps:rows.length, skipped:experiment.rows.length-rows.length,
+  const geometryReturns = rows.filter(r=>r.particle.deferredSteps).map(r=>({
+    frame:r.frame, steps:r.particle.deferredSteps, reconciled:r.particle.reconciledSteps
+  }));
+  const summary = {firstLoss, geometryReturns, steps:rows.length, skipped:experiment.rows.length-rows.length,
     doors:route.doorPassages.length, referenceMoves:headings.length,
     headingErrorP95Deg:percentile95(headings), strideChordErrorP95M:percentile95(lengths),
     blocked:rows.filter(r=>r.particle.state === 'blocked').length,

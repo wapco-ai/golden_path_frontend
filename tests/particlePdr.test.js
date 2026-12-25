@@ -166,3 +166,44 @@ test('a later live grant cannot conceal an earlier hold or trigger a jump',()=>{
   assert.ok(r.rows.filter(row=>row.frame<=13).every(row=>row.particle.passed===0));
   assert.ok(r.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
 });
+
+test('startup steps survive missing geometry and the marker catches up within the stride budget',()=>{
+  const t=recording();
+  t.frames.slice(0,5).forEach(f=>f.snapshot=null);
+  const r=comparePdr(t,model);
+  assert.deepEqual(r.summary.geometryReturns,[{frame:6,steps:4,reconciled:4}]);
+  let last=point(0), spread=0;
+  for (const row of r.rows) {
+    const {particle, raw}=row;
+    if (row.frame<6) {
+      assert.equal(particle.state,'no-geometry');
+      assert.deepEqual(particle.marker,point(0));
+      assert.equal(particle.passed,0);
+      assert.ok(haversineMeters(last,raw.marker)>0);
+      assert.ok(raw.spreadM>spread);
+      spread=raw.spreadM;
+    }
+    assert.ok(haversineMeters(last,particle.marker)<=row.stride+STRIDE_MARGIN_M);
+    last=particle.marker;
+  }
+  assert.equal(r.summary.particle.passes,1);
+  assert.ok(r.rows.at(-1).particle.errorM<r.rows[4].particle.errorM);
+});
+
+test('motion persists during a later outage and restored grants cannot certify past steps',()=>{
+  const t=recording();
+  t.frames.slice(4,13).forEach(f=>f.snapshot=null);
+  // A grant returns during a timer tick. Nothing new can be certified then.
+  const timer={...t.frames[12],now:t.frames[12].now+1,snapshot:0};
+  t.frames.splice(13,0,timer);
+  // At the next real step, the snapshot has the geometry but no grant.
+  t.frames.slice(14).forEach(f=>f.snapshot=1);
+  const r=comparePdr(t,model);
+  const [{frame,steps,reconciled}]=r.summary.geometryReturns;
+  assert.equal(frame,15);
+  assert.equal(steps,9);
+  assert.ok(reconciled<steps);
+  assert.ok(r.rows.every(row=>row.particle.passed===0 && row.particle.marker[1]<=point(5)[1]));
+  assert.ok(haversineMeters(r.rows[2].raw.marker,r.rows[11].raw.marker)>5);
+  assert.ok(r.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
+});
