@@ -179,3 +179,64 @@ test('ignore last-bit distance noise but detect changed decisions and real dista
   e.decision='arrival';
   assert.deepEqual(replay(tape).changes[0].fields,['decision','along']);
 });
+
+test('parallel lab sends each directed stride once with its own grants and no reference positions', () => {
+  const packets = [];
+  let stopped = false;
+  const worker = {
+    postMessage(data) { packets.push(structuredClone(data)); },
+    terminate() { stopped = true; }
+  };
+  const lab = {person: () => xy(0,40)};
+  const undo = attachRecorder(lab,{pdr:true, createWorker:() => worker});
+  try {
+    const tracker = new NavigationProgressTracker();
+    const areas = ground();
+    const revoked = withDoorGrants(areas,0,[]);
+    const route = {coordinates:[xy(0,0),xy(0,20)], doorPassages:[door],
+      steps:[{type:'stepStart',floor:0,segmentId:0}], currentStep:0, mode:'walk', floor:0, context:'test'};
+    const tick = (i, walkableAreas) => {
+      const now = 100000+i*600;
+      const dr = {...geo(i*.7), timestamp:now, heading:0, trusted:true, accuracy:3};
+      tracker.update({...route, walkableAreas, now, gpsWalk:{
+        dr, stepTimestamp:now, distance:i*.7, fix:{...geo(42),accuracy:3,timestamp:now}
+      }});
+    };
+    tick(0,areas);
+    tick(1,areas);
+    tick(1,revoked);
+    tick(2,revoked);
+    tick(3,null);
+    tick(4,areas);
+    assert.deepEqual(packets.slice(1).map(p=>p.step.frame),[2,4,5,6]);
+    assert.deepEqual(packets.slice(1).map(p=>p.snapshot?.doors.length),[1,0,undefined,1]);
+    assert.equal(packets[3].snapshot,null);
+    assert.equal(packets.filter(p=>p.layout).length,1);
+    assert.equal(lab.livePdr.submitted,4);
+    assert.doesNotMatch(JSON.stringify(packets),/"(person|expected|fix|measurement|gpsWalk|anchor)"/);
+    const before = copy(lab.recording);
+    worker.onmessage({data:{frame:2,estimate:{marker:xy(0,30)}}});
+    assert.equal(lab.livePdr.rows.length,1);
+    assert.deepEqual(copy(lab.recording),before);
+    route.context = 'another trip';
+    tick(5,areas);
+    assert.ok(lab.livePdr.error);
+    assert.ok(stopped);
+    assert.equal(lab.recording.frames.length,7);
+  } finally { undo(); }
+});
+
+test('a failed live filter cannot interrupt the original tracker or its recording', () => {
+  const lab = {person: () => xy(0,0)};
+  const undo = attachRecorder(lab,{pdr:true,createWorker:()=>{throw Error('worker unavailable');}});
+  try {
+    const tracker = new NavigationProgressTracker();
+    const input = {coordinates:[xy(0,0),xy(0,20)],steps:[{type:'stepStart',floor:0,segmentId:0}],
+      context:'lab',floor:0,currentStep:0,walkableAreas:null,now:1234,mode:'walk'};
+    tracker.update(input);
+    tracker.update({...input,now:1456});
+    assert.equal(lab.livePdr.error,'worker unavailable');
+    assert.equal(lab.recording.frames.length,2);
+  } finally { undo(); }
+  assert.equal(replay(copy(lab.recording)).mismatches,0);
+});

@@ -1,68 +1,16 @@
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { getNavigationOptions, getNavigationPolicy, getRuntimeCapabilities, getWalkSpeedMps,
-  POLICY_FIELDS, setNavigationPolicy } from '../src/services/navigationPolicy.js';
+  setNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { OPTIONS_VERSION } from '../src/services/navigationOptions.js';
-import { isFresh, validGeo } from '../src/utils/locationQuality.js';
-import { getLineDistanceMeters, haversineMeters } from '../src/utils/routeSegments.js';
+import { haversineMeters } from '../src/utils/routeSegments.js';
 import { headingDifference } from '../src/utils/walkingMotion.js';
 import { bearingAtRouteM } from '../src/utils/rngNavigation.js';
-import { FORMAT } from './tape.js';
+import { createStepReader, prepare, validPoint } from './pdrInput.js';
 import { restoreSnapshot } from './replay.js';
 import deadReckoning from '../src/services/AdvancedDeadReckoningService.js';
 import { ParticlePdr } from './particlePdr.js';
 
 const xy = point => [point.lng,point.lat];
-const validPoint = p => Array.isArray(p) && validGeo({lng:p[0],lat:p[1]});
-function prepare(tape) {
-  const first = tape?.frames?.[0];
-  if (tape?.format !== FORMAT || tape.error || !first?.start || first.start.initialRouteM > 0 ||
-      first.start.resumeHistory || first.start.walkDistance > 0 || first.start.distance > 0) {
-    throw Error('برای آزمایش قدم‌ها، سفر کامل از مبدأ را انتخاب کنید.');
-  }
-  const route = tape.routes[first.route];
-  const settings = tape.settings[first.settings];
-  const singleTrip = tape.frames.every((f,i) => (i===0 || !f.start) && f.context === first.context &&
-    f.route === first.route && f.settings === first.settings && f.floor === first.floor &&
-    ['walk','walking'].includes(f.mode) && Number.isFinite(f.now));
-  if (!singleTrip || !Number.isInteger(first.floor) || !route?.steps?.length ||
-      !route.coordinates?.every(validPoint) || !getLineDistanceMeters(route.coordinates) ||
-      route.steps.some(s => s.type === 'stepChangeFloor' || s.type === 'stepUseStairs')) {
-    throw Error('آزمایش قدم‌ها به یک مسیر پیادهٔ تک‌طبقه با تنظیمات ثابت نیاز دارد.');
-  }
-  const passages = route.doorPassages ?? (route.routeSteps ?? route.steps)
-    .map(step => step.routeStep ?? step).filter(step => step.type === 'stepPassDoor');
-  if (passages.some((gate,index) => gate.floor !== first.floor || gate.segmentId !== passages[0].segmentId ||
-      !Number.isFinite(gate.routeM) || (index && gate.routeM <= passages[index-1].routeM))) {
-    throw Error('ترتیب یا طبقهٔ درهای مسیر معتبر نیست.');
-  }
-  return {route: {...route,doorPassages:passages}, settings, floor:first.floor};
-}
-
-// A recording can contain repeated timer updates, GPS fixes, post-correction
-// coordinates and reference positions. Only consume new pedometer observations.
-function* observations(frames, policy) {
-  let distance = 0, lastAt = -Infinity;
-  for (const [index,frame] of frames.entries()) {
-    const walk = frame.gpsWalk;
-    const dr = walk ? walk.dr : frame.measurement;
-    if (!walk && dr?.source !== 'dead_reckoning') continue;
-    const timestamp = walk ? walk.stepTimestamp : dr.timestamp;
-    const metres = walk ? walk.distance : dr.distanceSinceAnchor;
-    if (!Number.isFinite(timestamp) || timestamp <= lastAt || !Number.isFinite(metres)) continue;
-    lastAt = timestamp;
-    if (metres < distance) throw Error('شمارندهٔ قدم در طول سفر بازنشانی شده است.');
-    const stride = metres-distance;
-    distance = metres;
-    if (!stride) continue;
-    const paired = dr?.timestamp === timestamp && (walk || dr.positionTimestamp === timestamp);
-    const fresh = isFresh(timestamp,frame.now,policy.heading_max_age_ms);
-    const valid = paired && fresh && dr.trusted === true && Number.isFinite(dr.heading)
-      && stride <= POLICY_FIELDS.step_length_m[2] + Number.EPSILON*Math.max(1,distance);
-    yield {frame:index+1, now:frame.now, timestamp, stride, heading:valid ? dr.heading : null,
-      bridged:!!dr?.bridged, snapshot:frame.snapshot};
-  }
-}
-
 // Isolated copies of the application's integrator. Each replay step already
 // carries its sampled heading. Bypass the wall-clock compass freshness check.
 function odometer(origin,policy) {
@@ -115,7 +63,10 @@ function estimate(tape, route, floor, policy, model) {
   const {originSigmaM, headingSigmaDeg, strideSigmaFraction} = filter.model;
   const motionNoise = Math.hypot(headingSigmaDeg*Math.PI/180,strideSigmaFraction);
   let strideSquares = 0;
-  for (const step of observations(tape.frames,policy)) {
+  const readStep = createStepReader(policy);
+  for (const [index, frame] of tape.frames.entries()) {
+    const step = readStep(frame,index+1);
+    if (!step) continue;
     const key = step.snapshot;
     const snapshot = key == null ? null : tape.snapshots[key];
     if (key != null && (!Number.isInteger(key) || snapshot?.floor !== floor)) {

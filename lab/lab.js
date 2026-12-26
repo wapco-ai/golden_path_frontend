@@ -46,7 +46,7 @@ $('clear').onclick = resetLog;
 const recording = () => window.navigationLab?.recording;
 const updateRecording = installReplayPanel(recording);
 $('export').onclick = () => {
-  const size=downloadJson({ journey, policy: child()?.policy?.(), samples, log, replay:recording() }, 'navigation');
+  const size=downloadJson({ journey, policy: child()?.policy?.(), samples, log, replay:recording(), livePdr:window.navigationLab?.livePdr }, 'navigation');
   if (size>MAX_BYTES) status('برای بازپخش از گزینه ذخیره ضبط استفاده کنید.');
 };
 
