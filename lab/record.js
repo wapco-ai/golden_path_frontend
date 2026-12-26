@@ -1,3 +1,4 @@
+import { observePdr } from './livePdr.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { describeWalkableSnapshot } from '../src/utils/walkableDr.js';
 import { getNavigationOptions, getNavigationPolicy, getWalkSpeedMps } from '../src/services/navigationPolicy.js';
@@ -99,11 +100,16 @@ export function createRecorder() {
 }
 
 // Installed only in the isolated development iframe, before React mounts.
-export function attachRecorder(lab) {
+export function attachRecorder(lab, {pdr = false, createWorker} = {}) {
   const recorder=createRecorder();
   const proto=NavigationProgressTracker.prototype;
   const update=proto.update, dismiss=proto.dismissArrival;
   lab.recording=recorder.tape;
+  let live;
+  if (pdr) {
+    lab.livePdr = {submitted:0, rows:[]};
+    live = observePdr(recorder.tape, lab.livePdr, createWorker);
+  }
   const dismissed=new WeakSet();
   proto.dismissArrival=function() {
     dismissed.add(this);
@@ -112,8 +118,13 @@ export function attachRecorder(lab) {
   proto.update=function(input) {
     const at=recorder.tape.frames.length;
     const result=recorder.record(this,input,lab.person(),()=>update.call(this,input));
+    live?.observe();
     if (dismissed.delete(this) && recorder.tape.frames[at]) recorder.tape.frames[at].dismiss=true;
     return result;
   };
-  return () => { proto.update=update; proto.dismissArrival=dismiss; };
+  return () => {
+    live?.stop();
+    proto.update=update;
+    proto.dismissArrival=dismiss;
+  };
 }

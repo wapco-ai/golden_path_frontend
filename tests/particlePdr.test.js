@@ -7,6 +7,7 @@ import { normalizeWalkableAreas, legalWalkableConnection, matchesAccessGeometry 
 import { DEFAULT_NAVIGATION_POLICY, getNavigationPolicy, getNavigationOptions,
   getWalkSpeedMps } from '../src/services/navigationPolicy.js';
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../src/services/navigationOptions.js';
+import { bearingAtRouteM } from '../src/utils/rngNavigation.js';
 import { haversineMeters } from '../src/utils/routeSegments.js';
 import { STRIDE_MARGIN_M } from '../src/utils/walkingMotion.js';
 
@@ -262,4 +263,32 @@ test('a physical door hypothesis requires the correct shared boundary and access
   const gap=structuredClone(areas);
   gap[1].coordinates=[rect(-6,5.1,6,20)];
   assert.equal(matchesAccessGeometry(from,to,gate,normalizeWalkableAreas({floor:0,areas:gap})),false);
+});
+
+test('a stride spanning a bend only crosses with the current directional grant', () => {
+  for (const sign of [-1, 1]) {
+    const tape = recording();
+    tape.routes[0].coordinates = [point(0),point(5),point(5+9/2,sign*9*Math.sqrt(3)/2)];
+    const at = distance => distance<=5 ? point(distance)
+      : point(5+(distance-5)/2,sign*(distance-5)*Math.sqrt(3)/2);
+    for (const [i,f] of tape.frames.entries()) {
+      // The sensor sees one chord on the step split between two legs.
+      const distance = i*step;
+      f.person = at(distance);
+      if (i) f.gpsWalk.dr.heading = bearingAtRouteM([at(distance-step),f.person],0);
+    }
+    const stationary = structuredClone(tape.frames[7]);
+    stationary.now++;
+    stationary.gpsWalk.dr.heading = 180;
+    tape.frames.splice(8,0,stationary);
+    const open = comparePdr(tape,model);
+    assert.equal(open.summary.steps,17);
+    assert.equal(open.summary.particle.passes,1);
+    assert.ok(open.summary.particle.maxJumpM <= step+STRIDE_MARGIN_M);
+    assert.ok(haversineMeters(open.rows.at(-1).particle.marker,at(17*step)) < step);
+    for (const f of tape.frames.slice(8)) f.snapshot = 1;
+    const closed = comparePdr(tape,model);
+    assert.equal(closed.summary.particle.passes,0);
+    assert.deepEqual(closed.rows.map(r=>r.estimate),open.rows.map(r=>r.estimate));
+  }
 });

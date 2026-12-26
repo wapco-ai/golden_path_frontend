@@ -114,7 +114,11 @@ async function mount() {
     lab.routeChanged(s.routeGeo, mode === 'live' || mode === 'paused' || startFix);
   });
   const { attachRecorder } = await import('./record.js');
-  attachRecorder(lab);
+  const pdr = new URLSearchParams(parent.location.search).get('pdr') === '1';
+  const detach = attachRecorder(lab, {pdr});
+  window.addEventListener('pagehide', event => {
+    if (!event.persisted) detach();
+  });
   await import('../src/main.jsx');
   const { getNavigationPolicy } = await import('../src/services/navigationPolicy.js');
   window.policy = getNavigationPolicy;

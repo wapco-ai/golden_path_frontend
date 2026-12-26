@@ -18,6 +18,17 @@ points, and `routing_edges_static.geom` only from routing nodes. Route output an
 steps must use routing edges/access points, never raw door geometry. Guidance
 images are visual aids, not routing graph vertices or edges.
 
+## Pedestrian position estimation
+
+- Consolidate walking position corrections in one shared estimator. Stop adding
+  corrective rules, hard-coded thresholds, and exceptions for specific turns,
+  doors or recordings. Reproduce the failure and identify the conflicting
+  decision before changing the estimator.
+- Use step length, heading changes and route geometry to estimate motion.
+  Keep door authorization independent. A turn alone cannot confirm passage.
+- Follow the [navigation lab replay protocol](docs/navigation-lab.fa.md)
+  before changing live guidance. Report regressions as well as improvements.
+
 ## Production frontend releases
 
 Fetch and fast-forward to GitHub `main` before preparing a production release.
