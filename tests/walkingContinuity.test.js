@@ -1,4 +1,5 @@
 import { localWalkableGeometry, planWalkingRejoin, normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
+import { STRIDE_MARGIN_M } from '../src/utils/walkingMotion.js';
 import { projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -55,6 +56,7 @@ function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas, 
       now += processingDelay;
       return update();
     },
+    setAreas(areas) { walkableAreas = areas; return update(); },
     wait(ms) { now += ms; return update(); }
   };
 }
@@ -1891,4 +1893,29 @@ test('resuming a translated step cannot spend two strides after a rejected headi
   const from=t.drGeometryPosition;
   step(pocketGround());
   assert.ok(Math.hypot(north(t.drGeometryPosition)-north(from),east(t.drGeometryPosition)-east(from))<=.83);
+});
+
+
+test('a delayed guide follows the measured bend only on a fresh stride with a directional grant', () => {
+  const grant = {doorId:42, accessId:7, fromAreaId:1, toAreaId:2, floor:0, point:[lng,point(5).lat]};
+  const door = {...grant, type:'stepPassDoor', routeM:5/15, segmentId:1, coord:{lat:point(5).lat,lon:lng}};
+  const areas = [[-5,5],[5,20]].map(([a,b],i) => ({
+    type:'Polygon', areaId:i+1, coordinates:[line([[a,-5],[a,15],[b,15],[b,-5],[a,-5]])]
+  }));
+  const snapshot = doors => normalizeWalkableAreas({floor:0,doors,areas});
+  const t = walk({...v19,gps_enabled:false}, [[0],[5],[11,8]], route, snapshot([]), [door]);
+  for (let i=1;i<=7;i++) t.step(i*.7);
+  t.step(5.36,.48,46);
+  t.step(5.78,1.04,53);
+  const held = t.tracker.along;
+  assert.ok(held<5);
+  t.setAreas(snapshot([{...grant,fromAreaId:2,toAreaId:1}]));
+  t.step(6.2,1.6,53);
+  assert.equal(t.tracker.passedDoors,0);
+  t.setAreas(snapshot([grant]));
+  assert.equal(t.tracker.passedDoors,0);
+  assert.equal(t.tracker.along,held);
+  t.step(6.62,2.16,53);
+  assert.equal(t.tracker.passedDoors,1);
+  assert.ok(t.tracker.along>5 && t.tracker.along-held<=.7+STRIDE_MARGIN_M);
 });
