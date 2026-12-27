@@ -1896,6 +1896,22 @@ test('resuming a translated step cannot spend two strides after a rejected headi
 });
 
 
+test('blind progress stays with a measured crossing when the directed endpoint falls short', () => {
+  const t = corridor(true, {...corridorPolicy,gps_enabled:false});
+  for (let i=1; i<=14; i++) t.step(i*.7);
+  const {tracker} = t;
+  tracker.along = 9.25;
+  tracker.routeM = tracker.along/100;
+  tracker.snappedGeo = point(tracker.along);
+  tracker.drGeometryPosition = point(9.35);
+  const before = tracker.along;
+  t.step(10.05);
+  assert.equal(tracker.passedDoors,1);
+  assert.ok(tracker.along>10 && tracker.along-before<=.7+STRIDE_MARGIN_M);
+  t.step(10.75);
+  assert.ok(tracker.along>10.7);
+});
+
 test('a delayed guide follows the measured bend only on a fresh stride with a directional grant', () => {
   const grant = {doorId:42, accessId:7, fromAreaId:1, toAreaId:2, floor:0, point:[lng,point(5).lat]};
   const door = {...grant, type:'stepPassDoor', routeM:5/15, segmentId:1, coord:{lat:point(5).lat,lon:lng}};

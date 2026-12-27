@@ -1176,7 +1176,11 @@ export class NavigationProgressTracker {
       this.estimatedNear=false;
       this.walkIssue = null;
       this.walkDrAt = point.timestamp;
-      this.walkHeading = null;
+      // Following a measured stride already spent its distance. Keep the
+      // observed course for the handoff back to ordinary step acceptance.
+      this.walkHeading = result.guideProjection
+        ? {...nextCourse(this.walkHeading, point.heading, point.timestamp, this.observationNow, policy), pending:0}
+        : null;
       return null;
     }
     return estimate;
@@ -1590,9 +1594,13 @@ export class NavigationProgressTracker {
       this.updateDiscrepancy(measurement, coordinates, this.along, policy);
       return progress;
     }
+    // A small accumulated lag can put the directed endpoint on the wrong
+    // side of a measured crossing. Use only the observed lead within budget.
+    const observed = this.validStride && !this.geometryCorrection && !accepted.turn;
+    const catchUp = observed ? MAX_CATCH_UP_M : (measurement.catchUp ?? 0);
     const constrainedProjection = this.geometrySample && projectPointOnRoute(
       [measurement.lng, measurement.lat], coordinates, {
-        minAlong: previousAlong, maxAlong: previousAlong + accepted.meters + (measurement.catchUp ?? 0), clipToWindow: true
+        minAlong: previousAlong, maxAlong: previousAlong + accepted.meters + catchUp, clipToWindow: true
       });
     if (this.geometrySample && (!constrainedProjection || constrainedProjection.lateralDistanceM > policy.reroute_distance_m)) {
       traceNavigation('dr.gate',{reason:'blind-projection-outside',offset:constrainedProjection?.lateralDistanceM,limit:policy.reroute_distance_m});return unchanged;
@@ -1605,7 +1613,9 @@ export class NavigationProgressTracker {
     const legalDirected = this.geometrySample && !this.geometryCorrection && !measurement.routeConstrained
       && directedPoint && canDisplayWalkableSnap(measurement,
         { lng: directedPoint[0], lat: directedPoint[1] }, walkableAreas);
-    const proposedAlong = legalDirected || !this.geometrySample ? directedAlong : constrainedProjection.alongDistanceM;
+    let proposedAlong = directedAlong;
+    if (this.geometrySample && !legalDirected) proposedAlong = constrainedProjection.alongDistanceM;
+    else if (observed) proposedAlong = Math.max(directedAlong, constrainedProjection.alongDistanceM);
     if (!this.withinLocalLeg(walkableAreas,{routeM:proposedAlong/total})) return unchanged;
     const [proposedPoint] = sliceLineByDistance(coordinates, proposedAlong, proposedAlong);
     if (Array.isArray(walkableAreas) && (!proposedPoint

@@ -21,9 +21,12 @@ const sub = (a,b) => [a[0]-b[0],a[1]-b[1]];
 const dot = (a,b) => a[0]*b[0]+a[1]*b[1];
 const at = (a,b,t) => [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
 const edges = ring => ring.slice(1).map((b,i)=>[ring[i],b]);
+// Squared metres. Independent rounding can separate the two outer
+// edges at a door by less than the precision of the segment tests.
+const edgePrecision = 1e-8;
 const onEdge = (p,a,b) => {
   const d=sub(b,a), q=sub(p,a), len=dot(d,d);
-  return len > 0 && Math.abs(cross(d,q)) <= 1e-6*Math.sqrt(len) && dot(q,d)>=-1e-8 && dot(q,d)<=len+1e-8;
+  return len > 0 && Math.abs(cross(d,q)) <= 1e-6*Math.sqrt(len) && dot(q,d)>=-edgePrecision && dot(q,d)<=len+edgePrecision;
 };
 function insideRing(p,ring) {
   let inside=false;
@@ -149,6 +152,12 @@ function liveDoorBetween(areas, originAreas, destinationAreas, origin, distanceT
   return matches.length === 1 ? matches[0] : null;
 }
 
+function sameBoundary(exit, entry, source, target) {
+  const offset = sub(exit,entry);
+  return dot(offset,offset) <= edgePrecision && insideRing(exit,source[0]) === 0
+    && insideRing(entry,target[0]) === 0 && covers(exit,source) && covers(entry,target);
+}
+
 // Geometric evidence for a motion hypothesis only. No credentials are
 // issued here. The two parts of the step must meet on the same boundary
 // near the route access point, with no uncovered gap or interior hole.
@@ -172,7 +181,11 @@ export function matchesAccessGeometry(from, to, gate, areas) {
     const boundary = at(start,end,t);
     return Math.hypot(...sub(point,boundary)) <= doorToleranceM
       && coveredLine(start,boundary,[source])
-      && targets.some(target => coveredLine(boundary,end,[target]));
+      && targets.some(target => coveredLine(boundary,end,[target]) || cuts(start,end,target).some(u => {
+        if (u<=t) return false;
+        const entry = at(start,end,u);
+        return sameBoundary(boundary,entry,source,target) && coveredLine(entry,end,[target]);
+      }));
   }));
 }
 
@@ -253,7 +266,7 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
         reject('missing-directional-grant'); break;
       }
     }
-    records.set(along,detail);
+    records.set(along,{...detail,coord:step.coord});
     doors.push(along);
   }
   return doors;
@@ -314,11 +327,24 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
     const length=haversineMeters(path[i-1],path[i]);
     if(length<1e-6)continue;
     const ts=polys.flatMap(p=>cuts(a,b,p)).sort((x,y)=>x-y);
+    let exit = null;
     for(let j=1;j<ts.length;j++){
       if(ts[j]-ts[j-1]<1e-9)continue;
       const mid=at(a,b,(ts[j]+ts[j-1])/2);
-      const next=polys.filter(p=>covers(mid,p) && covers(at(a,b,ts[j-1]),p) && covers(at(a,b,ts[j]),p));
-      if(!next.length)return reject('uncovered-interval',{atM:along+ts[j-1]*length});
+      const left = at(a,b,ts[j-1]), right = at(a,b,ts[j]);
+      const next = polys.filter(p=>covers(mid,p) && covers(left,p) && covers(right,p));
+      // Validate both ends of a rounding gap against distinct exterior
+      // edges and require the usual directional authorization below.
+      if (!next.length) {
+        const offset = sub(right,left);
+        if (!owners || exit || !scope || to<=from || dot(offset,offset)>edgePrecision || j===ts.length-1)
+          return reject('uncovered-interval',{atM:along+ts[j-1]*length});
+        exit = left;
+        continue;
+      }
+      if (exit && (owners.some(p=>next.includes(p))
+        || !owners.some(source=>next.some(target=>sameBoundary(exit,left,source,target)))))
+        return reject('uncovered-interval',{atM:along+ts[j-1]*length});
       const compatible=owners?.filter(p=>next.includes(p));
       if((owners&&!compatible.length) || (!owners && ambiguousStart)){
         const crossing = along+ts[j-1]*length;
@@ -326,7 +352,7 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
         const live = useLivePassages
           && liveDoorBetween(areas, from <= to ? previous : next, from <= to ? next : previous,
             origin, point => Math.hypot(...sub(point, at(a,b,ts[j-1]))),
-            (source, target) => covers(at(a,b,ts[j-1]),source) && covers(at(a,b,ts[j-1]),target));
+            (source, target) => exit ? sameBoundary(exit,left,source,target) : covers(left,source) && covers(left,target));
         if(!live && !permitsTransition(doors,coordinates,areas,from,to,crossing,previous,next,usedDoors))
           return reject('no-certified-door',{atM:crossing,
             fromIds:previous.map(p=>areaIds.get(p)),toIds:next.map(p=>areaIds.get(p))});
@@ -335,7 +361,9 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
         if(door!==undefined)usedDoors.add(door);
       }
       owners=compatible?.length ? compatible : next;
+      exit = null;
     }
+    if (exit) return reject('uncovered-interval');
     along+=length;
   }
   if (snapshots.has(areas) && doors.some(d=>d>start+doorToleranceM && d<end-doorToleranceM && !usedDoors.has(d)))
@@ -398,7 +426,14 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
     return decision('live-door-crossing',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
   }
   const window = policy?.route_window_m ?? 3;
-  const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-window),maxAlong:along+window,clipToWindow:true});
+  // At a bend the nearest projection of the source can already lie on
+  // the outgoing leg. Start a measured crossing on its actual side.
+  const scope = credentials.get(doors);
+  const pending = scope?.records.get(doors[0]);
+  const entering = pending && scope.areas===areas && scope.coordinates===coordinates
+    && raw.trusted && !raw.bridged && plausible(target) && matchesAccessGeometry(previous,raw,pending,areas);
+  const maxAlong = entering ? Math.min(along+window,doors[0]) : along+window;
+  const route=projectPointOnRoute(from,coordinates,{minAlong:Math.max(0,along-window),maxAlong,clipToWindow:true});
   // In a live walk, charge the step for distance along the certified
   // route. Lateral measurement error is bounded separately by the policy.
   const match = policy && areas && raw.trusted && !raw.bridged && plausible(target);
