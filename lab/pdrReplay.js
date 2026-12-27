@@ -1,3 +1,4 @@
+import { createLandmarkPdr } from './landmarkPdr.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { getNavigationOptions, getNavigationPolicy, getRuntimeCapabilities, getWalkSpeedMps,
   setNavigationPolicy } from '../src/services/navigationPolicy.js';
@@ -54,6 +55,7 @@ function blindTracker(route, floor, policy, origin) {
 
 function estimate(tape, route, floor, policy, model) {
   const filter = new ParticlePdr(route,floor,policy,model);
+  const updateHybrid = createLandmarkPdr(route,policy,filter.model);
   const blind = blindTracker(route,floor,policy,filter.marker);
   const geometry = new Map(), rows = [];
   const origin = xy(filter.marker);
@@ -75,6 +77,7 @@ function estimate(tape, route, floor, policy, model) {
     if (snapshot && !geometry.has(key)) geometry.set(key,restoreSnapshot(snapshot,tape.layouts));
     const areas = geometry.get(key) ?? null;
     const source = snapshot?.source ?? 'missing';
+    const hybrid = updateHybrid(step);
     if (step.heading === null) {
       rows.push({...step,source, skipped:true});
       continue;
@@ -86,7 +89,7 @@ function estimate(tape, route, floor, policy, model) {
     // Keep particle.marker and particle.passed as the existing constrained
     // guide output. The independent location has no authorization state.
     const {estimate, ...particle} = filter.step({...step,areas});
-    rows.push({...step,source,raw:{marker,spreadM},tracker,estimate,particle});
+    rows.push({...step,source,raw:{marker,spreadM},tracker,estimate,particle,hybrid});
   }
   return {rows,model:filter.model};
 }
@@ -120,7 +123,7 @@ function evaluate(tape, experiment, route) {
   for (const row of rows) {
     const person = tape.frames[row.frame-1].person;
     const previous = tape.frames[row.frame-2]?.person;
-    for (const key of ['raw','tracker','estimate','particle']) {
+    for (const key of ['raw','tracker','estimate','particle','hybrid']) {
       row[key].errorM = validPoint(person) ? haversineMeters(person,row[key].marker) : null;
     }
     if (validPoint(previous) && validPoint(person) && haversineMeters(previous,person) > 0) {
@@ -140,7 +143,7 @@ function evaluate(tape, experiment, route) {
     blocked:rows.filter(r=>r.particle.state === 'blocked').length,
     uncertain:rows.filter(r=>r.particle.state === 'uncertain').length,
     missingGeometry:rows.filter(r=>r.particle.state === 'no-geometry').length};
-  for (const key of ['raw','tracker','estimate','particle']) summary[key] = score(rows,key,route.coordinates[0]);
+  for (const key of ['raw','tracker','estimate','particle','hybrid']) summary[key] = score(rows,key,route.coordinates[0]);
   return {experiment:'pdr',frames:tape.frames.length,summary,...experiment};
 }
 
