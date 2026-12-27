@@ -6,7 +6,8 @@ import { FORMAT } from './tape.js';
 // Replay and the live lab share one interpretation of the step clock.
 export const validPoint = p => Array.isArray(p) && validGeo({lng:p[0],lat:p[1]});
 export function sameTrip(first, frame) {
-  return (frame === first || !frame.start) && frame.context === first.context &&
+  const resumed = frame.start?.display?.reason === 'resume';
+  return (frame === first || !frame.start || resumed) && frame.context === first.context &&
     frame.route === first.route && frame.settings === first.settings && frame.floor === first.floor &&
     ['walk','walking'].includes(frame.mode) && Number.isFinite(frame.now);
 }
@@ -40,6 +41,9 @@ export function createStepReader(policy) {
   let distance = 0, lastAt = -Infinity;
   return (frame, number) => {
     const walk = frame.gpsWalk;
+    // Resuming can restart the pedometer before the first timestamped step.
+    // Preserve the step clock so an old observation cannot be counted twice.
+    if (frame.start?.display?.reason === 'resume' && walk?.distance === 0) distance = 0;
     const dr = walk ? walk.dr : frame.measurement;
     if (!walk && dr?.source !== 'dead_reckoning') return null;
     const timestamp = walk ? walk.stepTimestamp : dr.timestamp;

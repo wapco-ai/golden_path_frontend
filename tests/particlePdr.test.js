@@ -62,6 +62,22 @@ test('reproducible, step-only and GPS-wrapper recordings give the same estimates
   assert.ok(a.rows.every(r=>r.particle.spreadM>=0 && r.particle.ess>0));
 });
 
+test('resuming a walk resets only the step counter and preserves ordered crossings',()=>{
+  const tape = recording();
+  const reference = comparePdr(tape,model);
+  const resume = structuredClone(tape.frames[9]);
+  resume.start = {display:{reason:'resume'}};
+  resume.gpsWalk = {distance:0,stepTimestamp:null,dr:null};
+  for (const [i,frame] of tape.frames.slice(10).entries()) frame.gpsWalk.distance = (i+1)*step;
+  tape.frames.splice(10,0,resume);
+  const result = comparePdr(tape,model);
+  assert.equal(result.summary.steps,reference.summary.steps);
+  assert.deepEqual(result.rows.map(r=>r.particle.passed),reference.rows.map(r=>r.particle.passed));
+  assert.equal(result.rows[9].frame,12);
+  resume.start = {};
+  assert.throws(()=>comparePdr(tape,model));
+});
+
 test('scoring only sees the reference after estimation, ignoring GPS fixes and stored decisions',()=>{
   const t=recording();
   const a=comparePdr(t,model);
@@ -263,6 +279,20 @@ test('a physical door hypothesis requires the correct shared boundary and access
   const gap=structuredClone(areas);
   gap[1].coordinates=[rect(-6,5.1,6,20)];
   assert.equal(matchesAccessGeometry(from,to,gate,normalizeWalkableAreas({floor:0,areas:gap})),false);
+});
+
+test('rounding at an access point preserves motion but still requires a current grant',()=>{
+  const tape = recording();
+  tape.layouts[0][1].coordinates = [rect(-6,5.00003,6,20)];
+  tape.frames.slice(6,10).forEach(f=>f.snapshot=1);
+  const result = comparePdr(tape,model);
+  assert.ok(result.rows.slice(0,9).every(r=>r.tracker.passed===0 && r.particle.passed===0));
+  assert.equal(result.summary.tracker.passes,1);
+  assert.equal(result.summary.particle.passes,1);
+  tape.layouts[0][1].coordinates = [rect(-6,5.01,6,20)];
+  const gap = comparePdr(tape,model);
+  assert.equal(gap.summary.tracker.passes,0);
+  assert.equal(gap.summary.particle.passes,0);
 });
 
 test('a stride spanning a bend only crosses with the current directional grant', () => {

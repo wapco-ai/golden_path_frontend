@@ -297,7 +297,8 @@ setInterval(() => {
   previous = time;
   if (document.hidden || !child()) return;
   if (value('mode') === 'drift') driftAt = Math.min(getLineDistanceMeters(line), driftAt + num('speed') * elapsed / 1000);
-  if (playing && time >= nextStep) {
+  if (playing && time >= nextStep && find('.routing-page')?.dataset.navigationMode === 'live'
+    && !find('.nav-decision')) {
     step();
     nextStep = time + num('stride') * 1000 / num('speed');
   }
