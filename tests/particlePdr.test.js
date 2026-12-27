@@ -56,6 +56,8 @@ test('reproducible, step-only and GPS-wrapper recordings give the same estimates
   assert.deepEqual(a,comparePdr({replay:tape},model));
   assert.deepEqual(a,comparePdr(recording(true),model));
   assert.equal(a.summary.particle.passes,1);
+  assert.equal(a.summary.guide.passes,1);
+  assert.equal(a.rows.find(row=>row.guide.passed).frame,9);
   assert.equal(a.summary.steps,17);
   assert.ok(a.summary.particle.maxJumpM<=step+STRIDE_MARGIN_M);
   assert.ok(a.summary.particle.p95M<step);
@@ -122,6 +124,9 @@ test('access is evaluated against the current snapshot, including revocation and
     if (change==='denied') t.routes[0].doorPassages[0].authorized=false;
     const r=comparePdr(t,model);
     assert.equal(r.summary.particle.passes,0,change);
+    assert.equal(r.summary.guide.passes,0,change);
+    assert.ok(r.rows.every(x=>x.guide.marker[1]<=point(5)[1]),change);
+    assert.ok(r.rows.at(-1).hybrid.marker[1]>point(5)[1],change);
     assert.ok(r.rows.every(x=>x.particle.marker[1]<=point(5)[1]),change);
   }
 });
@@ -176,6 +181,8 @@ test('a later live grant cannot conceal an earlier hold or trigger a jump',()=>{
   const t=recording();
   t.frames.slice(5,13).forEach(f=>f.snapshot=1);
   const r=comparePdr(t,model);
+  // The EKF crossed while access was revoked. A later grant is not evidence.
+  assert.equal(r.summary.guide.passes,0);
   const loss=r.summary.firstLoss;
   assert.ok(loss.frame<=13);
   assert.equal(loss.nextDoorId,gate.doorId);
@@ -189,6 +196,13 @@ test('startup steps survive missing geometry and the marker catches up within th
   t.frames.slice(0,5).forEach(f=>f.snapshot=null);
   const r=comparePdr(t,model);
   assert.deepEqual(r.summary.geometryReturns,[{frame:6,steps:4,reconciled:4}]);
+  // The physical crossing precedes the delayed guide. Both must be authorized.
+  assert.equal(r.summary.guide.passes,1);
+  assert.ok(r.rows.find(row=>row.guide.passed).frame > 9);
+  assert.ok(r.summary.guide.maxJumpM <= step+STRIDE_MARGIN_M+1e-8);
+  const revoked = structuredClone(t);
+  revoked.frames.slice(9).forEach(f=>f.snapshot=1);
+  assert.equal(comparePdr(revoked,model).summary.guide.passes,0);
   let last=point(0), spread=0;
   for (const row of r.rows) {
     const {particle, raw}=row;
@@ -267,6 +281,7 @@ test('motion still has an uncertainty estimate during a gap and cannot create a 
   assert.ok(r.rows.at(-1).estimate.marker[1]>point(5)[1]);
   assert.ok(r.summary.estimate.maxJumpM<=step+STRIDE_MARGIN_M);
   assert.equal(r.summary.particle.passes,0);
+  assert.equal(r.summary.guide.passes,0);
 });
 
 test('a physical door hypothesis requires the correct shared boundary and access location',()=>{
@@ -314,11 +329,15 @@ test('a stride spanning a bend only crosses with the current directional grant',
     const open = comparePdr(tape,model);
     assert.equal(open.summary.steps,17);
     assert.equal(open.summary.particle.passes,1);
+    assert.equal(open.summary.guide.passes,1);
+    assert.ok(open.summary.guide.maxJumpM <= step+STRIDE_MARGIN_M);
     assert.ok(open.summary.particle.maxJumpM <= step+STRIDE_MARGIN_M);
     assert.ok(haversineMeters(open.rows.at(-1).particle.marker,at(17*step)) < step);
     for (const f of tape.frames.slice(8)) f.snapshot = 1;
     const closed = comparePdr(tape,model);
     assert.equal(closed.summary.particle.passes,0);
+    assert.equal(closed.summary.guide.passes,0);
+    assert.deepEqual(closed.rows.map(r=>r.hybrid),open.rows.map(r=>r.hybrid));
     assert.deepEqual(closed.rows.map(r=>r.estimate),open.rows.map(r=>r.estimate));
   }
 });
