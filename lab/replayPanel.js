@@ -43,13 +43,14 @@ export function installReplayPanel(getTape) {
     };
     if (data.experiment === 'pdr') {
       const summary = data.summary;
-      row('بدون GPS','قدم خام','موتور فعلی','فیلتر ذره‌ای');
+      row('بدون GPS','قدم خام','موتور فعلی','فیلتر ذره‌ای','موقعیت فرد با EKF و پیچ‌ها');
       for (const [key,label] of Object.entries({
         p95M:'صدک ۹۵ خطا (متر)', maxErrorM:'بیشترین خطا (متر)', finalErrorM:'خطای آخرین قدم (متر)',
         maxJumpM:'بیشترین جابه‌جایی در یک قدم (متر)', longestHoldSteps:'بیشترین قدم متوالی با مارکر ثابت',
         passes:'عبور تخمینی از درهای مسیر'
       })) {
-        row(label,number(summary.raw[key]),number(summary.tracker[key]),number(summary.particle[key]));
+        row(label,number(summary.raw[key]),number(summary.tracker[key]),number(summary.particle[key]),
+          key === 'passes' ? '—' : number(summary.hybrid[key]));
       }
       status('آزمایش از مبدأ مسیر با '+number(summary.steps)+' قدم معتبر و '+number(summary.skipped)+
         ' قدم حذف‌شده. فیلتر در '+number(summary.blocked)+' قدم راه مجاز پیدا نکرد. '+
