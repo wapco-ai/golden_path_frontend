@@ -32,8 +32,8 @@ function corners(points, stride, tolerance) {
 
 // EKF state: east, north, stride multiplier, additive compass correction.
 // Heading is the measured input plus the bias, not another independent state.
-export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS) {
-  const [lng,lat] = route.coordinates[0];
+export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS, start=route.coordinates[0]) {
+  const [lng,lat] = start;
   const north = EARTH_RADIUS_METERS*rad, east = north*Math.cos(lat*rad);
   const points = route.coordinates.map(([x,y]) => [(x-lng)*east,(y-lat)*north]);
   const sigma = model.headingSigmaDeg*rad, scaleNoise = model.strideSigmaFraction;

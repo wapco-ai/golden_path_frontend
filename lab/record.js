@@ -1,3 +1,4 @@
+import { createEkfNavigation } from './ekfNavigation.js';
 import { observePdr } from './livePdr.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { describeWalkableSnapshot } from '../src/utils/walkableDr.js';
@@ -100,15 +101,18 @@ export function createRecorder() {
 }
 
 // Installed only in the isolated development iframe, before React mounts.
-export function attachRecorder(lab, {pdr = false, createWorker} = {}) {
+export function attachRecorder(lab, {pdr = false, ekf = false, createWorker} = {}) {
   const recorder=createRecorder();
   const proto=NavigationProgressTracker.prototype;
   const update=proto.update, dismiss=proto.dismissArrival;
   lab.recording=recorder.tape;
-  let live;
+  let live, navigate;
   if (pdr) {
     lab.livePdr = {submitted:0, rows:[]};
-    live = observePdr(recorder.tape, lab.livePdr, createWorker);
+    if (ekf) {
+      recorder.tape.engine = 'ekf';
+      navigate = createEkfNavigation(lab.livePdr);
+    } else live = observePdr(recorder.tape, lab.livePdr, createWorker);
   }
   const dismissed=new WeakSet();
   proto.dismissArrival=function() {
@@ -117,7 +121,8 @@ export function attachRecorder(lab, {pdr = false, createWorker} = {}) {
   };
   proto.update=function(input) {
     const at=recorder.tape.frames.length;
-    const result=recorder.record(this,input,lab.person(),()=>update.call(this,input));
+    const result=recorder.record(this,input,lab.person(),()=>
+      navigate?.(this,input,at+1) ?? update.call(this,input));
     live?.observe();
     if (dismissed.delete(this) && recorder.tape.frames[at]) recorder.tape.frames[at].dismiss=true;
     return result;

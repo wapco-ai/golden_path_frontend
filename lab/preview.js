@@ -114,8 +114,9 @@ async function mount() {
     lab.routeChanged(s.routeGeo, mode === 'live' || mode === 'paused' || startFix);
   });
   const { attachRecorder } = await import('./record.js');
-  const pdr = new URLSearchParams(parent.location.search).get('pdr') === '1';
-  const detach = attachRecorder(lab, {pdr});
+  const params = new URLSearchParams(parent.location.search);
+  const pdr = params.get('pdr') === '1';
+  const detach = attachRecorder(lab, {pdr, ekf:pdr && params.get('ekf') === '1'});
   window.addEventListener('pagehide', event => {
     if (!event.persisted) detach();
   });

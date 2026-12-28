@@ -9,10 +9,10 @@ import { ambiguousRejoin, certifiedRouteDoors, crossedDoor, describeWalkableSnap
 const geo = ([lng,lat]) => ({lng,lat});
 
 // The guide consumes the independent estimate. A hold never changes the EKF.
-export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAULTS) {
+export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAULTS, initial = {}) {
   const {coordinates, doorPassages} = route;
-  let along = 0, passed = 0, marker = coordinates[0];
-  let person = marker, observed = 0;
+  let {along = 0, passed = 0, marker = coordinates[0]} = initial;
+  let person = initial.person ?? marker, observed = passed;
   const reading = state => ({state, marker, along, passed});
 
   let detour = false, requested = false, outside = null;
