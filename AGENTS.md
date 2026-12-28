@@ -88,3 +88,14 @@ Follow the [production release guide](docs/frontend-production-release.md).
 - Report remaining risks.
 - Report blockers briefly.
 - Respond in Persian.
+
+
+## WAPCO Local Workspace and Disk Safety
+
+- On the owner's Windows machine the canonical checkout is `D:\pwaDevelope\haram_routing\golden_path_backend` (origin: `https://github.com/wapco-ai/golden_path_frontend.git`). Before any write, verify the Git top-level path, origin, branch, HEAD, and working-tree status. If the path or runtime mapping is uncertain, stop rather than edit another checkout. A separately authorized cloud task must use its declared checkout.
+- Never create task files on drive C:, including scratch files, logs, downloads, caches, builds, backups, clones, or worktrees. Use `D:\.codex` for task-scoped scratch and caches outside the repository; keep necessary project-owned generated files in the existing authorized D: checkout. Do not change global app data or system settings.
+- Use the existing source and dependency setup. Do not create parallel repositories, full-directory backups, duplicate dependencies or extra worktrees without explicit approval. Preserve existing dirty/untracked changes and never overwrite unrelated work.
+- Check free space and expected storage before installs, builds, downloads or tests. Redirect process-level temporary/cache/output paths to D: as applicable (TEMP, TMP, npm_config_cache, PIP_CACHE_DIR, COMPOSER_CACHE_DIR, PLAYWRIGHT_BROWSERS_PATH). If a tool cannot avoid writing to C:, stop and use an authorized alternative.
+- Track only task-created artifacts. On completion remove unnecessary artifacts created by that task after verifying their exact paths; never follow junctions or remove pre-existing files, data, secrets, backups or unrelated caches without authorization. Keep necessary evidence and deliverables on D: only. Do not create another documentation tree.
+- For a bug, reproduce the original failure, fix only the confirmed cause, run the focused regression and affected existing behavior checks, and broaden testing only when shared behavior or mandatory CI requires it. Record the tested revision, passing/failing/not-run checks and blockers; test the actual user entry point when available.
+- Final report: verified source path/branch, changed files, test results, artifacts retained/removed, and disk impact. No push to main, merge, deployment, or unapproved business/UI changes.
