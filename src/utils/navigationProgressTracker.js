@@ -333,6 +333,19 @@ export class NavigationProgressTracker {
     return { nextStep, arrived: false };
   }
 
+  resumeDoors(ordered, context, walking, segment, floor) {
+    if (this.resumeHistory) {
+      const history = this.resumeHistory;
+      this.resumeHistory = null;
+      if (walking && context && context === history.context && this.observationFloor === history.floor
+        && ordered.length === history.sequence.length && ordered.every((d,i)=>doorIdentity(d) === history.sequence[i])
+        && Number.isFinite(this.initialRouteM) && ordered[history.count-1]?.routeM <= this.initialRouteM + .001) {
+        this.passedDoors = history.count;
+        traceNavigation('door.resumed',{count:this.passedDoors,segment,floor});
+      }
+    }
+  }
+
   updateObservation({ measurement, gpsWalk, steps, routeSteps, doorPassages, currentStep, coordinates, total, context, mode, floor, walkableAreas, now = Date.now() }) {
     const policy = getNavigationPolicy();
     const blind = !policy.gps_enabled;
@@ -383,16 +396,7 @@ export class NavigationProgressTracker {
     // graph-derived passage list when the server provides it.
     const ordered = (Array.isArray(doorPassages) ? doorPassages : events)
       .filter(s=>s.type==='stepPassDoor' && s.segmentId===segment);
-    if (this.resumeHistory) {
-      const history = this.resumeHistory;
-      this.resumeHistory = null;
-      if (walking && context && context === history.context && this.observationFloor === history.floor
-        && ordered.length === history.sequence.length && ordered.every((d,i)=>doorIdentity(d) === history.sequence[i])
-        && Number.isFinite(this.initialRouteM) && ordered[history.count-1]?.routeM <= this.initialRouteM + .001) {
-        this.passedDoors = history.count;
-        traceNavigation('door.resumed',{count:this.passedDoors,segment,floor});
-      }
-    }
+    this.resumeDoors(ordered, context, walking, segment, floor);
     this.routeDoors = ordered;
     this.pendingDoor = walking && walkableAreas !== undefined ? ordered[this.passedDoors] : null;
     const doors = certifiedRouteDoors(this.pendingDoor ? ordered : [], coordinates, segment, floor,

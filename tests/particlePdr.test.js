@@ -406,3 +406,28 @@ test('EKF checks the explicit offline flag on leased grants', () => {
     assert.equal(comparePdr(tape,model).summary.guide.passes,offline ? 1 : 0);
   }
 });
+
+test('live guide follows corrected stride and compass bias across successive turns',()=>{
+  const length=21, actual=.75, bias=5;
+  const path={coordinates:[point(0),point(length),point(length,length),
+    point(2*length,length),point(2*length,2*length),point(3*length,2*length)],doorPassages:[]};
+  const geometry=normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-10,-10,60,80)]}
+  ]});
+  const estimate=createLandmarkPdr(path,policy), update=createLandmarkGuide(path,0,policy);
+  let pose, guide, count=0;
+  const matches=[];
+  for(const direction of [0,90,0,90,0]) {
+    for(let i=0;i<length/actual;i++) {
+      const sample={timestamp:100000+count++*600,stride:step,heading:direction+bias};
+      pose=estimate(sample);
+      if (pose.landmark!==null) matches.push(pose.landmark);
+      guide=update(sample,pose,geometry);
+      assert.notEqual(guide.state,'reroute');
+    }
+  }
+  assert.deepEqual(matches,[1,2,3,4]);
+  assert.ok(Math.abs(pose.strideM-actual)<Math.abs(step-actual));
+  assert.ok(Math.abs(pose.headingCorrectionDeg+bias)<bias);
+  assert.ok(haversineMeters(guide.marker,path.coordinates.at(-1))<step);
+});

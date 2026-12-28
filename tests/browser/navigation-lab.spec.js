@@ -239,3 +239,44 @@ test('GPS far outside known coverage is checked before storing an origin', async
   await app.locator('.map-gps-button').click();
   await expect(app.locator('.map-marker-origin')).toBeVisible();
 });
+
+test('EKF controls walking progress and requests a new route after a sustained detour', async ({page}) => {
+  await page.route('**/api/v1/routing/walkable-areas?*', route => {
+    const query = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: {
+      floor: Number(query.get('floor')), gender: query.get('gender'), snapshot: query.get('snapshot'),
+      areas: [{ type:'Polygon',areaId:1,coordinates:[[
+        [59.58,36.25],[59.70,36.25],[59.70,36.35],[59.58,36.35],[59.58,36.25]
+      ]] }]
+    } });
+  });
+  await serveStraightRoute(page);
+  await page.goto('/navigation-lab.html?pdr=1&ekf=1');
+  await startWalk(page);
+  await page.click('[data-preset="lost"]');
+  await page.fill('#speed','2');
+  await page.click('#play');
+  await expect.poll(async()=>Number(await page.textContent('#along'))).toBeGreaterThan(2);
+  await page.selectOption('#direction','free');
+  await page.fill('#angle','90');
+  const request = await page.waitForRequest('**/api/v1/routing/route',{timeout:25000});
+  await page.click('#play');
+  const {origin} = request.postDataJSON();
+  expect(origin.lon).toBeGreaterThan(59.6151);
+  await expect.poll(()=>page.evaluate(()=>window.navigationLab.recording.routes.length)).toBe(2);
+  await page.selectOption('#direction','path');
+  await page.click('#play');
+  await expect.poll(()=>page.evaluate(()=>window.navigationLab.recording.frames.at(-1)?.expected.along),{timeout:15000}).toBeGreaterThan(2);
+  await page.click('#play');
+  await expect.poll(()=>page.evaluate(()=>window.navigationLab.livePdr.rows.at(-1)?.guide?.state)).toBe('tracked');
+  const result = await page.evaluate(async()=>{
+    const {replay} = await import('/lab/replay.js');
+    const tape = window.navigationLab.recording;
+    const reroute = tape.frames.find(f=>f.expected.decision==='reroute');
+    return {engine:tape.engine,origin:reroute.expected.origin, mismatches:replay(tape).mismatches};
+  });
+  expect(result.engine).toBe('ekf');
+  expect(result.origin[0]).toBeCloseTo(origin.lon,6);
+  expect(result.mismatches).toBe(0);
+  await expect(page.locator('#requests')).toHaveText('۱');
+});

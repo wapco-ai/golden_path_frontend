@@ -1849,6 +1849,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const coordinates = activeRouteCoordinates(result.geo, result.steps[0]);
       const snapshot = walkableTrip.current?.read(sessionFloor, gender, routeGeo);
       const areas = snapshot?.live ? snapshot.areas : null;
+      if (estimated && episode.requiresReview) {
+        traceNavigation('reroute.rejected',{reason:'unverified-crossing'});
+        return;
+      }
       if (estimated && episode.viaDoor && tracker.departureDoor?.areas !== areas) {
         traceNavigation('reroute.rejected',{reason:'door-snapshot-changed'});
         return;
