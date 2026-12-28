@@ -26,7 +26,7 @@ export function observePdr(tape, report, createWorker = () =>
           if (data.error) return stop(data.error);
           report.rows.push(data);
         };
-        worker.postMessage({route, floor, policy});
+        worker.postMessage({route, floor, policy, options:settings.options});
       } else if (!sameTrip(tape.frames[0],frame)) {
         return stop('مسیر، طبقه یا تنظیمات در طول آزمایش تغییر کرد.');
       }
