@@ -57,7 +57,7 @@ function blindTracker(route, floor, policy, origin) {
 function estimate(tape, route, floor, policy, model) {
   const filter = new ParticlePdr(route,floor,policy,model);
   const updateHybrid = createLandmarkPdr(route,policy,filter.model);
-  const updateGuide = createLandmarkGuide(route,floor,policy);
+  const updateGuide = createLandmarkGuide(route,floor,policy,getNavigationOptions());
   const blind = blindTracker(route,floor,policy,filter.marker);
   const geometry = new Map(), rows = [];
   const origin = xy(filter.marker);
@@ -148,6 +148,10 @@ function evaluate(tape, experiment, route) {
     uncertain:rows.filter(r=>r.particle.state === 'uncertain').length,
     missingGeometry:rows.filter(r=>r.particle.state === 'no-geometry').length};
   for (const key of outputs) summary[key] = score(rows,key,route.coordinates[0]);
+  summary.guide.reroutes = rows.filter(row => row.guide.state === 'reroute').map(row => row.frame);
+  summary.guide.rejoins = rows.filter(row => row.guide.state === 'rejoined').map(row => row.frame);
+  summary.guide.alternateDoors = rows.filter(row => row.guide.state === 'alternate-door')
+    .map(({frame,guide}) => ({frame,doorId:guide.doorId,accessId:guide.accessId}));
   return {experiment:'pdr',frames:tape.frames.length,summary,...experiment};
 }
 

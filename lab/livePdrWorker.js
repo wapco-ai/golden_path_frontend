@@ -9,7 +9,7 @@ self.onmessage = ({data}) => {
     if (data.route) {
       filter = new ParticlePdr(data.route, data.floor, data.policy);
       updateHybrid = createLandmarkPdr(data.route,data.policy,filter.model);
-      updateGuide = createLandmarkGuide(data.route,data.floor,data.policy);
+      updateGuide = createLandmarkGuide(data.route,data.floor,data.policy,data.options);
       return;
     }
     const {step, snapshot} = data;
