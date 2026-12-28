@@ -240,3 +240,69 @@ test('a failed live filter cannot interrupt the original tracker or its recordin
   } finally { undo(); }
   assert.equal(replay(copy(lab.recording)).mismatches,0);
 });
+
+test('live EKF uses only new steps, preserves verified doors on resume and replays the marker',()=>{
+  const lab={person:()=>xy(30,30)};
+  const detach=attachRecorder(lab,{pdr:true,ekf:true});
+  try {
+    const tracker=new NavigationProgressTracker(), walkableAreas=ground();
+    const input={coordinates:[xy(0,0),xy(0,20)], doorPassages:[door], walkableAreas,
+      steps:[{type:'stepStart',floor:0,segmentId:0},door,{type:'stepArriveDestination',floor:0,routeM:1}],
+      mode:'walk',floor:0,context:'lab',currentStep:0};
+    function advance(i) {
+      const now=100000+i*600;
+      const progress=tracker.update({...input,now,gpsWalk:{distance:i*.7,stepTimestamp:now,
+        dr:{trusted:true,timestamp:now,heading:0}}});
+      input.currentStep=progress.nextStep;
+      return progress;
+    }
+    for(let i=0;i<=15;i++) advance(i);
+    assert.equal(tracker.passedDoors,1);
+    assert.ok(Math.abs(tracker.along-10.5)<.01);
+    tracker.reset(tracker.routeM,10.5,true);
+    tracker.walkDistance=10.5;
+    advance(15);
+    assert.equal(tracker.passedDoors,1);
+    for(let i=16;i<=27;i++) advance(i);
+    assert.equal(advance(27).askArrival,true);
+    tracker.dismissArrival();
+    assert.equal(advance(27).askArrival,false);
+    assert.equal(lab.livePdr.rows.length,27);
+    assert.deepEqual(lab.recording.frames.at(-1).expected.marker,lab.livePdr.rows.at(-1).guide.marker);
+    tracker.reset(tracker.routeM,27*.7,true);
+    tracker.walkDistance=27*.7;
+    input.doorPassages=[{...door,accessId:99}];
+    advance(27);
+    assert.equal(tracker.passedDoors,0);
+  } finally { detach(); }
+  assert.equal(replay(lab.recording).mismatches,0);
+});
+
+test('live detour keeps the authorized marker separate from a reroute across a closed boundary',()=>{
+  const alternate={...grants[0],doorId:51,accessId:52,point:xy(3,0),toAreaId:3};
+  const areas=[{type:'Polygon',areaId:1,coordinates:[rect(-3,-3,3,7)]},
+    {type:'Polygon',areaId:3,coordinates:[rect(3,-3,55,7)]}];
+  for (const allowed of [true,false]) {
+    const lab={person:()=>null}, detach=attachRecorder(lab,{pdr:true,ekf:true});
+    try {
+      const tracker=new NavigationProgressTracker();
+      const input={coordinates:[xy(0,0),xy(0,20)],doorPassages:[door],
+        steps:[{type:'stepStart',floor:0,segmentId:0}],currentStep:0,mode:'walk',floor:0,context:'lab',
+        walkableAreas:normalizeWalkableAreas({floor:0,areas,doors:allowed?[alternate]:[]})};
+      const requests=[];
+      for(let i=0;i<60;i++) {
+        const now=100000+i*600;
+        const {drReroute}=tracker.update({...input,now,measurement:{timestamp:now,heading:90,
+          source:'dead_reckoning',distanceSinceAnchor:i*.7,positionTimestamp:now,trusted:true}});
+        if(drReroute) requests.push(drReroute);
+      }
+      assert.equal(requests.length,1);
+      assert.equal(tracker.drDeparture.requiresReview,!allowed);
+      assert.equal(tracker.display.geo.lng>xy(3,0)[0],allowed);
+      assert.equal(tracker.passedDoors,0);
+      assert.equal(tracker.pendingDoor.accessId,door.accessId);
+      assert.equal(lab.livePdr.rows.some(r=>r.guide?.accessId===52),allowed);
+    } finally { detach(); }
+    assert.equal(replay(lab.recording).mismatches,0);
+  }
+});

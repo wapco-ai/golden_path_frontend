@@ -21,24 +21,28 @@ export function prepare(tape) {
   const route = tape.routes[first.route];
   const settings = tape.settings[first.settings];
   const singleTrip = tape.frames.every(frame => sameTrip(first,frame));
-  if (!singleTrip || !Number.isInteger(first.floor) || !route?.steps?.length ||
+  return {route:walkingRoute(route,first.floor,singleTrip), settings, floor:first.floor};
+}
+
+export function walkingRoute(route, floor, singleTrip = true) {
+  if (!singleTrip || !Number.isInteger(floor) || !route?.steps?.length ||
       !route.coordinates?.every(validPoint) || !getLineDistanceMeters(route.coordinates) ||
       route.steps.some(s => s.type === 'stepChangeFloor' || s.type === 'stepUseStairs')) {
     throw Error('آزمایش قدم‌ها به یک مسیر پیادهٔ تک‌طبقه با تنظیمات ثابت نیاز دارد.');
   }
   const passages = route.doorPassages ?? (route.routeSteps ?? route.steps)
     .map(step => step.routeStep ?? step).filter(step => step.type === 'stepPassDoor');
-  if (passages.some((gate,index) => gate.floor !== first.floor || gate.segmentId !== passages[0].segmentId ||
+  if (passages.some((gate,index) => gate.floor !== floor || gate.segmentId !== passages[0].segmentId ||
       !Number.isFinite(gate.routeM) || (index && gate.routeM <= passages[index-1].routeM))) {
     throw Error('ترتیب یا طبقهٔ درهای مسیر معتبر نیست.');
   }
-  return {route: {...route,doorPassages:passages}, settings, floor:first.floor};
+  return {...route,doorPassages:passages};
 }
 
 // A recording can contain repeated timer updates, GPS fixes, post-correction
 // coordinates and reference positions. Only consume new pedometer observations.
-export function createStepReader(policy) {
-  let distance = 0, lastAt = -Infinity;
+export function createStepReader(policy, baseline) {
+  let distance = baseline?.distance ?? 0, lastAt = baseline?.timestamp ?? -Infinity;
   return (frame, number) => {
     const walk = frame.gpsWalk;
     // Resuming can restart the pedometer before the first timestamped step.
@@ -50,7 +54,12 @@ export function createStepReader(policy) {
     const metres = walk ? walk.distance : dr.distanceSinceAnchor;
     if (!Number.isFinite(timestamp) || timestamp <= lastAt || !Number.isFinite(metres)) return null;
     lastAt = timestamp;
-    if (metres < distance) throw Error('شمارندهٔ قدم در طول سفر بازنشانی شده است.');
+    if (metres < distance) {
+      if (!baseline) throw Error('شمارندهٔ قدم در طول سفر بازنشانی شده است.');
+      // A restarted live pedometer provides a baseline, never a stride.
+      distance = metres;
+      return null;
+    }
     const stride = metres-distance;
     distance = metres;
     if (!stride) return null;

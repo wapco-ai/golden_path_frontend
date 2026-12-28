@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createLandmarkGuide } from '../lab/landmarkGuide.js';
+import { createLandmarkPdr } from '../lab/landmarkPdr.js';
 import { ParticlePdr, displace } from '../lab/particlePdr.js';
 import { comparePdr } from '../lab/pdrReplay.js';
 import { FORMAT } from '../lab/tape.js';
@@ -340,4 +342,92 @@ test('a stride spanning a bend only crosses with the current directional grant',
     assert.deepEqual(closed.rows.map(r=>r.hybrid),open.rows.map(r=>r.hybrid));
     assert.deepEqual(closed.rows.map(r=>r.estimate),open.rows.map(r=>r.estimate));
   }
+});
+
+test('EKF requests one reroute on sustained departure and rejoins behind the old station', () => {
+  const path = {coordinates:[point(0),point(70)],doorPassages:[]};
+  const geometry = normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-40,-10,40,90)]}
+  ]});
+  const settings = {...policy,reroute_distance_m:15,marker_snap_m:10,route_window_m:6};
+  const update = createLandmarkGuide(path,0,settings);
+  const estimate = createLandmarkPdr(path,settings);
+  const rows = [];
+  function walk(heading,count) {
+    for (let i=0;i<count;i++) {
+      const timestamp = 100000+rows.length*600;
+      const sample = {timestamp,now:timestamp,stride:step,heading};
+      rows.push(update(sample,estimate(sample),geometry));
+    }
+  }
+  walk(0,20);
+  walk(90,6);
+  assert.ok(rows.every(row=>row.state!=='reroute'));
+  walk(90,33);
+  walk(180,10);
+  walk(270,39);
+  walk(0,20);
+  const requests = rows.filter(row=>row.state==='reroute');
+  assert.equal(requests.length,1);
+  assert.ok(haversineMeters(requests[0].origin,point(14))>settings.reroute_distance_m);
+  assert.ok(rows.find(row=>row.state==='rejoined').along<14);
+  assert.ok(Math.abs(rows.at(-1).along-21)<step);
+  for (let i=1;i<rows.length;i++) {
+    assert.ok(haversineMeters(rows[i-1].marker,rows[i].marker)<=step+STRIDE_MARGIN_M+1e-8);
+  }
+});
+
+test('EKF crosses a live alternate access without consuming a planned door', () => {
+  const alternate = {...grant,doorId:202,accessId:203,point:point(2.8,2),toAreaId:3};
+  const layout = [
+    {type:'Polygon',areaId:1,coordinates:[rect(-6,-4,2,5)]},
+    {type:'Polygon',areaId:3,coordinates:[rect(2,-4,8,5)]},areas[1]
+  ];
+  for (const [doors,allowed] of [[[alternate],true],[[],false],
+    [[{...alternate,fromAreaId:3,toAreaId:1}],false],[[alternate,alternate],false]]) {
+    const geometry = normalizeWalkableAreas({floor:0,areas:layout,doors});
+    const update = createLandmarkGuide(route,0,policy);
+    const estimate = createLandmarkPdr(route,policy);
+    const rows = [0,0,0,0,90,90,90,90].map((heading,i)=>{
+      const sample = {heading,stride:step,timestamp:100000+i*600};
+      return update(sample,estimate(sample),geometry);
+    });
+    assert.equal(rows.at(-1).passed,0);
+    assert.equal(rows.some(row=>row.accessId===203),allowed);
+    assert.equal(rows.at(-1).marker[0]>point(2.8,2)[0],allowed);
+  }
+});
+
+test('EKF checks the explicit offline flag on leased grants', () => {
+  for (const offline of [false,true]) {
+    const tape = recording();
+    tape.snapshots[0].source = 'lease';
+    tape.snapshots[0].doors[0].offline = offline;
+    assert.equal(comparePdr(tape,model).summary.guide.passes,offline ? 1 : 0);
+  }
+});
+
+test('live guide follows corrected stride and compass bias across successive turns',()=>{
+  const length=21, actual=.75, bias=5;
+  const path={coordinates:[point(0),point(length),point(length,length),
+    point(2*length,length),point(2*length,2*length),point(3*length,2*length)],doorPassages:[]};
+  const geometry=normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-10,-10,60,80)]}
+  ]});
+  const estimate=createLandmarkPdr(path,policy), update=createLandmarkGuide(path,0,policy);
+  let pose, guide, count=0;
+  const matches=[];
+  for(const direction of [0,90,0,90,0]) {
+    for(let i=0;i<length/actual;i++) {
+      const sample={timestamp:100000+count++*600,stride:step,heading:direction+bias};
+      pose=estimate(sample);
+      if (pose.landmark!==null) matches.push(pose.landmark);
+      guide=update(sample,pose,geometry);
+      assert.notEqual(guide.state,'reroute');
+    }
+  }
+  assert.deepEqual(matches,[1,2,3,4]);
+  assert.ok(Math.abs(pose.strideM-actual)<Math.abs(step-actual));
+  assert.ok(Math.abs(pose.headingCorrectionDeg+bias)<bias);
+  assert.ok(haversineMeters(guide.marker,path.coordinates.at(-1))<step);
 });

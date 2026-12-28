@@ -1,3 +1,4 @@
+import { createEkfNavigation } from './ekfNavigation.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { localWalkableGeometry, normalizeWalkableAreas, withDoorGrants } from '../src/utils/walkableDr.js';
 import { getNavigationOptions, getNavigationPolicy, getRuntimeCapabilities, getWalkSpeedMps,
@@ -76,6 +77,7 @@ export function replay(report) {
   const old=[getNavigationPolicy(),getWalkSpeedMps(),{options:getNavigationOptions(),
     options_version:OPTIONS_VERSION,capabilities:getRuntimeCapabilities()}];
   const geometry=new Map(), baseline=metrics(), actual=metrics(), changes=[];
+  const navigate = tape.engine === 'ekf' ? createEkfNavigation() : null;
   let tracker, setting, lastLine, coordinates, mismatches=0, missing=0, episodes=0;
   try {
     for (const [index,f] of frames.entries()) {
@@ -106,9 +108,10 @@ export function replay(report) {
       if (f.line!==lastLine) coordinates=route.coordinates.slice();
       lastLine=f.line;
       const {now,currentStep,context,mode,floor,measurement,gpsWalk}=f;
-      const progress=tracker.update({steps:route.steps,routeSteps:route.routeSteps,
+      const input={steps:route.steps,routeSteps:route.routeSteps,
         doorPassages:route.doorPassages,coordinates,now,currentStep,context,mode,floor,
-        measurement,gpsWalk,walkableAreas:f.snapshot==null?f.snapshot:geometry.get(f.snapshot)});
+        measurement,gpsWalk,walkableAreas:f.snapshot==null?f.snapshot:geometry.get(f.snapshot)};
+      const progress=navigate?.(tracker,input,index+1) ?? tracker.update(input);
       const result=outcome(tracker,progress);
       const projected=f.person && projectPointOnRoute(f.person,coordinates);
       baseline.add(f,f.expected,projected);
