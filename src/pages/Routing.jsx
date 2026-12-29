@@ -2579,7 +2579,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const uncertaintyHigh = Number.isFinite(drStep.timestamp) && Number.isFinite(uncertainty)
       && uncertainty >= policy.warning_uncertainty_m
       && (!gpsWalking || (tracker.walkEstimated && !tracker.walkDeparture?.confirmedAt));
-    if (sourcesExpired || uncertaintyHigh || tracker.reviewDeparture) {
+    if (sourcesExpired || uncertaintyHigh || tracker.needsWalkingReview) {
       reviewFixes.current = null;
       setReview('confirm');
     }

@@ -11,7 +11,7 @@ const arrivalMessage = 'شما به مقصد رسیدید.';
 async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false, navDebug = false, preparation = {}) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
+  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages }) => {
     const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
     const middle = stepTest ? 0.15 : 0.5;
     const coordinates = [[lng, lat], [lng, lat + length * middle / 111195], [lng, lat + length / 111195]];
@@ -32,6 +32,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         routeM: [0, middle, 1][i], coord: { lon, lat },
         instruction: i === 2 && nearby ? nearby.instruction : `مرحله ${i + 1}` })),
       alternativeRoutes: [], transportMode: 'walk', gender: 'female' };
+    if (passages) state.routeGeo.properties.doorPassages = passages;
     if (visualRoute) {
       const north = meters(20);
       const east = north / Math.cos(lat * Math.PI / 180);
@@ -136,7 +137,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         else emitMotion(acceleration);
       });
     };
-  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute });
+  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages:preparation.passages });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   // These synthetic routes model an open walkable courtyard. Echo the
   // requested floor/gender/snapshot so the real geometry client is exercised.
@@ -151,6 +152,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     const { searchParams } = new URL(route.request().url());
     await preparation.onRequest?.(searchParams);
     return route.fulfill({ json: {
+      ...preparation.access?.(searchParams),
       floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
       snapshot: searchParams.get('snapshot'),
       areas: preparation.areas?.() ?? [{ type: 'Polygon', coordinates: [[
@@ -2667,3 +2669,63 @@ test('ordinary RNG confines real DR drift to the public corridor', async ({page}
   expect(calls).toHaveLength(0);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
 });
+
+for (const allowed of [true, false]) {
+  test('ordered indoor doors update the live basemap only on authorized steps, allowed='+allowed, async ({page})=>{
+    const latitude = n => 36.287 + n/111195;
+    const cuts = [-5, 14.2, 18.3, 130];
+    const areas = cuts.slice(1).map((end,i) => ({
+      type:'Polygon', areaId:i+1, coordinates:[[
+        [59.61499,latitude(cuts[i])],[59.61501,latitude(cuts[i])],
+        [59.61501,latitude(end)],[59.61499,latitude(end)],[59.61499,latitude(cuts[i])]
+      ]]
+    }));
+    const passages = cuts.slice(1,3).map((n,i)=>({
+      type:'stepPassDoor',floor:0,doorId:101+i,accessId:201+i,fromAreaId:i+1,toAreaId:i+2,
+      routeM:n/120,coord:{lon:59.615,lat:latitude(n)}
+    }));
+    const grants = passages.map(p=>({...p,offline:true,bidirectional:true}));
+    const layout = JSON.stringify({areas,points:passages.map(p=>[p.accessId,[p.coord.lon,p.coord.lat]])});
+    await mockEngineeringAreas(page,[[-5,14.2,false],[14.2,18.3,true],[18.3,130,false]]);
+    const snapshots = [];
+    const calls = await recoveryTrip(page,{},null,false,false,true,{
+      ordinary:true, passages, access:params=>{
+        const issuedAt=Number(params.get('snapshot').split('-')[0]);
+        snapshots.push(issuedAt);
+        return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+60000,
+          layoutVersion:'a'.repeat(64),layout,doors:allowed ? grants : grants.slice(1)};
+      }
+    });
+    const style = () => page.evaluate(()=>window.rngMap?.getStyle()?.name);
+    await expect.poll(style).toBe('mbtiles-satellite');
+    // Load the route once. Block all refreshes, even the periodic watcher.
+    expect(snapshots.length).toBeGreaterThan(0);
+    const initial = snapshots.length;
+    const attempts = [];
+    await page.route('**/api/v1/routing/walkable-areas?*',route=>{
+      const params = new URL(route.request().url()).searchParams;
+      attempts.push(Number(params.get('snapshot').split('-')[0]));
+      return route.abort('internetdisconnected');
+    });
+    await page.context().setOffline(true);
+    await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+    await walk(page, 23, 8);
+    const inside = await readWalkingMarker(page);
+    expect(Math.abs(inside.east)).toBeLessThan(1);
+    if (allowed) {
+      expect(inside.north).toBeGreaterThan(15);
+      expect(inside.north).toBeLessThan(18);
+    } else expect(inside.north).toBeLessThanOrEqual(14.2);
+    await expect.poll(style).toBe(allowed ? 'engineering-map' : 'mbtiles-satellite');
+    await walk(page, 7, 8);
+    const outside = await readWalkingMarker(page);
+    if (allowed) expect(outside.north).toBeGreaterThan(19.1);
+    else expect(outside.north).toBeLessThanOrEqual(14.2);
+    await expect.poll(style).toBe('mbtiles-satellite');
+    expect(snapshots).toHaveLength(initial);
+    // Only the normal watcher can initiate a refresh, with backoff on failure.
+    if (attempts.length) expect(attempts[0]-snapshots.at(-1)).toBeGreaterThanOrEqual(15000);
+    for (let i=1;i<attempts.length;i++) expect(attempts[i]-attempts[i-1]).toBeGreaterThanOrEqual(1000);
+    expect(calls).toHaveLength(0);
+  });
+}

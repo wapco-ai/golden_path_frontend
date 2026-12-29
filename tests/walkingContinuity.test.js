@@ -1,4 +1,4 @@
-import { localWalkableGeometry, planWalkingRejoin, normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
+import { withDoorGrants, localWalkableGeometry, planWalkingRejoin, normalizeWalkableAreas, legalWalkableConnection, auditWalkingLeg, certifiedRouteDoors } from '../src/utils/walkableDr.js';
 import { STRIDE_MARGIN_M } from '../src/utils/walkingMotion.js';
 import { projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import test from 'node:test';
@@ -1331,6 +1331,9 @@ test('blocked motion review remains independent of the admin position expiry',()
       if(t.reviewDeparture)prompts.push(i);
     }
     assert.deepEqual(prompts,[26]);
+    assert.equal(t.needsWalkingReview,true);
+    t.reset();
+    assert.equal(t.needsWalkingReview,false);
   }
 });
 
@@ -1934,4 +1937,53 @@ test('a delayed guide follows the measured bend only on a fresh stride with a di
   t.step(6.62,2.16,53);
   assert.equal(t.tracker.passedDoors,1);
   assert.ok(t.tracker.along>5 && t.tracker.along-held<=.7+STRIDE_MARGIN_M);
+});
+
+test('ordered drift follows successive authorized intervals on live and cached public geometry',()=>{
+  const cuts = [-5, 16.12, 18.26, 33.95, 110];
+  const passages = cuts.slice(1,-1).map((n,i)=>({...missedDoors[0],accessId:81+i,doorId:91+i,
+    fromAreaId:i+1,toAreaId:i+2,offline:true,routeM:n/100,point:line([[n]])[0],
+    coord:{lon:lng,lat:point(n).lat}}));
+  const polygons = cuts.slice(1).map((b,i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[line([[cuts[i],-5],[cuts[i],5],[b,5],[b,-5],[cuts[i],-5]])]}));
+  const areas = normalizeWalkableAreas({floor:0,areas:polygons,doors:passages});
+  for (const gps_enabled of [false,true]) for (const mode of ['live','lease','revoked','expired','wrong floor']) {
+    const start = mode==='lease' ? withDoorGrants(areas,0,passages,true) : areas;
+    const t = walk({...v19,gps_enabled},[[0],[100]],route,start,passages);
+    let previous = 0;
+    for (let i=1;i<=51;i++) {
+      if (i===22) {
+        if (mode==='revoked') t.setAreas(withDoorGrants(areas,0,passages.slice(1)));
+        if (mode==='expired') t.setAreas(localWalkableGeometry(areas,0));
+        if (mode==='wrong floor') t.setAreas(withDoorGrants(areas,1,passages));
+      }
+      const distance=i*.7, angle=8*Math.PI/180;
+      const result=t.step(distance*Math.cos(angle),distance*Math.sin(angle),8);
+      assert.ok(!result.arrived && !result.drReroute);
+      if (mode==='live' || mode==='lease') {
+        assert.equal(t.tracker.passedDoors,passages.filter(g=>g.routeM*100<=distance).length,mode);
+        assert.ok(t.tracker.along-previous<=.7+STRIDE_MARGIN_M,mode);
+        close(t.tracker.along,distance,.2);
+        previous=t.tracker.along;
+      } else {
+        assert.equal(t.tracker.passedDoors,0,mode);
+        assert.ok(t.tracker.along<cuts[1],mode);
+      }
+    }
+  }
+});
+
+test('turning off the ordered leg before a door does not consume it or project further steps onto it',()=>{
+  for (const gps_enabled of [false,true]) {
+    const t = walk({...v19,gps_enabled},[[0],[100]],route,missedGround(missedDoors),missedDoors);
+    for (let i=1;i<=14;i++) t.step(i*.7);
+    assert.equal(t.tracker.passedDoors,0);
+    for (let i=1;i<=8;i++) {
+      const result=t.step(9.8,i*.7,90);
+      assert.ok(!result.arrived && !result.drReroute);
+      assert.equal(t.tracker.passedDoors,0);
+      assert.ok(t.tracker.along<10);
+    }
+    assert.ok(east(t.tracker.drGeometryPosition)>5);
+  }
 });
