@@ -11,16 +11,29 @@ const check = valid => { if (!valid) throw new InvalidSnapshot('Invalid walking 
 const keyFor = (floor, gender) => JSON.stringify([appConfig.apiBaseUrl, 'walk', gender, floor]);
 
 function decodeLayout(raw, floor) {
-  const {areas, points} = JSON.parse(raw);
+  const {areas, points, openings = []} = JSON.parse(raw);
   check(Array.isArray(areas) && areas.every(a=>positive(a?.areaId)) && Array.isArray(points));
   const coords = new Map();
   for (const pair of points) {
     check(Array.isArray(pair) && positive(pair[0]) && !coords.has(pair[0]) && validXY(pair[1]));
     coords.set(pair[0],pair[1]);
   }
-  const polygons = normalizeWalkableAreas({floor,areas});
+  // Optional versioned survey data. A display line or a confidence score
+  // is never evidence of width. A malformed survey cannot use the fallback.
+  check(Array.isArray(openings));
+  const measured = new Map();
+  for (const item of openings) {
+    check(Array.isArray(item) && item.length===3);
+    const [accessId,endpoints,provenance] = item;
+    check(coords.has(accessId) && !measured.has(accessId) && provenance==='measured_verified'
+      && Array.isArray(endpoints) && endpoints.length===2 && endpoints.every(validXY));
+    measured.set(accessId,{accessId,endpoints,provenance});
+  }
+  // Even points withheld from the lease can block expansion. They grant nothing.
+  const portals=Array.from(coords, ([accessId,point])=>({accessId,point,opening:measured.get(accessId)}));
+  const polygons = normalizeWalkableAreas({floor,areas,portals});
   check(polygons);
-  return {polygons,coords,ids:new Set(areas.map(a=>a.areaId))};
+  return {polygons,coords,measured,ids:new Set(areas.map(a=>a.areaId))};
 }
 
 // The public endpoint authorizes a walking profile, never a private area.
@@ -72,7 +85,7 @@ export function createWalkingSession(storage = layoutStorage()) {
           && typeof g.offline === 'boolean' && g.fromAreaId !== g.toAreaId
           && decoded.ids.has(g.fromAreaId) && decoded.ids.has(g.toAreaId));
         seen.add(g.accessId);
-        return {...g,point:decoded.coords.get(g.accessId)};
+        return {...g,point:decoded.coords.get(g.accessId),opening:decoded.measured.get(g.accessId)};
       });
       const offline = grants.filter(g=>g.offline);
       const live = withDoorGrants(decoded.polygons, floor, grants);

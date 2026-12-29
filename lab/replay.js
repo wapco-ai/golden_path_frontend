@@ -19,7 +19,7 @@ export function restoreSnapshot(s, layouts) {
   requireData(Number.isInteger(s.floor) && ['live','local','lease'].includes(s.source)
     && Array.isArray(s.doors), 'مجوز طبقه');
   requireData(s.source!=='local' || !s.doors.length,'مجوز محلی');
-  const areas=normalizeWalkableAreas({floor:s.floor,areas:item(layouts,s.layout),doors:s.doors});
+  const areas=normalizeWalkableAreas({floor:s.floor,areas:item(layouts,s.layout),doors:s.doors,portals:s.portals});
   requireData(areas,'هندسه');
   if (s.source==='local') return localWalkableGeometry(areas,s.floor);
   return s.source==='lease' ? withDoorGrants(areas,s.floor,s.doors,true) : areas;

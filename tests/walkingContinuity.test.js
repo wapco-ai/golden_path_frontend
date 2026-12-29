@@ -685,8 +685,10 @@ test('GPS recovery after a DR passage does not require crossing the consumed doo
 });
 
 const corridorPolicy = { ...v19, marker_snap_m: 10 };
-function corridor(authorized = true, policy = corridorPolicy) {
+function corridor(authorized = true, policy = corridorPolicy, width = 18) {
+  // The GPS and DR fixtures exercise offsets of 8 and 3.5 metres.
   const grant = {doorId:42,accessId:7,fromAreaId:1,toAreaId:2,floor:0,point:[lng,point(10).lat]};
+  if (width) grant.opening={accessId:7,provenance:'measured_verified',endpoints:line([[10,-width/2],[10,width/2]])};
   const areas = normalizeWalkableAreas({floor:0,doors:authorized ? [grant] : [],areas:[[-5,10],[10,105]]
     .map(([a,b],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[a,-15],[a,25],[b,25],[b,-15],[a,-15]])]}))});
   const door = {...grant,type:'stepPassDoor',fromM:.1,routeM:.1,segmentId:1,coord:{lat:point(10).lat,lon:lng}};
@@ -1985,5 +1987,36 @@ test('turning off the ordered leg before a door does not consume it or project f
       assert.ok(t.tracker.along<10);
     }
     assert.ok(east(t.tracker.drGeometryPosition)>5);
+  }
+});
+
+test('an unknown opening cannot inherit wide GPS or step offsets from the route projection',()=>{
+  const t=corridor(true,corridorPolicy,null);
+  for(let n=0;n<=20;n+=2)t.gps(n,8,3);
+  assert.equal(t.tracker.passedDoors,0);
+  for(const gps_enabled of [true,false]){
+    const track=corridor(true,{...corridorPolicy,gps_enabled},null);
+    for(let i=1;i<=5;i++)track.step(0,.7*i,90);
+    for(let i=1;i<=15;i++)track.step(.7*i,3.5);
+    assert.equal(track.tracker.passedDoors,0);
+  }
+});
+
+test('an offset stride consumes only an actual opening and only once in either walking mode',()=>{
+  for (const gps_enabled of [true,false]) for (const [width,side,expected] of [
+    [8,5,1],[.8,1,0],[null,2,1],[null,3,0]
+  ]) {
+    const t=corridor(true,{...corridorPolicy,gps_enabled},width);
+    for (let i=1;i<=side;i++) t.step(0,.7*i,90);
+    for (let i=1;i<=15;i++) {
+      const p=t.step(i*.7,side*.7,0);
+      assert.ok(!p.arrived && !p.drReroute);
+      assert.equal(t.tracker.passedDoors,i<15?0:expected,JSON.stringify({gps_enabled,width,side,i}));
+    }
+    if (expected) {
+      for (let i=16;i<=20;i++) t.step(i*.7,side*.7,0);
+      assert.equal(t.tracker.passedDoors,1);
+      close(east(t.tracker.drGeometryPosition),side*.7);
+    }
   }
 });

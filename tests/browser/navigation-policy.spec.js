@@ -2729,3 +2729,37 @@ for (const allowed of [true, false]) {
     expect(calls).toHaveLength(0);
   });
 }
+
+test('walking off centre through a measured portal consumes only the planned access',async ({page})=>{
+  const events = [];
+  page.on('console',msg=>{
+    const line=msg.text();
+    if (line.startsWith('[GP-NAV] ')) events.push(JSON.parse(line.slice('[GP-NAV] '.length)));
+  });
+  const xy=(x,y)=>[59.615+x/(111195*Math.cos(36.287*Math.PI/180)),36.287+y/111195];
+  const areas=[[-5,10],[10,125]].map(([s,n],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[[xy(-10,s),xy(10,s),xy(10,n),xy(-10,n),xy(-10,s)]]}));
+  const [lon,lat]=xy(0,10);
+  const passage={type:'stepPassDoor',floor:0,doorId:101,accessId:201,fromAreaId:1,toAreaId:2,
+    routeM:10/120,coord:{lon,lat}};
+  const grant={...passage,bidirectional:false,offline:true};
+  const layout=JSON.stringify({areas,points:[[201,[lon,lat]]],
+    openings:[[201,[xy(-4,10),xy(4,10)],'measured_verified']]});
+  const calls=await recoveryTrip(page,{},null,false,true,false,{
+    passages:[passage],access:params=>{
+      const issuedAt=Number(params.get('snapshot').split('-')[0]);
+      return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+60000,
+        layoutVersion:'b'.repeat(64),layout,doors:[grant]};
+    }
+  });
+  await walk(page,5,90);
+  await walk(page,18,0);
+  const passes=events.filter(e=>e.event==='door.accepted');
+  expect(passes.map(e=>e.accessId)).toEqual([201]);
+  const step=events.find(e=>e.event==='geometry.step' && e.reason==='ordered-opening');
+  expect(step).toBeTruthy();
+  const offset=(step.result.geo.lng-lon)*111195*Math.cos(36.287*Math.PI/180);
+  expect(offset).toBeGreaterThan(2);
+  expect(offset).toBeLessThanOrEqual(4);
+  expect(calls).toHaveLength(0);
+});
