@@ -73,6 +73,7 @@ export function createRecorder() {
     const {context,now,currentStep,mode,floor,measurement,gpsWalk}=input;
     const frame={now,currentStep,mode,floor,context:contextId(context),measurement,gpsWalk,person,
       settings:settings(),route:route(input),line:lineIds.get(input.coordinates),snapshot:geometry(input.walkableAreas)};
+    if (tape.engine==='ekf' && typeof input.reroutePending==='boolean') frame.reroutePending=input.reroutePending;
     if (current!==tracker || tracker.context===null) {
       if (tracker.context!==null) throw Error('ضبط از میانهٔ سفر ممکن نیست. سفر را دوباره شروع کنید.');
       frame.start=select(tracker,INITIAL_FIELDS);

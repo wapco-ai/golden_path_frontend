@@ -109,6 +109,16 @@ test('changing measurement age affects GPS validity in both directions', () => {
   assert.equal(sample(30001), null);
 });
 
+test('emergency GPS expires after the inclusive 15-second default without refreshing the fix', () => {
+  setNavigationPolicy({...defaults, gps_enabled: true});
+  const fix = {...point(1), accuracy: 20, timestamp: 100000, floor: 0};
+  for (const source of ['walking', 'confirmed']) {
+    const input = {[source]: fix, floor: 0};
+    assert.deepEqual(emergencyLocation({...input, now: 115000}), {...fix, source: 'gps'});
+    assert.equal(emergencyLocation({...input, now: 115001}), null);
+  }
+});
+
 test('emergency payload keeps the most recent eligible fix and accepts a missing position', () => {
   setNavigationPolicy({...defaults, gps_enabled: true, gps_max_accuracy_m: 40});
   const now = 40000;

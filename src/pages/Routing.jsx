@@ -19,6 +19,7 @@ import RouteMap from '../components/map/RouteMap';
 import RngGuidanceImage from '../components/map/RngGuidanceImage';
 import RngQrCorrection from '../components/map/RngQrCorrection';
 import RngPauseControl from '../components/map/RngPauseControl';
+import RngMapControls from '../components/map/RngMapControls';
 import NavigationDecision from '../components/map/NavigationDecision';
 import { matchesDestinationQr, originAnchor, validDestination, validPoint, WALK_FIX_MS, zeroTrip } from '../utils/navigationDecisions';
 import { recordStartPosition, directAccess, waitForStartFix, isCurrentSelection, checkedFix } from '../services/originSelection';
@@ -256,10 +257,15 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [isClosingSound, setIsClosingSound] = useState(false);
   const [showAllRoutesView, setShowAllRoutesView] = useState(false);
   const [showAlternativeRoutes, setShowAlternativeRoutes] = useState(false);
-  const [was3DViewBeforeRouteView, setWas3DViewBeforeRouteView] = useState(false);
+  const isOverviewMode = showAllRoutesView || showAlternativeRoutes;
   const [gpsPermission, setGpsPermission] = useState(null);
   const permissionMissing = gpsPermission === 'denied';
-  const [is3DView, setIs3DView] = useState(Boolean(pausedNavigation));
+  const [is3DView, setIs3DView] = useState(pausedNavigation?.is3DView ?? Boolean(pausedNavigation));
+  const [navigationZoom, setNavigationZoom] = useState(pausedNavigation?.navigationZoom);
+  useEffect(() => {
+    // Keep the pause object used by an in-flight resume unchanged.
+    if (pausedNavigation) savePausedNavigation({ ...pausedNavigation, is3DView, navigationZoom });
+  }, [pausedNavigation, is3DView, navigationZoom]);
   const [drPosition, setDrPosition] = useState(null);
   const [showAlternativeRoutesOnMap, setShowAlternativeRoutesOnMap] = useState(false);
   const [isDrActive, setIsDrActive] = useState(advancedDeadReckoningService.isActive);
@@ -1310,7 +1316,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   activeSnapshot.current = isRoutingActive && !isDemoMode && !isPaused
     ? {
       key: pauseKey, step: currentStep, frame: trackingFrame, startedAt: Date.now(), gpsWalking,
-      renderedGpsAt: gpsTimestamp,
+      renderedGpsAt: gpsTimestamp, is3DView, navigationZoom,
       dr: {
         geo: drPosition, accuracy: drAccuracy, distance: advancedDeadReckoningService.distanceSinceAnchor,
         trusted: Number.isFinite(advancedDeadReckoningService.anchorTimestamp), snappedGeo, reviewed,
@@ -1702,6 +1708,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }
     const progress = progressTracker.current.update({
       walkableAreas,
+      reroutePending: Boolean(walkingRerouteRequest.current),
       measurement, steps: routeData?.steps, routeSteps, currentStep,
       doorPassages: routeGeo?.properties?.doorPassages,
       gpsWalk: gpsWalking ? {
@@ -2548,6 +2555,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const uncertainty = stepUncertainty(drAccuracy, advancedDeadReckoningService.distanceSinceAnchor, policy);
   const reviewMode = walkingUi && routeUpdate !== 'rerouting' ? review : null;
   const selectingPosition = reviewMode === 'map';
+  const showMapControls = liveRouting && !isOverviewMode && !reviewMode && !confirmStart;
   const rerouting = walkingUi && routeUpdate === 'rerouting';
   const labels = walkLabels[language] || walkLabels.fa;
   const estimatedPosition = walkingUi && (walkingTrackingSource === 'dr' || Boolean(reviewMode)
@@ -2739,6 +2747,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setSelectedSoundOption(option);
   };
 
+  const changeNavigationZoom = delta => {
+    const map = routeMapRef.current?.getMap();
+    if (!map) return;
+    setNavigationZoom(zoom => Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), (zoom ?? map.getZoom()) + delta)));
+  };
+
   const handleAllRoutesClick = () => {
     if (routeMapRef.current) {
       const map = routeMapRef.current.getMap();
@@ -2751,8 +2765,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       }
     }
 
-    setWas3DViewBeforeRouteView(is3DView);
-    setIs3DView(false);
     setShowAllRoutesView(true);
     setIsInfoModalOpen(true);
 
@@ -2774,7 +2786,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       }
     }
 
-    setIs3DView(was3DViewBeforeRouteView);
     setShowAllRoutesView(false);
   };
 
@@ -2789,8 +2800,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       });
     }
 
-    setWas3DViewBeforeRouteView(is3DView);
-    setIs3DView(false);
     setShowAlternativeRoutes(true);
     setShowAlternativeRoutesOnMap(true);
     setIsInfoModalOpen(true);
@@ -2811,7 +2820,6 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       });
     }
 
-    setIs3DView(was3DViewBeforeRouteView);
     setShowAlternativeRoutes(false);
     setShowAlternativeRoutesOnMap(false);
   };
@@ -3211,7 +3219,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             lowerNavigationMarker={isRoutingActive && !isDemoMode && !reviewMode}
             navigationArrived={hasArrived}
             arrivalLabel={hasArrived ? guideInstruction : undefined}
-            isOverviewMode={showAllRoutesView || showAlternativeRoutes}
+            isOverviewMode={isOverviewMode}
             guideTurn={nextTurn}
             guideTurns={nextTurn ? (walkingTurns ? mapTurns : mapTurns.slice(0, 1)) : null}
             progressRouteM={navigationFrame.markerMatched ? navigationFrame.markerRouteM ?? navigationFrame.routeM : navigationFrame.routeM}
@@ -3228,7 +3236,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             gpsFix={policy.gps_enabled && navigationFrame.mode === 'live'
               ? gpsWalking ? progressTracker.current.walkEstimated ? null : progressTracker.current.walkFix : gpsFixRef.current
               : null}
-            is3DView={is3DView}
+            is3DView={is3DView && !isOverviewMode}
+            navigationZoom={navigationZoom}
+            onNavigationZoom={showMapControls ? setNavigationZoom : undefined}
             routeGeo={routeGeo}
             routeFloor={navigationFrame.floor}
             onSelectLandmark={handleLandmarkSelection}
@@ -3236,6 +3246,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             onSelectAlternativeRoute={handleSelectAlternativeRoute}
             showAlternativeRoutes={showAlternativeRoutesOnMap}
           />
+          {showMapControls && (
+            <RngMapControls language={language} is3DView={is3DView} panelRef={infoModalRef}
+              onToggleView={() => setIs3DView(value => !value)} onZoom={changeNavigationZoom} />
+          )}
         </div>
 
         {reviewMode && (

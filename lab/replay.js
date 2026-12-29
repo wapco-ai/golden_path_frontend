@@ -110,7 +110,7 @@ export function replay(report) {
       const {now,currentStep,context,mode,floor,measurement,gpsWalk}=f;
       const input={steps:route.steps,routeSteps:route.routeSteps,
         doorPassages:route.doorPassages,coordinates,now,currentStep,context,mode,floor,
-        measurement,gpsWalk,walkableAreas:f.snapshot==null?f.snapshot:geometry.get(f.snapshot)};
+        measurement,gpsWalk,reroutePending:f.reroutePending,walkableAreas:f.snapshot==null?f.snapshot:geometry.get(f.snapshot)};
       const progress=navigate?.(tracker,input,index+1) ?? tracker.update(input);
       const result=outcome(tracker,progress);
       const projected=f.person && projectPointOnRoute(f.person,coordinates);

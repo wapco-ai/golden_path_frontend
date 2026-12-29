@@ -64,8 +64,12 @@ export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS, start=route
   }
 
   function match() {
-    const [a,b,c,d] = history.map(step => step.heading*rad);
-    if (Math.abs(wrap(a-b))>tolerance || Math.abs(wrap(c-d))>tolerance) return null;
+    const [first,middle,c,d] = history.slice(-4).map(step => step.heading*rad);
+    if (Math.abs(wrap(c-d))>tolerance) return null;
+    const straddles = Math.abs(wrap(first-middle))>tolerance;
+    if (straddles && history.length<5) return null;
+    const [a,b] = straddles ? [history[0].heading*rad,first] : [first,middle];
+    if (Math.abs(wrap(a-b))>tolerance) return null;
     const incoming = b+wrap(a-b)/2, outgoing = c+wrap(d-c)/2;
     const turn = wrap(outgoing-incoming);
     if (Math.abs(turn)<=tolerance) return null;
@@ -78,6 +82,17 @@ export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS, start=route
       Math.abs(wrap(t.outgoing-outgoing-bias))<=tolerance);
     if (candidates.length!==1) return null;
     const t = candidates[0];
+    // A stride spanning both legs has no position sample at the corner.
+    // Resolve its lengths from the measured chord for local verification
+    // only. Do not feed a synthetic corner observation into the filter.
+    if (straddles) {
+      const before = wrap(middle-incoming), after = wrap(outgoing-middle);
+      if (before*turn<=0 || after*turn<=0 || Math.abs(after)<=tolerance) return null;
+      const stride = history[2].stride*state[2];
+      const exit = stride*Math.sin(before)/(Math.sin(before)+Math.sin(after));
+      const onLeg = (angle,length) => [lng+(t.x+length*Math.sin(angle))/east,lat+(t.y+length*Math.cos(angle))/north];
+      return {split:{timestamp:history[2].timestamp,from:onLeg(t.incoming,exit-stride),to:onLeg(t.outgoing,exit)}};
+    }
     const correction = (wrap(t.incoming-incoming-bias)+wrap(t.outgoing-outgoing-bias))/2;
     observe(0,t.x,model.pathSigmaM**2);
     observe(1,t.y,model.pathSigmaM**2);
@@ -85,7 +100,7 @@ export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS, start=route
     const [,min,max] = POLICY_FIELDS.step_length_m;
     state[2] = Math.max(min/policy.step_length_m,Math.min(max/policy.step_length_m,state[2]));
     lastIndex = t.index;
-    return lastIndex;
+    return {landmark:lastIndex};
   }
 
   // Commit one step late so two outgoing samples can confirm the turn at
@@ -93,8 +108,8 @@ export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS, start=route
   return step => {
     if (step.heading===null || step.bridged ||
         (pending && step.timestamp-pending.timestamp>policy.heading_max_age_ms)) history=[];
-    else history = [...history.slice(-3),step];
-    const landmark = history.length===4 ? match() : null;
+    else history = [...history.slice(-4),step];
+    const observation = history.length>=4 ? match() : null;
     if (pending) {
       ({P:covariance,value:state} = predict(pending));
       pending = null;
@@ -102,7 +117,7 @@ export function createLandmarkPdr(route, policy, model=PDR_DEFAULTS, start=route
     if (step.heading===null) return null;
     pending = step;
     const {value:[x,y,scale,bias],P} = predict(step);
-    return {marker:[lng+x/east,lat+y/north],landmark,strideM:step.stride*scale,
+    return {marker:[lng+x/east,lat+y/north],landmark:null,...observation,strideM:step.stride*scale,
       headingCorrectionDeg:bias/rad, spreadM:Math.sqrt(P[0][0]+P[1][1])};
   };
 }

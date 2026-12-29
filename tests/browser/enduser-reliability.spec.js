@@ -81,6 +81,10 @@ test('emergency failure keeps draft; retry is idempotent and double click sends 
 
 test('persisted user login and QR still allow fresh 20m GPS in an emergency', async ({ page }) => {
   await setup(page, true);
+  // Keep the original pre-start fix. Map rendering and the confirmation
+  // dialog must not determine its age when the emergency is submitted.
+  const acquiredAt = Date.now();
+  await page.clock.setFixedTime(acquiredAt);
   let sent, authorization;
   await page.route('**/api/v1/emergencies', route => {
     sent = route.request().postDataJSON();
@@ -96,10 +100,11 @@ test('persisted user login and QR still allow fresh 20m GPS in an emergency', as
   await page.locator('.info-modal.closed .info-toggle').click();
   await expect(page.locator('.info-modal.open .emergency-button')).toBeVisible();
   await openEmergency(page);
+  await page.clock.setFixedTime(acquiredAt + DEFAULT_NAVIGATION_POLICY.measurement_max_age_ms);
   await page.locator('.emergency-submit-button').click();
   await expect(page.locator('.emergency-modal')).toHaveCount(0);
   expect(authorization).toBe('Bearer persisted-token');
-  expect(sent.location).toMatchObject({ lat: 36.289, lng: 59.617, source: 'gps', accuracy: 20 });
+  expect(sent.location).toMatchObject({ lat: 36.289, lng: 59.617, source: 'gps', accuracy: 20, timestamp: acquiredAt });
   await expect(page.locator('.routing-page')).toHaveAttribute('data-current-step', '0');
   await page.evaluate(() => { window.location.hash = '#/notifications'; });
   await expect(page.locator('.notification-card')).toHaveCount(1);
@@ -108,6 +113,23 @@ test('persisted user login and QR still allow fresh 20m GPS in an emergency', as
   await expect(page.locator('.notification-card.read')).toHaveCount(1);
   await expect(page.locator('.notification-card.unread')).toHaveCount(0);
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('gp_notifications:42'))[0].id)).toBe('emergency:16');
+});
+
+test('a GPS fix that expires while filling the emergency form is omitted', async ({ page }) => {
+  await setup(page, true);
+  const acquiredAt = Date.now();
+  await page.clock.setFixedTime(acquiredAt);
+  await page.route('**/api/v1/emergencies', route => route.fulfill({ status: 201,
+    json: { id: 19, status: 'received', requestId: route.request().postDataJSON().requestId } }));
+  await page.evaluate(() => window.__sendGps(36.289, 59.617));
+  await openEmergency(page);
+  await page.clock.setFixedTime(acquiredAt + DEFAULT_NAVIGATION_POLICY.measurement_max_age_ms + 1);
+  const [request] = await Promise.all([
+    page.waitForRequest('**/api/v1/emergencies'),
+    page.locator('.emergency-submit-button').click(),
+  ]);
+  expect(request.postDataJSON().location).toBeNull();
+  await expect(page.locator('.emergency-modal')).toHaveCount(0);
 });
 
 test('stale GPS is not sent as the incident location and DR stops on leaving navigation', async ({ page }) => {

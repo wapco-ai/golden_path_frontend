@@ -398,12 +398,121 @@ test('EKF crosses a live alternate access without consuming a planned door', () 
   }
 });
 
+test('EKF holds at an unreachable alternate access and rejoins after returning to the same room',()=>{
+  const layout = [
+    {type:'Polygon',areaId:1,coordinates:[rect(-6,-4,1.75,5)]},
+    {type:'Polygon',areaId:3,coordinates:[rect(1.75,-4,8,5)]},areas[1]
+  ];
+  for (const offset of [.32, -4]) {
+    const alternate = {...grant,doorId:202,accessId:203,toAreaId:3,bidirectional:true,
+      point:point(2.8+offset,1.75)};
+    const geometry=normalizeWalkableAreas({floor:0,areas:layout,doors:[alternate,grant]});
+    const estimate=createLandmarkPdr(route,policy), update=createLandmarkGuide(route,0,policy);
+    const readings=[];
+    for (const heading of [0,0,0,0,90,90,90,90,270,270,270,270,0,0,0,0]) {
+      const sample={timestamp:100000+readings.length*600,heading,stride:step};
+      const pose=estimate(sample);
+      const next=update(sample,pose,geometry);
+      if(readings.length) assert.ok(haversineMeters(readings.at(-1).marker,next.marker)<=pose.strideM+STRIDE_MARGIN_M+1e-8);
+      readings.push(next);
+    }
+    assert.ok(haversineMeters(point(2.8,1.4),alternate.point)+haversineMeters(alternate.point,point(2.8,2.1))>step+STRIDE_MARGIN_M);
+    for(const held of readings.slice(6,9)) {
+      assert.equal(held.state,'blocked');
+      assert.deepEqual(held.marker,readings[5].marker);
+    }
+    assert.ok(readings.every(row=>row.state!=='alternate-door'));
+    assert.ok(readings.some(row=>row.state==='rejoined' && row.passed===0));
+    assert.equal(readings.at(-1).passed,1);
+  }
+});
+
 test('EKF checks the explicit offline flag on leased grants', () => {
   for (const offline of [false,true]) {
     const tape = recording();
     tape.snapshots[0].source = 'lease';
     tape.snapshots[0].doors[0].offline = offline;
     assert.equal(comparePdr(tape,model).summary.guide.passes,offline ? 1 : 0);
+  }
+});
+
+test('EKF re-enters through the next planned access only on a verified detour stride',()=>{
+  for (const reason of ['open','closed','reverse','floor','bridged','outside','stationary']) {
+    const doors=reason==='closed'?[]:[reason==='reverse'?{...grant,fromAreaId:2,toAreaId:1}:grant];
+    const map=normalizeWalkableAreas({floor:reason==='floor'?1:0,areas,doors});
+    const east=reason==='outside'?1:.2;
+    const update=createLandmarkGuide(route,0,policy,OPTION_DEFAULTS,{
+      along:4.7,marker:point(4.65,east),person:point(4.65,east-step)
+    });
+    const pose=n=>({marker:point(n,east),strideM:step,spreadM:1,headingCorrectionDeg:0});
+    const first=update({heading:90,timestamp:1000},pose(4.65),map);
+    const next=update({heading:0,timestamp:1600,bridged:reason==='bridged'},
+      pose(reason==='stationary'?4.65:5.35),map);
+    assert.equal(next.passed,reason==='open'?1:0,reason);
+    assert.ok(haversineMeters(first.marker,next.marker)<=step+STRIDE_MARGIN_M);
+    if(reason==='open') assert.equal(next.state,'rejoined');
+    else assert.ok(next.marker[1]<=point(5)[1],reason);
+  }
+});
+
+test('EKF can approach a visible leg incrementally while the estimate is outside the polygon',()=>{
+  for (const wall of [false,true]) {
+    const shape=[rect(-3,-3,2,5)];
+    if (wall) shape.push(rect(.4,-2,.6,4));
+    const map=normalizeWalkableAreas({floor:0,areas:[
+      {type:'Polygon',areaId:1,coordinates:shape},areas[1]
+    ],doors:[grant]});
+    const update=createLandmarkGuide(route,0,policy,OPTION_DEFAULTS,
+      {along:1.1,marker:point(1,1.8),person:point(1,1.8)});
+    const positions=[point(1,2.5),point(1.5,2.1),point(2,1.7),point(2.5,1.3),point(3,.9)];
+    let last=point(1,1.8),result;
+    for (const [i,marker] of positions.entries()) {
+      result=update({heading:i===0?90:320,timestamp:1000+600*i},
+        {marker,strideM:step,spreadM:1,headingCorrectionDeg:0},map);
+      assert.equal(result.passed,0);
+      assert.ok(haversineMeters(last,result.marker)<=step+STRIDE_MARGIN_M+1e-8);
+      if(i===1) {
+        assert.equal(result.along,1.1);
+        if(!wall) assert.ok(result.marker[0]<last[0]);
+      }
+      if(wall) assert.ok(result.marker[0]>point(0,.6)[0]);
+      last=result.marker;
+    }
+    if(!wall) assert.ok(result.along>2.9);
+    else assert.equal(result.along,1.1);
+  }
+});
+
+test('a split EKF stride can verify a missed transition only within the same live window',()=>{
+  const path={coordinates:[point(0),point(5),point(9.5,4.5*Math.sqrt(3))],doorPassages:[gate]};
+  const open=normalizeWalkableAreas({floor:0,areas,doors:[grant]});
+  const closed=normalizeWalkableAreas({floor:0,areas,doors:[]});
+  const estimate=createLandmarkPdr(path,policy,undefined,point(3.25,.8));
+  const samples=[0,0,30,60,60].map((heading,i)=>{
+    const sample={timestamp:1000+600*i,heading,stride:step};
+    return {sample,pose:estimate(sample)};
+  });
+  const {split}=samples.at(-1).pose;
+  assert.equal(split.timestamp,samples[2].sample.timestamp);
+  assert.ok(Math.abs(haversineMeters(split.from,point(5))+haversineMeters(point(5),split.to)-step)<.001);
+  for(const reason of ['open','closed','revoked','late','bridged','no-turn','no-transition','wall','missing','reverse']) {
+    const map=reason==='wall'?normalizeWalkableAreas({floor:0,doors:[grant],areas:[
+      areas[0],{...areas[1],coordinates:[rect(-6,5,6,20),rect(.5,5.01,.6,6)]}
+    ]}):reason==='reverse'?normalizeWalkableAreas({floor:0,areas,doors:[{...grant,fromAreaId:2,toAreaId:1}]}):open;
+    const update=createLandmarkGuide(path,0,policy,OPTION_DEFAULTS,
+      {along:4.65,marker:point(4.65),person:samples[1].pose.marker});
+    let last=point(4.65);
+    for (const [i,{sample,pose}] of samples.slice(2).entries()) {
+      const stepInput={...sample,timestamp:sample.timestamp+(reason==='late'&&i>0?policy.heading_max_age_ms:0),
+        bridged:reason==='bridged'&&i===1};
+      const observed={...pose,spreadM:1,split:reason==='no-turn'?undefined:pose.split,
+        marker:reason==='no-transition'?point(4.65,.8):pose.marker};
+      const snapshot=(reason==='closed'&&i===0)||(reason==='revoked'&&i===1)?closed:map;
+      const result=update(stepInput,observed,reason==='missing'&&i===1?null:snapshot);
+      assert.equal(result.passed,reason==='open'&&i===2?1:0,reason+' step '+i);
+      assert.ok(haversineMeters(last,result.marker)<=step+STRIDE_MARGIN_M+1e-8);
+      last=result.marker;
+    }
   }
 });
 

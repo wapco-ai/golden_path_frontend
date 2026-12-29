@@ -240,7 +240,7 @@ test('GPS far outside known coverage is checked before storing an origin', async
   await expect(app.locator('.map-marker-origin')).toBeVisible();
 });
 
-test('EKF controls walking progress and requests a new route after a sustained detour', async ({page}) => {
+async function openEkfWalk(page) {
   await page.route('**/api/v1/routing/walkable-areas?*', route => {
     const query = new URL(route.request().url()).searchParams;
     return route.fulfill({ json: {
@@ -255,6 +255,10 @@ test('EKF controls walking progress and requests a new route after a sustained d
   await startWalk(page);
   await page.click('[data-preset="lost"]');
   await page.fill('#speed','2');
+}
+
+test('EKF controls walking progress and requests a new route after a sustained detour', async ({page}) => {
+  await openEkfWalk(page);
   await page.click('#play');
   await expect.poll(async()=>Number(await page.textContent('#along'))).toBeGreaterThan(2);
   await page.selectOption('#direction','free');
@@ -279,4 +283,28 @@ test('EKF controls walking progress and requests a new route after a sustained d
   expect(result.origin[0]).toBeCloseTo(origin.lon,6);
   expect(result.mismatches).toBe(0);
   await expect(page.locator('#requests')).toHaveText('۱');
+});
+
+test('EKF retries a failed walking request from the latest position and replays the replacement', async ({page}) => {
+  await openEkfWalk(page);
+  const endpoint = '**/api/v1/routing/route';
+  await page.route(endpoint, route => route.fulfill({status:503,json:{}}), {times:1});
+  await page.selectOption('#direction','free');
+  await page.fill('#angle','90');
+  const failed = page.waitForResponse(endpoint);
+  await page.click('#play');
+  expect((await failed).status()).toBe(503);
+  const retry = await page.waitForResponse(endpoint);
+  expect(retry.ok()).toBe(true);
+  await page.click('#play');
+  await expect.poll(()=>page.evaluate(()=>window.navigationLab.recording.routes.length)).toBe(2);
+  const result = await page.evaluate(async()=>{
+    const {replay} = await import('/lab/replay.js');
+    const tape = window.navigationLab.recording;
+    const requests = tape.frames.filter(f=>f.expected.decision==='reroute');
+    return {origins:requests.map(f=>f.expected.origin[0]),mismatches:replay(tape).mismatches};
+  });
+  expect(result.origins).toHaveLength(2);
+  expect(result.origins[1]).toBeGreaterThan(result.origins[0]);
+  expect(result.mismatches).toBe(0);
 });

@@ -1052,9 +1052,9 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false) {
+async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false, observeMap = false) {
   const calls = [];
-  await setup(page, 120, false, true, null, false, false, null, true, null, null, {
+  await setup(page, 120, observeMap, true, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
     gps_progress_accuracy_m: 10, manual_accuracy_m: 10, reroute_distance_m: 15,
     route_window_m: 6, drift_per_meter: 0.3, ...limits
@@ -1585,6 +1585,184 @@ test('another dashboard administrator cannot open navigation settings from the a
   expect(settingsRequests).toBe(0);
 });
 
+
+async function rngCamera(page) {
+  await expect.poll(async () => {
+    await page.clock.runFor(400);
+    return page.evaluate(() => window.rngMap && !window.rngMap.isMoving());
+  }).toBe(true);
+  return page.evaluate(() => {
+    const map = window.rngMap;
+    const marker = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    return {
+      zoom: map.getZoom(), pitch: Math.round(map.getPitch()), bearing: map.getBearing(),
+      center: map.getCenter().toArray(), floor: sessionStorage.haramCurrentFloor,
+      marker: [marker.x + marker.width / 2, marker.y + marker.height / 2].map(Math.round)
+    };
+  });
+}
+
+test.describe('RNG map controls', () => {
+  test.use({ hasTouch: true });
+
+  test('pitch and zoom preserve the navigation frame, pause, resume and full route return', async ({ page }) => {
+    await setup(page, 217, true, false, null, false, false, null, false, null, 'long-left');
+    let requests = 0;
+    page.on('request', request => { if (request.url().endsWith('/routing/route')) requests++; });
+    const controls = page.locator('.rng-map-controls');
+    const view = controls.getByRole('button', { name: 'تغییر نمای نقشه' });
+    const zoomIn = controls.getByRole('button', { name: 'بزرگ‌نمایی' });
+    const zoomOut = controls.getByRole('button', { name: 'کوچک‌نمایی' });
+    const state = page.locator('.routing-page');
+    await expect(controls.locator('button')).toHaveCount(3);
+    const start = await rngCamera(page);
+    expect(start).toMatchObject({ pitch: 60, zoom: 20 });
+    expect(start.bearing).toBeCloseTo(49, 0);
+    await expect(view).toHaveAttribute('aria-pressed', 'true');
+    await view.click();
+    await expect(view).toHaveAttribute('aria-pressed', 'false');
+    const flat = await rngCamera(page);
+    expect(flat).toMatchObject({ pitch: 0, zoom: 20, marker: start.marker, floor: start.floor });
+    expect(flat.bearing).toBeCloseTo(start.bearing);
+    flat.center.forEach((value, i) => expect(value).toBeCloseTo(start.center[i], 7));
+    await zoomIn.click();
+    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 21 });
+    await zoomOut.click();
+    await zoomOut.click();
+    await view.click();
+    expect(await rngCamera(page)).toMatchObject({ pitch: 60, zoom: 19 });
+    await view.click();
+    await walk(page, 7, 49);
+    const moved = await rngCamera(page);
+    expect(moved).toMatchObject({ pitch: 0, zoom: 19 });
+    expect(moved.center[0]).toBeGreaterThan(start.center[0]);
+    await expect(state).toHaveAttribute('data-navigation-mode', 'live');
+    await expect(state).toHaveAttribute('data-current-step', '0');
+    await page.locator('.rng-pause-button').click();
+    await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 19 });
+    await view.click();
+    expect(await rngCamera(page)).toMatchObject({ pitch: 60, zoom: 19 });
+    await page.locator('.info-toggle').click();
+    await page.getByRole('button', { name: 'نمای کل مسیر' }).click();
+    await expect(controls).toHaveCount(0);
+    await page.clock.runFor(900);
+    expect(await page.evaluate(() => window.rngMap.getZoom())).toBeLessThanOrEqual(16);
+    await page.locator('.return-to-route-button2').click();
+    await page.locator('.info-toggle').click();
+    expect(await rngCamera(page)).toMatchObject({ pitch: 60, zoom: 19 });
+    await view.click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation)))
+      .toMatchObject({ is3DView: false, navigationZoom: 19 });
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('.rng-pause-button').click();
+    await expect(state).toHaveAttribute('data-navigation-mode', 'live');
+    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 19 });
+    expect(requests).toBe(0);
+  });
+
+  test('a GPS reroute keeps the selected camera and follows the new origin', async ({ page }) => {
+    const calls = await recoveryTrip(page, {}, null, false, false, true);
+    await page.getByRole('button', { name: 'تغییر نمای نقشه' }).click();
+    await page.getByRole('button', { name: 'کوچک‌نمایی' }).click();
+    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 19 });
+    for (let north = 0; north <= 26; north += 2) {
+      await page.clock.fastForward(1450);
+      await page.evaluate(n => window.sendWalkingGps(n, 3, n > 20 ? 16 : 12), north);
+      await page.clock.runFor(100);
+    }
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('gps');
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+    expect(calls).toHaveLength(1);
+    const moved = await rngCamera(page);
+    expect(moved).toMatchObject({ pitch: 0, zoom: 19 });
+    expect(moved.center[0]).toBeCloseTo(calls[0].origin.lon, 6);
+    expect(moved.center[1]).toBeCloseTo(calls[0].origin.lat, 6);
+  });
+
+  test('manual correction uses its own camera and the replacement route restores the chosen view', async ({ page }) => {
+    const calls = await recoveryTrip(page, { warning_uncertainty_m: 12 }, null, false, false, true);
+    const controls = page.locator('.rng-map-controls');
+    await controls.getByRole('button', { name: 'تغییر نمای نقشه' }).click();
+    await controls.getByRole('button', { name: 'بزرگ‌نمایی' }).click();
+    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 21 });
+    await walk(page, 11);
+    const sheet = page.locator('.rng-walk-sheet');
+    await sheet.locator('.rng-sheet-secondary').click();
+    await sheet.locator('[data-method=map]').click();
+    await expect(page.locator('.rng-map-pin')).toBeVisible();
+    await expect(controls).toHaveCount(0);
+    expect(await page.evaluate(() => {
+      const map = window.rngMap;
+      return [map.getZoom(), map.getPitch(), Math.abs(map.getBearing()), map.getPadding().top, map.dragPan.isEnabled()];
+    })).toEqual([19, 0, 0, 0, true]);
+    await page.locator('.map-container-rng canvas.maplibregl-canvas').click({ position: { x: 120, y: 120 } });
+    await sheet.locator('.rng-sheet-main').click();
+    await expect(sheet).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('manual');
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
+    expect(calls).toHaveLength(1);
+    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 21 });
+  });
+
+  test('two-finger zoom stays centered and survives walking updates', async ({ page }) => {
+    await setup(page, 80, true);
+    const before = await rngCamera(page);
+    const canvas = await page.locator('.map-container-rng canvas.maplibregl-canvas').boundingBox();
+    const touch = await page.context().newCDPSession(page);
+    for (const radius of [90, 75, 58, 45, 0]) {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: radius === 90 ? 'touchStart' : radius ? 'touchMove' : 'touchEnd',
+        touchPoints: radius ? [-1, 1].map(side => ({
+          x: canvas.x + canvas.width / 2 + side * radius, y: canvas.y + canvas.height / 2 + side * (90 - radius) / 3
+        })) : []
+      });
+      await page.clock.runFor(100);
+    }
+    const pinched = await rngCamera(page);
+    expect(pinched.zoom).toBeLessThan(before.zoom - 0.4);
+    await walk(page, 8);
+    const moved = await rngCamera(page);
+    expect(moved.center[1]).toBeGreaterThan(before.center[1]);
+    expect(moved.zoom).toBeCloseTo(pinched.zoom, 4);
+    expect(pinched.marker).toEqual(before.marker);
+    expect(pinched.pitch).toBe(before.pitch);
+    expect(pinched.bearing).toBeCloseTo(before.bearing);
+  });
+
+  test('controls stay between the guide photo and pause / QR in both panel states', async ({ page }) => {
+    await setup(page, 80);
+    await page.route('**/api/v1/landmark-view-image?*', route => route.fulfill({ json: {
+      status: 'MATCH', source: 'guidance_points', image: { url: '/guide-photo.svg' }
+    } }));
+    await page.route('**/guide-photo.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' }));
+    await page.clock.runFor(2000);
+    await expect(page.locator('.live-landmark-image')).toBeVisible();
+    const controls = page.locator('.rng-map-controls');
+    const check = () => expect.poll(() => controls.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const photo = document.querySelector('.live-image-container').getBoundingClientRect();
+      const actions = document.querySelector('.rng-pause-actions').getBoundingClientRect();
+      if (actions.top - photo.bottom < 36) return getComputedStyle(element).visibility === 'hidden';
+      return bounds.top >= photo.bottom && bounds.bottom < actions.top && bounds.left < 20 &&
+        [...element.children].every(button => {
+          const box = button.getBoundingClientRect();
+          return box.width === box.height && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        });
+    })).toBe(true);
+    await check();
+    await page.locator('.rng-photo-size').click();
+    await check();
+    await page.locator('.info-toggle').click();
+    await check();
+    await page.setViewportSize({ width: 320, height: 640 });
+    await check();
+    await page.locator('.info-toggle').click();
+    await expect(controls).toBeVisible();
+    await check();
+  });
+});
 
 test('RNG follows the user lower on the screen at zoom 20, including while paused and after resize', async ({ page }) => {
   await setup(page, 46, true);

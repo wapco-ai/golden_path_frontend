@@ -8,6 +8,29 @@ import { ambiguousRejoin, certifiedRouteDoors, crossedDoor, describeWalkableSnap
 
 const geo = ([lng,lat]) => ({lng,lat});
 
+function toward(from,to,distance,budget) {
+  if (distance <= budget) return to;
+  const [point] = sliceLineByDistance([from,to],budget,budget);
+  // Linear interpolation in degrees can slightly exceed the metric budget.
+  const actual = haversineMeters(from,point);
+  if (actual <= budget) return point;
+  const limit = budget*budget/actual;
+  return sliceLineByDistance([from,point],limit,limit)[0];
+}
+
+// The measured positions must actually reach both rooms. A split stride
+// only localizes the crossing. It cannot replace either observation.
+function verifiesMissedCrossing(run, gate, marker) {
+  const {split,origin,destination,areas} = run;
+  return split && destination && haversineMeters(marker,split.from) <= run.budget &&
+    haversineMeters(origin,split.from) <= run.spread &&
+    haversineMeters(split.from,split.to) <= run.budget &&
+    legalWalkableConnection(geo(origin),geo(split.from),areas) &&
+    legalWalkableConnection(geo(marker),geo(split.from),areas) &&
+    matchesAccessGeometry(geo(split.from),geo(split.to),gate,areas) &&
+    legalWalkableConnection(geo(split.to),geo(destination),areas);
+}
+
 // The guide consumes the independent estimate. A hold never changes the EKF.
 export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAULTS, initial = {}) {
   const {coordinates, doorPassages} = route;
@@ -15,12 +38,12 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
   let person = initial.person ?? marker, observed = passed;
   const reading = state => ({state, marker, along, passed});
 
-  let detour = false, requested = false, outside = null;
+  let detour = false, requestedAt = null, outside = null, missed = null;
 
   // Detect persistent departure from the whole route using the independent
   // position, even when a wall stops the guide. Never infer a door from it.
-  function departure(step, hybrid, target, reliable) {
-    if (requested || !reliable || hybrid.spreadM >= policy.warning_uncertainty_m ||
+  function departure(step, hybrid, target, reliable, pending) {
+    if (!reliable || hybrid.spreadM >= policy.warning_uncertainty_m ||
         target.lateralDistanceM - hybrid.spreadM <= policy.reroute_distance_m) {
       outside = null;
       return false;
@@ -30,46 +53,85 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
     }
     outside.last = step.timestamp;
     outside.samples++;
-    requested = outside.samples >= options.reroute_samples &&
-      step.timestamp - outside.since >= options.reroute_dwell_ms;
-    return requested;
+    // Older tapes and the shadow worker have no HTTP ownership feedback.
+    // Only an explicitly idle owner can retry a failed or cancelled request.
+    if (pending || (requestedAt !== null && (pending !== false ||
+        step.timestamp - requestedAt < options.reroute_cooldown_ms)) ||
+        outside.samples < options.reroute_samples ||
+        step.timestamp - outside.since < options.reroute_dwell_ms) return false;
+    requestedAt = step.timestamp;
+    outside = null;
+    return true;
   }
 
-  function followDetour(step, hybrid, target, budget, areas, crossing, reliable) {
+  function followDetour(step, hybrid, target, budget, areas, {alternate, measured, previous, continuous, pending}) {
     const from = geo(marker);
     const gap = haversineMeters(marker,person);
-    const [point] = gap > budget ? sliceLineByDistance([marker,person],budget,budget) : [person];
     const gate = doorPassages[passed];
     const last = doorPassages[passed-1];
     const onLeg = (!last || target.routeM > last.routeM) && (!gate || target.routeM < gate.routeM);
     const foot = [target.geo.lng,target.geo.lat];
     const aligned = headingDifference(step.heading + hybrid.headingCorrectionDeg,target.heading)
       <= policy.heading_tolerance_deg;
-    if (!step.bridged && onLeg && aligned && target.lateralDistanceM <= localRecoveryRadius(policy) &&
-        haversineMeters(marker,foot) <= budget && !ambiguousRejoin(target,policy.route_window_m) &&
-        legalWalkableConnection(from,target.geo,areas) &&
-        legalWalkableConnection(geo(person),target.geo,areas)) {
-      marker = foot;
-      along = target.alongDistanceM;
-      outside = null;
-      requested = false;
-      detour = false;
-      return reading('rejoined');
+    const distance = haversineMeters(marker,foot);
+    if (measured && aligned && target.lateralDistanceM <= localRecoveryRadius(policy) &&
+        !ambiguousRejoin(target,policy.route_window_m)) {
+      const connected = legalWalkableConnection(geo(person),target.geo,areas);
+      const visible = onLeg && legalWalkableConnection(from,target.geo,areas);
+      // A returning stride can cross the next planned access before either
+      // position has rejoined. Check both motions and the actual route edge.
+      if (gate && connected && distance <= budget && target.routeM >= gate.routeM &&
+          (!doorPassages[passed+1] || target.routeM < doorPassages[passed+1].routeM) &&
+          matchesAccessGeometry(geo(previous),geo(person),gate,areas) &&
+          matchesAccessGeometry(from,target.geo,gate,areas)) {
+        const start = projectPointOnRoute(marker,coordinates);
+        const doors = authorize(passed,areas);
+        if (start.routeM < gate.routeM && (!last || start.routeM > last.routeM) &&
+            !ambiguousRejoin(start,policy.route_window_m) && legalWalkableConnection(from,start.geo,areas) &&
+            doors.length === 1 && legalRouteInterval(coordinates,start.alongDistanceM,target.alongDistanceM,areas,doors,true)) {
+          passed++;
+          observed = passed;
+          return rejoin(foot,target);
+        }
+      }
+      if (visible && connected && distance <= budget) return rejoin(foot,target);
+      // When the independent estimate falls outside the polygons, approach
+      // only a visible point in the marker's own leg. Do not confirm progress
+      // until the estimate also has a legal connection to the line.
+      if (visible && distance <= localRecoveryRadius(policy) && (connected ||
+          (!legalWalkableConnection(geo(person),geo(person),areas) &&
+            target.lateralDistanceM < projectPointOnRoute(previous,coordinates).lateralDistanceM))) {
+        marker = toward(marker,foot,distance,budget);
+        outside = null;
+        return reading('off-route');
+      }
     }
 
     // Both the person and the delayed marker must use the same live access.
     // It does not advance the ordered doors of the original route.
-    if (crossing && gap <= budget && liveCrossingGrant(from,geo(point),areas,budget) === crossing) {
+    const point = toward(marker,person,gap,budget);
+    if (alternate && gap <= budget && liveCrossingGrant(from,geo(point),areas,budget) === alternate) {
       marker = point;
       outside = null;
-      return {...reading('alternate-door'), doorId:crossing.doorId, accessId:crossing.accessId};
+      return {...reading('alternate-door'), doorId:alternate.doorId, accessId:alternate.accessId};
     }
     const movable = legalWalkableConnection(from,geo(point),areas);
     if (movable) marker = point;
-    if (departure(step,hybrid,target,reliable)) {
+    const reliable = continuous && !hasLeasedAccess(areas) &&
+      (requestedAt === null || legalWalkableConnection(geo(marker),geo(person),areas));
+    if (departure(step,hybrid,target,reliable,pending)) {
       return {...reading('reroute'), origin:person, spreadM:hybrid.spreadM, review:!movable || gap > budget};
     }
     return reading(movable ? 'off-route' : 'blocked');
+  }
+
+  function rejoin(foot,target) {
+    marker = foot;
+    along = target.alongDistanceM;
+    outside = null;
+    requestedAt = null;
+    detour = false;
+    return reading('rejoined');
   }
 
   // Lease snapshots supplied by the access service already have a bounded
@@ -90,7 +152,9 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
     return certifiedRouteDoors(doorPassages,coordinates,gate.segmentId,floor,areas,route,index);
   }
 
-  return (step, hybrid, areas) => {
+  return (step, hybrid, areas, pending) => {
+    const prior = missed;
+    missed = null;
     const previous = person;
     person = hybrid?.marker;
     if (!person || !hasLiveFloor(areas,floor)) {
@@ -102,7 +166,8 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
     if (!target) return reading('uncertain');
     areas = doorGeometry(areas);
     const directed = !step.bridged;
-    const measured = directed && previous && haversineMeters(previous,person) <= budget;
+    const displacement = previous && haversineMeters(previous,person);
+    const measured = directed && displacement > 0 && displacement <= budget;
     const continuous = measured && legalWalkableConnection(geo(previous),geo(person),areas);
     const crossing = measured && !continuous &&
       liveCrossingGrant(geo(previous),geo(person),areas,budget);
@@ -112,7 +177,7 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
       headingDifference(step.heading + hybrid.headingCorrectionDeg,target.heading) > policy.heading_tolerance_deg;
     if (detour || alternate || lateral || target.lateralDistanceM > localRecoveryRadius(policy)) {
       detour = true;
-      return followDetour(step,hybrid,target,budget,areas,alternate,continuous && !hasLeasedAccess(areas));
+      return followDetour(step,hybrid,target,budget,areas,{alternate,measured,previous,continuous,pending});
     }
     if (ambiguousProjection(target,target,budget)) return reading('uncertain');
 
@@ -135,10 +200,27 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
     // At a door recheck the grant and the guide's own directional crossing.
     if (reachesDoor || (!legalWalkableConnection(from,to,areas) &&
         !legalRouteInterval(coordinates,along,next,areas))) {
-      if (!directed || passed >= observed || !crossedDoor(from,to,gate,areas)) return reading('blocked');
+      if (!directed || !gate || !crossedDoor(from,to,gate,areas)) return reading('blocked');
       const doors = authorize(passed,areas);
       if (doors.length !== 1 || !legalRouteInterval(coordinates,along,next,areas,doors,true)) {
         return reading('blocked');
+      }
+      if (passed >= observed) {
+        if (!measured || hasLeasedAccess(areas)) return reading('blocked');
+        // Keep only consecutive, individually authorized strides on this
+        // same snapshot. A new grant cannot repair an earlier denial.
+        const run = prior?.areas === areas && step.timestamp - prior.last <= policy.heading_max_age_ms
+          ? prior : {areas,first:step.timestamp,origin:previous,budget,spread:hybrid.spreadM,distance:0};
+        run.last = step.timestamp;
+        run.distance += hybrid.strideM;
+        if (run.distance > policy.route_window_m) return reading('blocked');
+        if (hybrid.split?.timestamp === run.first) run.split = hybrid.split;
+        if (crossedDoor(geo(run.origin),geo(person),gate,areas)) run.destination = person;
+        if (!verifiesMissedCrossing(run,gate,marker)) {
+          missed = run;
+          return reading('blocked');
+        }
+        observed++;
       }
       passed++;
     }

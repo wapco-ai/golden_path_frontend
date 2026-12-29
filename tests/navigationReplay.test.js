@@ -306,3 +306,91 @@ test('live detour keeps the authorized marker separate from a reroute across a c
     assert.equal(replay(lab.recording).mismatches,0);
   }
 });
+
+test('EKF retries a released request after cooldown, never while pending or after returning',()=>{
+  const lab={person:()=>null}, detach=attachRecorder(lab,{pdr:true,ekf:true});
+  try {
+    const tracker=new NavigationProgressTracker();
+    const input={coordinates:[xy(0,0),xy(0,40)],doorPassages:[],
+      steps:[{type:'stepStart',floor:0,segmentId:0}],currentStep:0,mode:'walk',floor:0,context:'lab',
+      walkableAreas:normalizeWalkableAreas({floor:0,areas:[
+        {type:'Polygon',areaId:1,coordinates:[rect(-50,-10,100,60)]}]})};
+    let i=0;
+    function tick(heading,reroutePending) {
+      const now=100000+(++i)*600;
+      return tracker.update({...input,now,reroutePending,gpsWalk:{distance:i*.7,stepTimestamp:now,
+        dr:{trusted:true,timestamp:now,heading}}}).drReroute;
+    }
+    let first;
+    while(!first && i<60) first=tick(90,false);
+    assert.ok(first);
+    const cooldown=getNavigationOptions().reroute_cooldown_ms;
+    for(let n=0;n<Math.ceil(cooldown/600);n++) assert.equal(tick(90,true),undefined);
+    const retry=tick(90,false);
+    assert.ok(retry.lng>first.lng);
+    assert.equal(tick(90,false),undefined);
+    for(let n=0;n<Math.ceil(cooldown/600)-2;n++) assert.equal(tick(90,false),undefined);
+    assert.ok(tick(90,false));
+    const steps=i;
+    for(let n=0;n<steps;n++) assert.equal(tick(270,true),undefined);
+    assert.equal(tracker.drDeparture,null);
+    for(let n=0;n<20;n++) assert.equal(tick(0,false),undefined);
+    assert.equal(tracker.drDeparture,null);
+    assert.ok(tracker.along>10);
+  } finally { detach(); }
+  assert.equal(replay(lab.recording).mismatches,0);
+});
+
+test('EKF ignores stationary rotation and wrong-floor samples during GPS loss and recovery',()=>{
+  const lab={person:()=>null}, detach=attachRecorder(lab,{pdr:true,ekf:true});
+  try {
+    const tracker=new NavigationProgressTracker();
+    const input={coordinates:[xy(0,0),xy(0,20)],doorPassages:[door],walkableAreas:ground(),
+      steps:[{type:'stepStart',floor:0,segmentId:0},door,{type:'stepArriveDestination',floor:0,routeM:1}],
+      currentStep:0,context:'lab',floor:0,mode:'walk'};
+    let time=100000;
+    function tick(i,heading=0,floor=0) {
+      const now=time+=600;
+      const result=tracker.update({...input,now,gpsWalk:{distance:i*.7,stepTimestamp:now,
+        dr:{trusted:true,timestamp:now,heading,floor},
+        fix:i<5||i>13?{...geo(i*.7),floor:0,timestamp:now,accuracy:3}:null}});
+      input.currentStep=result.nextStep;
+      assert.equal(result.arrived,false);
+      return result;
+    }
+    for(let i=0;i<=9;i++) tick(i);
+    const position=tracker.along;
+    for(const heading of [90,180,270,0]) assert.ok(!tick(9,heading).askArrival);
+    assert.ok(!tick(10,0,1).askArrival);
+    assert.equal(tracker.along,position);
+    assert.equal(tracker.passedDoors,0);
+    for(let i=10;i<=26;i++) tick(i);
+    assert.equal(tracker.passedDoors,1);
+    assert.ok(tick(27).askArrival);
+    assert.equal(lab.livePdr.rows.length,27);
+  } finally { detach(); }
+  assert.equal(replay(lab.recording).mismatches,0);
+});
+
+test('EKF cannot ask for arrival across a wall even within the arrival radius',()=>{
+  const lab={person:()=>null}, detach=attachRecorder(lab,{pdr:true,ekf:true});
+  try {
+    const tracker=new NavigationProgressTracker();
+    const input={coordinates:[xy(0,0),xy(0,20)],doorPassages:[],
+      walkableAreas:normalizeWalkableAreas({floor:0,areas:[
+        {type:'Polygon',areaId:1,coordinates:[rect(-3,-3,.3,25)]},
+        {type:'Polygon',areaId:2,coordinates:[rect(.4,-3,3,25)]}]}),
+      steps:[{type:'stepStart',floor:0,segmentId:0},{type:'stepArriveDestination',floor:0,routeM:1}],
+      currentStep:0,context:'lab',floor:0,mode:'walk'};
+    for(let i=0;i<=28;i++) {
+      const now=100000+i*600;
+      const result=tracker.update({...input,now,gpsWalk:{distance:i*.7,stepTimestamp:now,
+        dr:{trusted:true,timestamp:now,heading:5}}});
+      assert.ok(!result.arrived && !result.askArrival);
+    }
+    assert.ok(tracker.along>19);
+    assert.ok(tracker.drGeometryPosition.lng>xy(.4,0)[0]);
+    assert.ok(tracker.snappedGeo.lng<xy(.3,0)[0]);
+  } finally { detach(); }
+  assert.equal(replay(lab.recording).mismatches,0);
+});

@@ -53,6 +53,7 @@ export function createEkfNavigation(report) {
     if ([active,active.routeStep,measurement,gpsWalk?.fix,gpsWalk?.dr,gpsWalk?.anchor,gpsWalk?.trustedAnchor]
         .some(p=>normalizeFloor(p?.floor) !== null && normalizeFloor(p.floor) !== floor)) {
       tracker.drDeparture = null;
+      tracker.estimatedNear = false;
       return {nextStep:currentStep,arrived:false};
     }
     if (session?.tracker !== tracker || tracker.context !== input.context || tracker.observationFloor !== floor) {
@@ -68,7 +69,7 @@ export function createEkfNavigation(report) {
     const hold = {nextStep:currentStep,arrived:false};
     if (!step) return {...hold,askArrival:live && tracker.estimatedNear && !tracker.nearDismissed};
     const hybrid = estimate(step);
-    const result = guide(step,hybrid,areas);
+    const result = guide(step,hybrid,areas,input.reroutePending);
     if (report) {
       report.submitted++;
       report.rows.push(result ? {frame,hybrid,guide:result} : {frame,skipped:true});
@@ -105,6 +106,7 @@ export function createEkfNavigation(report) {
     const nearest = projectPointOnRoute(hybrid.marker,coordinates);
     tracker.routeDistance = nearest.lateralDistanceM;
     if (matched || !live || step.bridged || hybrid.spreadM >= policy.warning_uncertainty_m ||
+        nearest.lateralDistanceM - hybrid.spreadM <= policy.reroute_distance_m ||
         !legalWalkableConnection(person,person,areas)) {
       tracker.drDeparture = null;
     } else if (state === 'reroute' || tracker.drDeparture) {
@@ -131,7 +133,8 @@ export function createEkfNavigation(report) {
     tracker.estimatedNear = live && !step.bridged && !tracker.pendingDoor &&
       end.type === 'stepArriveDestination' && (end.floor ?? floor) === floor &&
       remaining <= policy.arrival_radius_m &&
-      haversineMeters(hybrid.marker,coordinates.at(-1)) <= policy.arrival_radius_m;
+      haversineMeters(hybrid.marker,coordinates.at(-1)) <= policy.arrival_radius_m &&
+      legalWalkableConnection(person,position,areas);
     return {nextStep,arrived:false,askArrival:tracker.estimatedNear && !tracker.nearDismissed,
       estimate:{...position,timestamp:step.timestamp,accuracy:hybrid.spreadM,heading}};
   };

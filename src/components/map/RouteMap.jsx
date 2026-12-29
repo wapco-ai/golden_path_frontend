@@ -158,6 +158,8 @@ const RouteMap = forwardRef(({
   isInfoModalOpen,
   isMapModalOpen,
   is3DView,
+  navigationZoom = RNG_GUIDANCE_ZOOM,
+  onNavigationZoom,
   routeGeo,
   alternativeRoutes = [],
   onSelectAlternativeRoute,
@@ -261,6 +263,8 @@ const RouteMap = forwardRef(({
   const [heading, setHeading] = useState(userHeading ?? 0);
   const [mapReady, setMapReady] = useState(0);
   const [mapHeight, setMapHeight] = useState(0);
+  const [pinching, setPinching] = useState(false);
+  const followZoom = Boolean(onNavigationZoom);
   const [terrainAvailable, setTerrainAvailable] = useState(false);
   const [landmarkData, setLandmarkData] = useState(null);
   const [bearing, setBearing] = useState(0);
@@ -291,7 +295,7 @@ const RouteMap = forwardRef(({
     return coordinates.length >= 2 ? { type: 'Feature', geometry: { type: 'LineString', coordinates } } : null;
   }, [routeGeo, routeSteps, currentStep, fraction, routeFloor, showSelectedStepPath]);
 
-  const showPhotoLandmarks = is3DView && !isOverviewMode && Boolean(onSelectLandmark);
+  const showPhotoLandmarks = (is3DView || followZoom) && !isOverviewMode && Boolean(onSelectLandmark);
   const photoLandmarks = showPhotoLandmarks && landmarkData?.language === language
     ? landmarkData.places : [];
   const activeStep = routeSteps?.[currentStep];
@@ -552,6 +556,23 @@ const RouteMap = forwardRef(({
     return () => observer.disconnect();
   }, [navigationControlled, mapReady, mapRenderKey]);
 
+  // A pinch changes scale only. Restore normal gestures outside guidance.
+  useEffect(() => {
+    const gestures = mapRef.current?.getMap().touchZoomRotate;
+    if (!followZoom || !gestures) return;
+    gestures.disableRotation();
+    return () => {
+      gestures.enableRotation();
+      setPinching(false);
+    };
+  }, [followZoom, mapReady, mapRenderKey]);
+
+  const handleTouchChange = event => {
+    const active = event.originalEvent.touches.length >= 2;
+    if (pinching && !active) onNavigationZoom(event.target.getZoom());
+    setPinching(active);
+  };
+
   // Only an explicit manual correction releases the live camera. The fixed
   // pin and getCenter() use the same zero-padding, unpitched view.
   useEffect(() => {
@@ -572,7 +593,7 @@ const RouteMap = forwardRef(({
         padding: { top: 0, bottom: 0, left: 0, right: 0 } });
       return;
     }
-    if (!navigationControlled || selectingPosition || isOverviewMode || !map || !isValidUserLocation) return;
+    if (!navigationControlled || selectingPosition || isOverviewMode || pinching || !map || !isValidUserLocation) return;
     const height = mapHeight || map.getContainer().clientHeight;
     // Keep the user's geographic position as the camera center and move its
     // screen position down through padding, with clearance on short maps.
@@ -581,12 +602,12 @@ const RouteMap = forwardRef(({
       center: [cameraLng, cameraLat],
       padding: guidancePadding(height, lowerNavigationMarker && !isInfoModalOpen),
       ...(Number.isFinite(userHeading) ? { bearing: userHeading } : {}),
-      zoom: RNG_GUIDANCE_ZOOM,
+      zoom: navigationZoom,
       pitch: is3DView ? 60 : 0,
       duration: lateralFrame ? 0 : 300
     });
   }, [startPoint, navigationControlled, selectingPosition, lowerNavigationMarker, isOverviewMode, isInfoModalOpen, mapReady, mapRenderKey,
-    mapHeight, currentStep, cameraLat, cameraLng, lateralFrame, userHeading, is3DView, isValidUserLocation]);
+    mapHeight, currentStep, cameraLat, cameraLng, lateralFrame, userHeading, is3DView, isValidUserLocation, navigationZoom, pinching]);
 
   // MapLibre can finish the two sources in either order after a basemap switch.
   // Restore the stack only when needed: moving layers also emits styledata.
@@ -660,6 +681,15 @@ const RouteMap = forwardRef(({
       interactiveLayerIds={altLayerIds}
       onLoad={handleMapLoad}
       onMove={(event) => setBearing(event.viewState.bearing)}
+      touchZoomRotate={followZoom ? { around: 'center' } : true}
+      touchPitch={!followZoom}
+      dragPan={!pinching}
+      onTouchStart={followZoom ? handleTouchChange : undefined}
+      onTouchEnd={followZoom ? handleTouchChange : undefined}
+      onTouchCancel={followZoom ? handleTouchChange : undefined}
+      onZoomEnd={event => {
+        if (event.originalEvent) onNavigationZoom?.(event.target.getZoom());
+      }}
       onClick={(e) => {
         if (selectingPosition) {
           mapRef.current?.jumpTo({ center: e.lngLat });
@@ -683,7 +713,7 @@ const RouteMap = forwardRef(({
       initialViewState={{
         longitude: center[1],
         latitude: center[0],
-        zoom: navigationControlled ? RNG_GUIDANCE_ZOOM : is3DView ? 17 : 18,
+        zoom: navigationControlled ? navigationZoom : is3DView ? 17 : 18,
         pitch: 0,
         // A basemap change remounts MapLibre. Start in the live camera pose.
         ...(autoIndoorMap && !isOverviewMode && !selectingPosition && isValidUserLocation && {
@@ -702,7 +732,7 @@ const RouteMap = forwardRef(({
           places={photoLandmarks}
           floor={routeFloor}
           isRtl={isRtl}
-          isPitched
+          isPitched={is3DView}
           bearing={bearing}
           scoreCallout={navigationArrived ? undefined : scoreLandmark}
           navigationStyle={navigationControlled}
