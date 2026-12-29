@@ -294,6 +294,17 @@ export function matchesAccessGeometry(from, to, gate, areas) {
     // point-only proof, never fall back at a shared corner or junction.
     if (!insetPoint(areas,grant)) return false;
   }
+  return crossesAtAccessPoint(origin,target,access,gate,areas);
+}
+
+// Point evidence is stronger than permission to traverse an opening.
+// Always require the actual (possibly narrower) opening as well.
+export function matchesAccessLandmark(from,to,gate,areas) {
+  return matchesAccessGeometry(from,to,gate,areas) && crossesAtAccessPoint(
+    [from.lng,from.lat],[to.lng,to.lat],[gate.coord.lon,gate.coord.lat],gate,areas);
+}
+
+function crossesAtAccessPoint(origin,target,access,gate,areas) {
   const start = [0,0];
   const end = metric(target,origin);
   const point = metric(access,origin);

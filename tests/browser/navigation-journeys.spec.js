@@ -340,3 +340,157 @@ test('manual preview, change of origin and arrival dismissal are independent',as
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
   expect(errors).toEqual([]);
 });
+
+test('reloading a direct QR during manual pause keeps the capture and resumes at 3.5 m',async({page})=>{
+  test.setTimeout(120000);
+  const {requests,errors}=await setup(page,'qr-search-off');
+  await page.goto('/?step-test=1&nav-debug=0&lat=36.287&lng=59.615&id=985&floor=0#/mpr');
+  await expect(page.locator('.map-current-location input')).toHaveValue(/باب الرضا/);
+  const captured=()=>page.evaluate(()=>Number(sessionStorage.getItem('qrCapturedAt')));
+  const initial=await captured();
+  expect(initial).toBeGreaterThan(0);
+  await page.locator('.map-destination-input-wrapper').click();
+  await pick(page,'search',false);
+  await page.locator('.navigate-btn').first().click();
+  await page.locator('.start-routing-button').click();
+  const nav=page.locator('.routing-page'), progress=page.getByTestId('step-diagnostic-progress');
+  await expect(nav).toHaveAttribute('data-navigation-mode','live');
+  await walk(page,5);
+  await expect(progress).toHaveText('3.5');
+  await page.getByRole('button',{name:'توقف موقت',exact:true}).click();
+  await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+  expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({'step-test':'1','nav-debug':'0'});
+  // A legacy install can still leave the old origin on the paused entry.
+  await page.evaluate(()=>history.replaceState(history.state,'','?step-test=1&lat=36.287&lng=59.615&id=985'+location.hash));
+  await page.reload();
+  await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+  expect(await captured()).toBe(initial);
+  expect(new URL(page.url()).searchParams.has('id')).toBe(false);
+  let confirmed=false;
+  page.once('dialog',async dialog=>{confirmed=true;await dialog.accept();});
+  await page.getByRole('button',{name:'ادامه مسیر',exact:true}).click();
+  await expect(nav).toHaveAttribute('data-navigation-mode','live');
+  expect(confirmed).toBe(true);
+  await page.clock.runFor(500);
+  await expect(progress).toHaveText('3.5');
+  await walk(page,3);
+  await expect(progress).toHaveText('5.6');
+  expect(requests).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test('a fresh linked entrance and a real repeat scan still re-anchor a paused walk',async({page})=>{
+  test.setTimeout(120000);
+  const {code,installQrCamera,presentQr}=await import('./qrCamera.js');
+  const {requests,errors}=await setup(page,'qr-search-off');
+  await installQrCamera(page);
+  // The correction endpoint must terminate at the selected destination.
+  await page.route('**/api/v1/landmark-places?*',r=>r.fulfill({json:{places:{landmarkPlaces:[
+    {id:'333',title:'مکان آزمون',floor:0,coordinates:[36.287+60/111195,59.615],address:'حرم',subGroupValue:'poi-333'}
+  ]}}}));
+  await page.route('**/api/v1/qrcodes/*?*',r=>r.fulfill({json:{
+    id:code,title:'ورودی باب الرضا (ع)',group:'qrcode',subGroup:'qr-route-origin',
+    coordinates:[36.287,59.615],floor:0
+  }}));
+  const captured=()=>page.evaluate(()=>Number(sessionStorage.getItem('qrCapturedAt')));
+  await page.goto('/#/location?id='+code);
+  await expect(page.locator('.map-current-location input')).toHaveValue(/باب الرضا/);
+  await expect.poll(()=>new URL(page.url()).hash).toBe('#/mpr');
+  const first=await captured();
+  await page.clock.runFor(500);
+  await page.goto('/?step-test=1&id='+code+'#/mpr');
+  await expect(page.locator('.map-current-location input')).toHaveValue(/باب الرضا/);
+  expect(await captured()).toBeGreaterThan(first);
+  await page.locator('.map-destination-input-wrapper').click();
+  await pick(page,'search',false);
+  await expect.poll(()=>requests.length).toBe(1);
+  await page.locator('.navigate-btn').first().click();
+  await page.locator('.start-routing-button').click();
+  const nav=page.locator('.routing-page'),progress=page.getByTestId('step-diagnostic-progress');
+  await expect(nav).toHaveAttribute('data-navigation-mode','live');
+  await walk(page,5);
+  await expect(progress).toHaveText('3.5');
+  await page.getByRole('button',{name:'توقف موقت',exact:true}).click();
+  await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+  await presentQr(page,page.getByRole('button',{name:'اصلاح مسیر با QR'}));
+  await expect.poll(()=>requests.length).toBe(2);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+  await page.getByRole('button',{name:'ادامه مسیر',exact:true}).click();
+  await expect(nav).toHaveAttribute('data-navigation-mode','live');
+  await page.clock.runFor(500);
+  await expect(progress).toHaveText('0.0');
+  await walk(page,3);
+  await expect(progress).toHaveText('2.1');
+  expect(errors).toEqual([]);
+});
+
+test('reloading a corrected paused trip ignores its old entrance QR',async({page})=>{
+  test.setTimeout(120000);
+  const {code,installQrCamera,presentQr}=await import('./qrCamera.js');
+  const {requests,errors}=await setup(page,'qr-search-off');
+  await installQrCamera(page);
+  await page.route('**/api/v1/landmark-places?*',r=>r.fulfill({json:{places:{landmarkPlaces:[
+    {id:'333',title:'مکان آزمون',floor:0,coordinates:[36.287+60/111195,59.615],address:'حرم',subGroupValue:'poi-333'}
+  ]}}}));
+  let oldLookups=0;
+  await page.route('**/api/v1/qrcodes/*?*',r=>{
+    const id=new URL(r.request().url()).pathname.split('/').at(-1);
+    if(id==='985')oldLookups++;
+    return r.fulfill({json:{id,title:'ورودی باب الرضا (ع)',coordinates:[36.287,59.615],floor:id===code?-1:0}});
+  });
+  await page.goto('/?step-test=1&id=985#/mpr');
+  await expect(page.locator('.map-current-location input')).toHaveValue(/باب الرضا/);
+  await page.locator('.map-destination-input-wrapper').click();
+  await pick(page,'search',false);
+  await page.locator('.navigate-btn').first().click();
+  await page.locator('.start-routing-button').click();
+  const nav=page.locator('.routing-page'), progress=page.getByTestId('step-diagnostic-progress');
+  const pause=()=>page.getByRole('button',{name:'توقف موقت',exact:true}).click();
+  const resume=async()=>{
+    const accept=dialog=>dialog.accept();
+    page.once('dialog',accept);
+    try {
+      await page.getByRole('button',{name:'ادامه مسیر',exact:true}).click();
+      await expect(nav).toHaveAttribute('data-navigation-mode','live');
+      await page.clock.runFor(500);
+    } finally {
+      page.off('dialog',accept);
+    }
+  };
+  await expect(nav).toHaveAttribute('data-navigation-mode','live');
+  await pause();
+  await presentQr(page,page.getByRole('button',{name:'اصلاح مسیر با QR'}));
+  await expect.poll(()=>requests.length).toBe(2);
+  await expect(page.getByRole('dialog')).toBeHidden();
+  expect(requests[1].origin.floor).toBe(-1);
+  await resume();
+  await walk(page,5);
+  await expect(progress).toHaveText('3.5');
+  await pause();
+  const saved=()=>page.evaluate(()=>{
+    const snapshot=JSON.parse(sessionStorage.getItem('rngPausedNavigation'));
+    return {floor:sessionStorage.getItem('haramCurrentFloor'),savedFloor:snapshot.frame.floor,
+      distance:snapshot.dr.distance,qr:sessionStorage.getItem('qrId'),captured:sessionStorage.getItem('qrCapturedAt')};
+  });
+  await page.evaluate(()=>{
+    sessionStorage.setItem('qrCapturedAt','1');
+    history.replaceState({...history.state,tripTest:true},'','?step-test=1&nav-debug=0&id=985#/rng?keep=1&floor=0');
+  });
+  const before=await saved(), lookups=oldLookups;
+  expect(before).toMatchObject({floor:'-1',savedFloor:-1,qr:'985',captured:'1'});
+  expect(before.distance).toBeCloseTo(3.5);
+  await page.reload();
+  await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+  expect(oldLookups).toBe(lookups);
+  expect(await saved()).toEqual(before);
+  expect(new URL(page.url()).search).toBe('?step-test=1&nav-debug=0');
+  expect(new URL(page.url()).hash).toBe('#/rng?keep=1');
+  expect(await page.evaluate(()=>history.state.tripTest)).toBe(true);
+  await resume();
+  await expect(progress).toHaveText('3.5');
+  await walk(page,3);
+  await expect(progress).toHaveText('5.6');
+  expect(requests).toHaveLength(2);
+  expect(errors).toEqual([]);
+});

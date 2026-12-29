@@ -6,6 +6,8 @@ import maplibregl from 'maplibre-gl';
 import App from './App.jsx';
 import IntlProviderWrapper from './IntlProviderWrapper.jsx';
 import './index.css';
+import { useRouteStore } from './store/routeStore.js';
+import { pauseRouteKey, readPausedNavigation } from './utils/rngPause.js';
 import { DEFAULT_TILE_FLOOR } from './config/vectorTiles.js';
 import { initializeSessionFloor } from './utils/sessionFloor.js';
 import { captureQrLocation, resolveQrPoint, selectLinkedQrOrigin } from './services/qrLocationService.js';
@@ -44,7 +46,22 @@ if (search && search.includes('&amp;')) {
 }
 
 const params = new URLSearchParams(search);
-captureQrLocation(params);
+const entryPage = window.location.hash.split('?')[0];
+
+// Older versions left the origin query on the active route. Reopening
+// that history entry isn't a scan. A new navigation or scan stays fresh.
+function restoringQrTrip() {
+  if (entryPage !== '#/rng') return false;
+  const type = window.navigation?.activation?.navigationType ??
+    performance.getEntriesByType('navigation')[0]?.type;
+  if (!['reload', 'traverse', 'back_forward'].includes(type)) return false;
+  const {routeGeo, destination, transportMode, gender} = useRouteStore.getState();
+  if (!routeGeo || !destination) return false;
+  const pause = readPausedNavigation(pauseRouteKey(routeGeo, destination, transportMode, gender));
+  return Number.isFinite(pause?.startedAt) && Number.isFinite(pause.frame.routeM);
+}
+const restoring = restoringQrTrip();
+if (!restoring) captureQrLocation(params);
 import { registerSW } from 'virtual:pwa-register';
 
 if (import.meta.env.PROD) {
@@ -69,10 +86,24 @@ if (import.meta.env.PROD) {
 // Resolve registered QR coordinates before any page can route from the URL.
 async function mountApp() {
   const entryUrl = window.location.href;
-  const [point] = await Promise.all([resolveQrPoint(), loadNavigationPolicy()]);
+  const [point] = await Promise.all([restoring ? null : resolveQrPoint(), loadNavigationPolicy()]);
   if (entryUrl === window.location.href && window.location.hash.split('?')[0] === '#/location'
       && params.get('id') === point?.qrCode && selectLinkedQrOrigin(point)) {
     window.history.replaceState(null, '', window.location.pathname + '#/mpr');
+  } else if (entryUrl === window.location.href &&
+      (restoring || (entryPage === '#/mpr' && point?.verified && params.get('id') === point.qrCode))) {
+    const url = new URL(entryUrl);
+    const hasSearch = Boolean(url.search);
+    const fragmentParams = hasSearch ? new URLSearchParams(url.hash.split('?', 2)[1]) : params;
+    for (const field of ['id', 'lat', 'lng', 'floor']) {
+      if (hasSearch) params.delete(field);
+      if (!hasSearch || restoring) fragmentParams.delete(field);
+    }
+    if (hasSearch) url.search = params.toString();
+    if (!hasSearch || restoring) {
+      url.hash = entryPage + (fragmentParams.size ? '?' + fragmentParams : '');
+    }
+    if (url.href !== entryUrl) window.history.replaceState(window.history.state, '', url);
   }
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

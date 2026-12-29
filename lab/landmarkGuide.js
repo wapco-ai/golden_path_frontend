@@ -1,10 +1,10 @@
-import { projectPointOnRoute } from '../src/utils/rngNavigation.js';
+import { bearingAtRouteM, projectPointOnRoute } from '../src/utils/rngNavigation.js';
 import { haversineMeters, sliceLineByDistance } from '../src/utils/routeSegments.js';
 import { OPTION_DEFAULTS } from '../src/services/navigationOptions.js';
 import { ambiguousProjection, headingDifference, localRecoveryRadius, MIN_FORWARD_M,
   STRIDE_MARGIN_M } from '../src/utils/walkingMotion.js';
 import { ambiguousRejoin, certifiedRouteDoors, crossedDoor, describeWalkableSnapshot, hasLeasedAccess, hasLiveFloor, legalRouteInterval,
-  legalWalkableConnection, liveCrossingGrant, matchesAccessGeometry, withDoorGrants } from '../src/utils/walkableDr.js';
+  legalWalkableConnection, liveCrossingGrant, matchesAccessGeometry, matchesAccessLandmark, withDoorGrants } from '../src/utils/walkableDr.js';
 
 const geo = ([lng,lat]) => ({lng,lat});
 
@@ -38,7 +38,7 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
   let person = initial.person ?? marker, observed = passed;
   const reading = state => ({state, marker, along, passed});
 
-  let detour = false, requestedAt = null, outside = null, missed = null;
+  let detour = false, requestedAt = null, outside = null, missed = null, edge = null;
 
   // Detect persistent departure from the whole route using the independent
   // position, even when a wall stops the guide. Never infer a door from it.
@@ -153,6 +153,8 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
   }
 
   return (step, hybrid, areas, pending) => {
+    const priorEdge = edge;
+    edge = null;
     const prior = missed;
     missed = null;
     const previous = person;
@@ -184,10 +186,30 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
     // With delayed geometry the person can cross before the guide catches up.
     // Record only the ordered physical evidence, never a reusable credential.
     const expected = doorPassages[observed];
-    if (expected && measured &&
-        matchesAccessGeometry(geo(previous),geo(person),expected,areas) &&
-        authorize(observed,areas).length === 1) {
-      observed++;
+    if (expected && measured) {
+      const start = geo(previous), end = geo(person);
+      const extending = priorEdge?.areas === areas && priorEdge.gate === expected &&
+        continuous && step.timestamp > priorEdge.at && step.timestamp-priorEdge.at <= policy.heading_max_age_ms;
+      if (matchesAccessLandmark(start,end,expected,areas) && authorize(observed,areas).length === 1) {
+        observed++;
+      } else if ((extending || matchesAccessGeometry(start,end,expected,areas)) &&
+          authorize(observed,areas).length === 1) {
+        // An edge crossing is not a point landmark. On a straight leg,
+        // require consecutive forward strides in the destination room.
+        // A turn across the opening still needs the EKF split below.
+        const run = extending ? priorEdge : {
+          areas, gate:expected, samples:0, along,
+          bearing:bearingAtRouteM(coordinates,expected.routeM-hybrid.strideM/target.totalDistanceM)
+        };
+        if (target.alongDistanceM > run.along + MIN_FORWARD_M &&
+            headingDifference(run.bearing,target.heading) <= options.heading_stability_deg &&
+            headingDifference(run.bearing,step.heading+hybrid.headingCorrectionDeg) <= options.heading_stability_deg) {
+          run.at = step.timestamp;
+          run.along = target.alongDistanceM;
+          if (++run.samples >= options.heading_recovery_samples) observed++;
+          else edge = run;
+        }
+      }
     }
 
     const next = Math.min(target.alongDistanceM,along+budget);
@@ -209,7 +231,7 @@ export function createLandmarkGuide(route, floor, policy, options = OPTION_DEFAU
         if (!measured || hasLeasedAccess(areas)) return reading('blocked');
         // Keep only consecutive, individually authorized strides on this
         // same snapshot. A new grant cannot repair an earlier denial.
-        const run = prior?.areas === areas && step.timestamp - prior.last <= policy.heading_max_age_ms
+        const run = prior?.areas === areas && step.timestamp > prior.last && step.timestamp - prior.last <= policy.heading_max_age_ms
           ? prior : {areas,first:step.timestamp,origin:previous,budget,spread:hybrid.spreadM,distance:0};
         run.last = step.timestamp;
         run.distance += hybrid.strideM;
