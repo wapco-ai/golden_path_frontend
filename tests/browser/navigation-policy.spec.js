@@ -1067,6 +1067,7 @@ async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas
     const body = route.request().postDataJSON();
     calls.push(body);
     if (calls.length === 1 && delayFirst) await delayFirst;
+    if (preparation.reply) return route.fulfill({json:preparation.reply(body)});
     const coordinates = [body.origin, body.destination].map(p => [p.lon, p.lat]);
     await route.fulfill({ json: {
       geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
@@ -2762,4 +2763,49 @@ test('walking off centre through a measured portal consumes only the planned acc
   expect(offset).toBeGreaterThan(2);
   expect(offset).toBeLessThanOrEqual(4);
   expect(calls).toHaveLength(0);
+});
+
+test('a registered public branch replaces the walking route once and continues to the same destination',async ({page})=>{
+  const scale=111195*Math.cos(36.287*Math.PI/180);
+  const xy=(x,y)=>[59.615+x/scale,36.287+y/111195];
+  const areas=[[-5,60],[60,125]].map(([s,n],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[[xy(-5,s),xy(35,s),xy(35,n),xy(-5,n),xy(-5,s)]]}));
+  const [lon,lat]=xy(0,60);
+  const door={type:'stepPassDoor',floor:0,doorId:80,accessId:90,fromAreaId:1,toAreaId:2,
+    routeM:.5,coord:{lon,lat}};
+  const events=[];
+  page.on('console',msg=>{
+    const line=msg.text();
+    if (line.startsWith('[GP-NAV] ')) events.push(JSON.parse(line.slice(9)).event);
+  });
+  // The mock graph has an eastbound edge at 9.1 m. Refuse arbitrary
+  // points even inside the public polygon. The return leg rejoins at 40 m.
+  const calls=await recoveryTrip(page,{},null,false,true,false,{
+    areas:()=>areas,passages:[door],access:()=>({doors:[{...door,point:[lon,lat],bidirectional:false}]}),
+    reply:({origin})=>{
+      const x=(origin.lon-59.615)*scale, y=(origin.lat-36.287)*111195;
+      if (origin.floor!==0 || Math.abs(y-9.1)>.15 || x<0 || x>30) return {status:'NO_MATCH'};
+      const coordinates=[xy(x,9.1),xy(30,9.1),xy(30,40),xy(0,40),xy(0,60),xy(0,120)];
+      const total=30-x+30.9+30+80;
+      return {geo:{type:'Feature',geometry:{type:'LineString',coordinates},
+        properties:{floor:0,doorPassages:[{...door,routeM:(total-60)/total}]}},
+        steps:[coordinates[0],coordinates.at(-1)].map(([lon,lat],i)=>({
+          type:i?'stepArriveDestination':'stepStart',routeM:i,floor:0,coord:{lon,lat}}))};
+    }
+  });
+  await walk(page,13,7);
+  await walk(page,25,90);
+  expect(calls).toHaveLength(0);
+  await walk(page,10,90);
+  await expect.poll(()=>events.filter(e=>e==='reroute.committed').length).toBe(1);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].origin.floor).toBe(0);
+  expect(calls[0].destination.lat).toBeCloseTo(xy(0,120)[1],8);
+  expect(calls[0].destination.lon).toBeCloseTo(xy(0,120)[0],8);
+  const progress=page.getByTestId('step-diagnostic-progress');
+  const atInstall=Number(await progress.textContent());
+  await walk(page,5,90);
+  expect(Number(await progress.textContent())).toBeGreaterThan(atInstall+2);
+  expect(calls).toHaveLength(1);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
 });

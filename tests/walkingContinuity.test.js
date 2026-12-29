@@ -2020,3 +2020,93 @@ test('an offset stride consumes only an actual opening and only once in either w
     }
   }
 });
+
+test('a balanced diagonal weave spends only longitudinal travel, once per fresh step',()=>{
+  for (const gps_enabled of [true,false]) for (const bias of [0,7,-7]) {
+    const t=walk({...v19,gps_enabled},[[0],[100]],route,missedGround(missedDoors),missedDoors);
+    let n=0, e=0, along=0;
+    for (const turn of [0,0,0,0,0,22,22,-22,-22,0,0,0,0,0,0,0]) {
+      const angle=(turn+bias)*Math.PI/180;
+      n+=.7*Math.cos(angle);
+      e+=.7*Math.sin(angle);
+      along+=.7*Math.cos(turn*Math.PI/180);
+      const result=t.step(n,e,(turn+bias+360)%360);
+      assert.ok(!result.arrived && !result.drReroute);
+      close(t.tracker.along,along,.01);
+      t.wait(30);
+      close(t.tracker.along,along,.01);
+      assert.equal(t.tracker.passedDoors,Number(along>10));
+    }
+  }
+});
+
+test('a mapped station preceding the shared boundary cannot prepay or cache a crossing',()=>{
+  for (const revoked of [true,false]) {
+    const doors=[{...missedDoors[0],routeM:.0975},missedDoors[1]];
+    const t=walk(v19,[[0],[100]],route,missedGround(doors),doors);
+    const angle=7*Math.PI/180;
+    for (let i=1;i<=14;i++) t.step(i*.7*Math.cos(angle),i*.7*Math.sin(angle),7);
+    close(t.tracker.along,9.8);
+    assert.equal(t.tracker.passedDoors,0);
+    if (revoked) t.setAreas(missedGround([]));
+    t.step(10.5*Math.cos(angle),10.5*Math.sin(angle),7);
+    assert.equal(t.tracker.passedDoors,Number(!revoked));
+    if (revoked) assert.ok(t.tracker.along<10);
+    else close(t.tracker.along,10.5);
+  }
+});
+
+test('resume preserves the guide and the independent sensor without spending old distance',()=>{
+  const t=walk(v19,[[0],[100]],route,missedGround(missedDoors),missedDoors);
+  const tracker=t.tracker;
+  tracker.reset(.056,5.6,true);
+  tracker.walkEstimated=true;
+  tracker.walkDistance=0;
+  tracker.walkTrustedPosition={...point(0),accuracy:3,timestamp:90000};
+  tracker.drGeometryPosition=point(5.55,1.1);
+  tracker.snappedGeo=point(5.6);
+  t.wait(1000);
+  close(tracker.along,5.6);
+  for(let i=1;i<=10;i++){
+    const n=5.55+i*.7*Math.cos(7*Math.PI/180), e=1.1+i*.7*Math.sin(7*Math.PI/180);
+    const result=t.step(n,e,7);
+    assert.ok(!result.drReroute && !result.arrived && result.preserveDr);
+    close(tracker.along,5.6+i*.7);
+    close(east(tracker.unmatchedDr),e);
+    assert.equal(tracker.passedDoors,Number(i>=7));
+  }
+});
+
+test('translated lateral strides keep the ordered leg fixed and require a live connected departure',()=>{
+  for(const mode of ['return','live','lease','wall']) {
+    const end=mode==='wall'?4:45;
+    const areas=normalizeWalkableAreas({floor:0,doors:missedDoors,areas:[[-5,10],[10,20],[20,110]]
+      .map(([s,n],i)=>({type:'Polygon',areaId:i+1,coordinates:[line([[s,-5],[s,end],[n,end],[n,-5],[s,-5]])]}))});
+    const t=walk(corridorPolicy,[[0],[100]],route,areas,missedDoors);
+    let n=0,e=0;
+    const stride=heading=>{
+      n+=.7*Math.cos(heading*Math.PI/180);
+      e+=.7*Math.sin(heading*Math.PI/180);
+      return t.step(n,e,heading);
+    };
+    for(let i=0;i<13;i++) stride(7);
+    if (mode==='lease') t.setAreas(withDoorGrants(areas,0,missedDoors.map(g=>({...g,offline:true})),true));
+    const headings=mode==='return'?[90,90,90,90,90,270,270,270,270,270]:Array(36).fill(109);
+    const episodes=new Set();
+    for(const heading of headings){
+      const p=stride(heading);
+      if (p.drReroute) {
+        assert.ok(east(p.drReroute)>15 && p.drReroute.accuracy>10);
+        assert.ok(legalWalkableConnection(point(9.1),p.drReroute,areas));
+        episodes.add(t.tracker.drDeparture);
+      }
+      assert.equal(t.tracker.passedDoors,0);
+      assert.ok(!p.arrived);
+      if(mode==='wall')assert.ok(east(t.tracker.display.geo)<=end+.01);
+    }
+    assert.equal(episodes.size,Number(mode==='live'),mode);
+    if(mode==='live')assert.ok(east(t.tracker.display.geo)>23);
+    if(mode==='return')close(east(t.tracker.display.geo),0,.15);
+    if(mode==='live'||mode==='return')close(t.tracker.along,9.1);
+  }
+});
