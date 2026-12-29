@@ -425,21 +425,22 @@ const RouteMap = forwardRef(({
 
   // Handle map resize when modal opens/closes
   useEffect(() => {
-    if (mapRef.current) {
-      const timeout = setTimeout(() => {
-        mapRef.current.resize();
-        if (!navigationControlled && isValidUserLocation) {
-          mapRef.current.flyTo({
-            center: [userLocation[1], userLocation[0]],
-            zoom: is3DView ? 17 : 18,
-            pitch: is3DView ? 60 : 0
-          });
-        }
-      }, 400);
-
-      return () => clearTimeout(timeout);
-    }
-  }, [isMapModalOpen, userLocation, is3DView, navigationControlled]);
+    const map = mapRef.current;
+    if (!map) return;
+    const timeout = setTimeout(() => {
+      // The basemap key can replace the map while this callback is pending.
+      if (mapRef.current !== map) return;
+      map.resize();
+      if (!navigationControlled && isValidUserLocation) {
+        map.flyTo({
+          center: [userLocation[1], userLocation[0]],
+          zoom: is3DView ? 17 : 18,
+          pitch: is3DView ? 60 : 0
+        });
+      }
+    }, 400);
+    return () => clearTimeout(timeout);
+  }, [isMapModalOpen, userLocation, is3DView, navigationControlled, mapRenderKey, mapReady]);
 
   // Toggle 3D view effect
   useEffect(() => {
@@ -549,6 +550,7 @@ const RouteMap = forwardRef(({
     const container = map.getContainer();
     // The guide photo and panels resize the map without resizing the window.
     const observer = new ResizeObserver(() => {
+      if (mapRef.current !== map) return;
       map.resize();
       setMapHeight(container.clientHeight);
     });

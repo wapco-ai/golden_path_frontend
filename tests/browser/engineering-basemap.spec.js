@@ -364,3 +364,72 @@ test('live navigation keeps the basement basemap until the user confirms the tra
   await groundTile;
   await expectRouteFloor(page, 0);
 });
+
+test('rng map lifecycle ignores a delayed resize belonging to a replaced map', async ({ page }) => {
+  await setup(page);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/#/');
+  await page.evaluate(async () => {
+    const source = await (await fetch('/src/main.jsx')).text();
+    const reactPath = source.match(/["']([^"']*\/react\.js\?[^"']+)["']/)?.[1];
+    const clientPath = source.match(/["']([^"']*\/react-dom_client\.js\?[^"']+)["']/)?.[1];
+    if (!reactPath || !clientPath) throw new Error('React modules not found');
+    const React = (await import(reactPath)).default;
+    const client = (await import(clientPath)).default;
+    const RouteMap = (await import('/src/components/map/RouteMap.jsx')).default;
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;inset:0;width:400px;height:500px;z-index:10000';
+    document.body.append(host);
+    const root = client.createRoot(host);
+    const ref = React.createRef();
+    const props = { ref, userLocation: [36.28708, 59.61244], currentStep: 0,
+      navigationControlled: true, isMapModalOpen: false, routeFloor: -1 };
+    const render = changes => root.render(React.createElement(RouteMap, Object.assign(props, changes)));
+    window.__mapLifecycle = { render, ref, close: () => { root.unmount(); host.remove(); } };
+    render({});
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__mapLifecycle.ref.current?.getMap())), {
+    timeout: 15000
+  }).toBe(true);
+  await page.evaluate(() => {
+    const state = window.__mapLifecycle;
+    state.oldMap = state.ref.current.getMap();
+    state.originalTimeout = window.setTimeout;
+    // Keep an already-scheduled callback for the old map, then simulate its
+    // delayed delivery after the style key has replaced that map.
+    window.setTimeout = function (callback, delay, ...args) {
+      if (delay === 400 && typeof callback === 'function' && String(callback).includes('.resize(')) {
+        state.delayed = callback;
+        return state.originalTimeout.call(this, () => {}, delay, ...args);
+      }
+      return state.originalTimeout.call(this, callback, delay, ...args);
+    };
+    state.render({ isMapModalOpen: true });
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(window.__mapLifecycle.delayed))).toBe(true);
+  await page.evaluate(() => {
+    const state = window.__mapLifecycle;
+    window.setTimeout = state.originalTimeout;
+    state.render({ routeFloor: 0 });
+  });
+  await expect.poll(() => page.evaluate(() => {
+    const state = window.__mapLifecycle;
+    const map = state.ref.current?.getMap();
+    return Boolean(map && map !== state.oldMap);
+  }), { timeout: 15000 }).toBe(true);
+  const staleResizes = await page.evaluate(() => {
+    const state = window.__mapLifecycle;
+    const map = state.ref.current.getMap();
+    const resize = map.resize;
+    let calls = 0;
+    map.resize = (...args) => { calls++; return resize.call(map, ...args); };
+    try { state.delayed(); }
+    finally { map.resize = resize; }
+    return calls;
+  });
+  expect(staleResizes).toBe(0);
+  await page.waitForTimeout(500);
+  expect(errors).toEqual([]);
+  await page.evaluate(() => window.__mapLifecycle.close());
+});
