@@ -608,7 +608,7 @@ test('timeout preserves same-room motion while revoking live and certified door 
   assert.equal(credentials.length,1);
   assert.ok(legalLiveDoorCrossing(a,b,live,.7));
   t.mock.timers.tick(15000);
-  t.mock.timers.tick(5999);
+  t.mock.timers.tick(9999);
   assert.equal(read().areas,live);
   t.mock.timers.tick(1);
   await settleGeometry();
@@ -701,7 +701,7 @@ test('a failed refresh cannot resurrect revoked geometry or an earlier trip', as
   next.close();
 });
 
-test('after 35 steps a six-second timeout and sustained network loss do not swallow the next 225 strides', async t => {
+test('a ten-second timeout and sustained network loss preserve all 260 strides', async t => {
   let count=0;
   const trip=tripTest(t,async (url,{signal})=>{
     if (++count === 1) return responseFor(url,{doors:[],areas:[
@@ -723,7 +723,7 @@ test('after 35 steps a six-second timeout and sustained network loss do not swal
     await settleGeometry();
     const now=Date.now();
     const data=trip.read(0,'male',route,now);
-    assert.equal(data.live,i<=35);
+    assert.equal(data.live,i<=42);
     const dr={...pos,lat:pos.lat+.7/111195,timestamp:now,heading:0,accuracy:3+i*.21,trusted:true,
       source:'dead_reckoning',positionTimestamp:now,distanceSinceAnchor:i*.7};
     const p=tracker.update({mode:'walk',floor:0,currentStep:0,steps,coordinates,context:'offline',
@@ -738,7 +738,7 @@ test('after 35 steps a six-second timeout and sustained network loss do not swal
 
 test('a late successful response after a suspended timeout cannot grant access', async t => {
   const trip=tripTest(t,async url=>{
-    t.mock.timers.setTime(107000);
+    t.mock.timers.setTime(110001);
     return responseFor(url);
   });
   await settleGeometry();
@@ -754,7 +754,7 @@ test('readiness waits for the response body, not HTTP headers, and reports an in
   });
   await settleGeometry();
   assert.equal(trip.preparation(),'preparing');
-  t.mock.timers.tick(6000);
+  t.mock.timers.tick(10000);
   await settleGeometry();
   assert.equal(trip.preparation(),'limited');
   assert.equal(trip.read(0,'male',route),null);
@@ -1010,25 +1010,26 @@ test('a clock rollback cannot reactivate a lease, and local constraints expire a
 test('a successful refresh renews a short lease but a timeout cannot extend it',async t=>{
   let calls=0;
   const trip=tripTest(t,async (url,{signal})=>{
-    if (++calls<=2) return leaseResponse(url,{ttl:25000});
+    if (++calls<=2) return leaseResponse(url,{ttl:26000});
     return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
   });
   await settleGeometry();
-  for (const delay of [15000,15000,6000]) {
+  for (const delay of [15000,15000,10000]) {
     t.mock.timers.tick(delay);
     await settleGeometry();
   }
   assert.ok(trip.read(0,'male',route).leased);
-  assert.ok(!trip.read(0,'male',route,140000).leased);
+  assert.ok(!trip.read(0,'male',route,141000).leased);
 });
 
-test('server zero TTL cannot issue offline access',async t=>{
+test('server zero TTL keeps live access but cannot issue offline access',async t=>{
   let calls=0;
   const trip=tripTest(t,async url=>{
     if (++calls===1) return leaseResponse(url,{ttl:0});
     throw new TypeError('offline');
   });
   await settleGeometry();
+  assert.equal(trip.read(0,'male',route).live,true);
   t.mock.timers.tick(15000);
   await settleGeometry();
   assert.ok(isLocalGeometry(trip.read(0,'male',route).areas));
@@ -1217,3 +1218,110 @@ test('the route projector cannot turn a rejected, out-of-order or too narrow ope
     held(orderedStep(areas,1.8,{doors}));
   }
 });
+
+test('slow conditional snapshots refresh from start, serialize prefetch and expire on either clock', async t=>{
+  let mono=0, busy=0, peak=0;
+  t.mock.method(performance,'now',()=>mono);
+  const calls=[];
+  const trip=tripTest(t,async (url,{signal})=>{
+    const params=new URL(url).searchParams;
+    calls.push([params.get('floor'),mono,params.has('layoutVersion')]);
+    peak=Math.max(peak,++busy);
+    try {
+      const response=leaseResponse(url,{ttl:60000});
+      await new Promise((resolve,reject)=>{
+        setTimeout(resolve,8000);
+        signal.addEventListener('abort',()=>reject(signal.reason));
+      });
+      return response;
+    } finally {busy--;}
+  },[{floor:0,toFloor:1}]);
+  const tick=async ms=>{mono+=ms;t.mock.timers.tick(ms);await settleGeometry();};
+  const read=()=>trip.read(0,'male',route);
+  await settleGeometry();
+  await tick(8000);
+  assert.equal(read()?.live,true);
+  assert.equal(read().at,100000);
+  await tick(7000);
+  await tick(1000);
+  await tick(8000);
+  assert.equal(read().at,116000);
+  await tick(7000);
+  assert.deepEqual(calls,[['0',0,false],['1',8000,false],['0',16000,true],['0',31000,true]]);
+  assert.equal(peak,1);
+  mono=46001;
+  assert.equal(read().live,false);
+  assert.ok(read().leased);
+});
+
+for(const kind of ['invalid','negativeTTL','revoked','late','cancelled','rollback']){
+  test('delayed conditional response cannot restore a grant: '+kind,async t=>{
+    let mono=0, finish, requests=0;
+    t.mock.method(performance,'now',()=>mono);
+    const trip=tripTest(t,async url=>{
+      if(++requests===1)return leaseResponse(url);
+      return new Promise(resolve=>{finish=()=>resolve(leaseResponse(url,{
+        doors:kind==='revoked'?[]:undefined,
+        extra:kind==='invalid'?{snapshot:'wrong'}:kind==='negativeTTL'?{issuedAt:9100000,expiresAt:9099999}:{issuedAt:1000,expiresAt:61000}
+      }));});
+    });
+    await settleGeometry();
+    t.mock.timers.tick(15000);await settleGeometry();
+    t.mock.timers.tick(8000);
+    if(kind==='cancelled')trip.close();
+    if(kind==='late')mono=10001;
+    if(kind==='rollback')t.mock.timers.setTime(114999);
+    finish();await settleGeometry();
+    const result=trip.read(0,'male',route);
+    assert.equal(requests,2);
+    if(kind==='revoked'){
+      assert.ok(result?.live);
+      assert.equal(certifiedRouteDoors([passage],route,'leg',0,result.areas).length,0);
+    }else assert.ok(!result?.live);
+  });
+}
+
+
+test('wall expiry counts the transfer and a rollback cannot restore live access',async t=>{
+  const trip=tripTest(t,async url=>{
+    const response=leaseResponse(url);
+    t.mock.timers.setTime(109000);
+    return response;
+  });
+  await settleGeometry();
+  const read=now=>trip.read(0,'male',route,now);
+  assert.ok(read(129999).live);
+  assert.equal(read(130000).live,false);
+  assert.equal(read(129999).live,false);
+});
+
+for (const issuedAt of [1000, 9100000]) {
+  for (const ttl of [0, 7000, 20000]) {
+    test(`server epoch ${issuedAt}, offline TTL ${ttl}: live access is independent, lease starts at request`, async t=>{
+      let mono=0, calls=0;
+      t.mock.method(performance,'now',()=>mono);
+      const trip=tripTest(t,async url=>{
+        if (++calls>1) throw new TypeError('offline');
+        await new Promise(resolve=>setTimeout(resolve,8000));
+        return leaseResponse(url,{extra:{issuedAt,expiresAt:issuedAt+ttl}});
+      });
+      const read=()=>trip.read(0,'male',route);
+      const tick=async ms=>{mono+=ms;t.mock.timers.tick(ms);await settleGeometry();};
+      await settleGeometry();
+      await tick(8000);
+      assert.ok(read()?.live);
+      assert.equal(certifiedRouteDoors([passage],route,'leg',0,read().areas).length,1);
+      await tick(7000);
+      assert.equal(calls,2);
+      assert.equal(read().live,false);
+      assert.equal(read().leased,ttl>15000);
+      if(ttl>15000){
+        await tick(4999);
+        assert.ok(read().leased);
+        await tick(1);
+      }
+      assert.ok(!read().leased && isLocalGeometry(read().areas));
+      assert.equal(certifiedRouteDoors([passage],route,'leg',0,read().areas).length,0);
+    });
+  }
+}

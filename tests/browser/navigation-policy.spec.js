@@ -2809,3 +2809,45 @@ test('a registered public branch replaces the walking route once and continues t
   expect(calls).toHaveLength(1);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
 });
+
+test('eight-second conditional walk-v1 refresh stays live and cancelled responses stay discarded',async ({page})=>{
+  await page.clock.install();
+  await page.goto('/src/services/walkableAreasService.js');
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+2000)));
+  const requests=[];
+  let release;
+  await page.route('**/routing/walkable-areas?*',async route=>{
+    const q=new URL(route.request().url()).searchParams;
+    const issuedAt=Number(q.get('snapshot').split('-')[0])-3600000;
+    requests.push(q.has('accessVersion'));
+    if(requests.length>1)await new Promise(resolve=>{release=resolve;});
+    await route.fulfill({json:{protocol:'walk-v1',mode:'walk',floor:0,gender:'male',
+      issuedAt,expiresAt:issuedAt,snapshot:q.get('snapshot'),layoutVersion:'a'.repeat(64),
+      accessVersion:'b'.repeat(64),layout:q.has('layoutVersion')?null:
+        JSON.stringify({areas:[{...corridor(-5,30),areaId:1}],points:[]}),doors:q.has('accessVersion')?null:[]}});
+  });
+  await page.evaluate(async ()=>{
+    const {createWalkableTrip}=await import('/src/services/walkableAreasService.js');
+    const key={};
+    const trip=createWalkableTrip(key,'male');
+    window.readTrip=()=>trip.read(0,'male',key);
+    window.closeTrip=()=>trip.close();
+    trip.watch(0);
+  });
+  const liveAt=()=>page.evaluate(()=>window.readTrip()?.live && window.readTrip().at);
+  await expect.poll(liveAt).toBeTruthy();
+  const initial=await liveAt();
+  await page.clock.runFor(15000);
+  await expect.poll(()=>requests.length).toBe(2);
+  await page.clock.runFor(8000);
+  release();
+  await expect.poll(liveAt).toBe(initial+15000);
+  expect(requests).toEqual([false,true]);
+  await page.clock.runFor(7000);
+  await expect.poll(()=>requests.length).toBe(3);
+  await page.evaluate(()=>window.closeTrip());
+  release();
+  await page.clock.runFor(30000);
+  expect(await liveAt()).toBeFalsy();
+  expect(requests).toHaveLength(3);
+});
