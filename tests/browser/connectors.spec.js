@@ -441,6 +441,8 @@ test('ordinary door move allows another click after an invalid corner and waits 
 });
 
 test('ordinary door saves the all-day restriction and the Tehran prayer week', async ({page}) => {
+  // Map setup and both restriction forms share one budget on software-rendered Chromium.
+  test.setTimeout(120000);
   await page.clock.setFixedTime(new Date('2026-12-11T21:30:00Z'));
   const { writes, errors } = await setup(page, { manualDoor: true });
   await chooseType(page, 'نقطه اتصال');

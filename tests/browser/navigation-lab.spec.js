@@ -2,6 +2,8 @@ import { test, expect } from '@playwright/test';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 import { haversineMeters } from '../../src/utils/routeSegments.js';
 
+const previewReadyTimeout = 25000;
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', r => r.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   await page.route('**/api/v1/navigation-settings', r => r.fulfill({ json: {
@@ -10,7 +12,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/tiles/**', r => r.fulfill({ status: 204 }));
   await page.route('**/tms/**', r => r.fulfill({ status: 204 }));
   await page.goto('/navigation-lab.html');
-  await expect(page.locator('#begin')).toBeEnabled({ timeout: 25000 });
+  await expect(page.locator('#begin')).toBeEnabled({ timeout: previewReadyTimeout });
 });
 
 test('a cold start can receive fixes before the shared deadline', async ({ page }) => {
@@ -210,9 +212,18 @@ test('isolated walking simulation can move and change GPS while counting steps',
   const download = page.waitForEvent('download');
   await page.click('#export');
   expect((await download).suggestedFilename()).toMatch(/^navigation-\d+\.json$/);
+  const savedOrigin = { name: 'مبدأ ذخیره‌شده', coordinates: [36.28, 59.61], floor: 0 };
+  await page.evaluate(origin => {
+    localStorage.setItem('route-storage', JSON.stringify({ state: { origin }, version: 1 }));
+    sessionStorage.setItem('origin', JSON.stringify(origin));
+  }, savedOrigin);
   await page.click('#restart');
-  await expect(page.locator('#begin')).toBeEnabled();
+  await expect(page.locator('#begin')).toBeEnabled({ timeout: previewReadyTimeout });
   await expect(page.locator('#steps')).toHaveText(/^(0|۰)$/);
+  expect(await page.evaluate(() => ({
+    savedRouteOrigin: JSON.parse(localStorage.getItem('route-storage'))?.state.origin,
+    sessionOrigin: JSON.parse(sessionStorage.getItem('origin')),
+  }))).toEqual({ savedRouteOrigin: savedOrigin, sessionOrigin: savedOrigin });
 });
 
 test('restored GPS origin without spatial evidence asks for presence', async ({ page }) => {

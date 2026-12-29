@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { installQrCamera, presentQr, code } from './qrCamera.js';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
@@ -152,7 +153,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     return route.fulfill({ json: {
       floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
       snapshot: searchParams.get('snapshot'),
-      areas: [{ type: 'Polygon', coordinates: [[
+      areas: preparation.areas?.() ?? [{ type: 'Polygon', coordinates: [[
         [lng-margin, lat-margin], [lng+margin, lat-margin],
         [lng+margin, lat+margin], [lng-margin, lat+margin], [lng-margin, lat-margin]
       ]] }]
@@ -1052,13 +1053,13 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false, observeMap = false) {
+async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false, observeMap = false, preparation = {}) {
   const calls = [];
-  await setup(page, 120, observeMap, true, null, false, false, null, true, null, null, {
+  await setup(page, 120, observeMap, !preparation.ordinary, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
     gps_progress_accuracy_m: 10, manual_accuracy_m: 10, reroute_distance_m: 15,
     route_window_m: 6, drift_per_meter: 0.3, ...limits
-  }, failFirstAreas, navDebug);
+  }, failFirstAreas, navDebug, preparation);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
   await page.route('**/api/v1/routing/route', async route => {
     const body = route.request().postDataJSON();
@@ -1744,12 +1745,19 @@ test.describe('RNG map controls', () => {
       const bounds = element.getBoundingClientRect();
       const photo = document.querySelector('.live-image-container').getBoundingClientRect();
       const actions = document.querySelector('.rng-pause-actions').getBoundingClientRect();
-      if (actions.top - photo.bottom < 36) return getComputedStyle(element).visibility === 'hidden';
-      return bounds.top >= photo.bottom && bounds.bottom < actions.top && bounds.left < 20 &&
-        [...element.children].every(button => {
-          const box = button.getBoundingClientRect();
-          return box.width === box.height && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-        });
+      const { gap, visibility } = getComputedStyle(element);
+      const targets = [...element.children].map(button => {
+        const box = button.getBoundingClientRect();
+        const center = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return { square: box.width > 0 && box.width === box.height, hit: button.contains(center) };
+      });
+      // Measure from the controls after their top inset, and reserve the map controls' gap.
+      const rowHeight = element.firstElementChild.getBoundingClientRect().height + parseFloat(gap);
+      if (actions.top - bounds.top < rowHeight) {
+        return element.dataset.layout === 'hidden' && visibility === 'hidden' && targets.every(target => !target.hit);
+      }
+      return visibility === 'visible' && bounds.top >= photo.bottom && bounds.bottom < actions.top && bounds.left < 20 &&
+        targets.every(target => target.square && target.hit);
     })).toBe(true);
     await check();
     await page.locator('.rng-photo-size').click();
@@ -2499,4 +2507,163 @@ test('internet loss is warned once per outage during navigation, including an of
   } finally {
     await page.context().setOffline(false);
   }
+});
+
+const corridor = (west, east) => {
+  const x = e => 59.615 + e / (111195 * Math.cos(36.287 * Math.PI / 180));
+  return { type: 'Polygon', coordinates: [[[x(west),36.286], [x(east),36.286],
+    [x(east),36.289], [x(west),36.289], [x(west),36.286]]] };
+};
+
+async function readWalkingMarker(page) {
+  await page.clock.runFor(1500);
+  return page.evaluate(() => {
+    const map = window.rngMap;
+    const rect = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const { lng, lat } = map.unproject([rect.x + rect.width / 2 - canvas.x, rect.y + rect.height / 2 - canvas.y]);
+    return { east:(lng - 59.615) * 111195 * Math.cos(36.287 * Math.PI/180), north:(lat - 36.287) * 111195 };
+  });
+}
+
+async function walkingSample(page, n, e) {
+  await page.clock.fastForward(1450);
+  await page.evaluate(([n,e]) => window.sendWalkingGps(n, 3, e), [n,e]);
+  await page.clock.runFor(100);
+}
+
+test('ordinary RNG isolates missing and stale display from a private raw estimate', async ({page}) => {
+  const calls = await recoveryTrip(page, {}, null, false, false, true, {
+    ordinary:true, areas:() => [corridor(-5, 3)]
+  });
+  for (let n=0;n<=12;n+=2) await walkingSample(page,n,0);
+  expect((await readWalkingMarker(page)).north).toBeCloseTo(12, 0);
+  // Fault at the tracker/view boundary. Keep the actual rendering, progress
+  // calculation, sensor callbacks and route request pipeline intact.
+  await page.evaluate(async () => {
+    const { NavigationProgressTracker } = await import('/src/utils/navigationProgressTracker.js');
+    const original = NavigationProgressTracker.prototype.update;
+    NavigationProgressTracker.prototype.update = function(input) {
+      const result = original.call(this,input);
+      const raw = {lat:36.287 + 12/111195, lng:59.615 + 8/(111195*Math.cos(36.287*Math.PI/180))};
+      this.snappedGeo = raw;
+      this.display = window.fault === 'missing' ? null : {geo:raw, matched:false,
+        routeM:window.fault === 'stale' ? this.routeM + .1 : this.routeM};
+      window.rawEstimate = raw;
+      return result;
+    };
+  });
+  for (const fault of ['missing','stale','outside']) {
+    await page.evaluate(f => { window.fault = f; },fault);
+    await walkingSample(page,12,8);
+    const marker = await readWalkingMarker(page);
+    const raw = await page.evaluate(() => window.rawEstimate);
+    expect(raw.lng).toBeGreaterThan(corridor(-5,3).coordinates[0][1][0]);
+    console.log({fault, raw, marker, posts:calls.length});
+    expect.soft(Math.abs(marker.east)).toBeLessThan(3);
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  }
+  expect(calls).toHaveLength(0);
+});
+
+test('ordinary RNG checks current access before retrying a delayed public detour', async ({page}) => {
+  test.setTimeout(120000);
+  await installQrCamera(page);
+  let release, closed = false;
+  const delay = new Promise(resolve => { release = resolve; });
+  const calls = await recoveryTrip(page, {}, delay, false, false, true, {
+    ordinary:true, areas:() => closed ? [corridor(-5,18),corridor(19,40)] : [corridor(-5,40)]
+  });
+  try {
+    for(let n=0;n<=20;n+=2) await walkingSample(page,n,12);
+    for(let n=22;n<=26;n+=2) await walkingSample(page,n,16);
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0].destination.lat).toBeCloseTo(36.287+120/111195,8);
+    expect(calls[0].origin.lon).toBeCloseTo(corridor(-5,16).coordinates[0][1][0],8);
+    for(let i=1;i<=4;i++) await walkingSample(page,26+i*2,16+i*2);
+    closed = true;
+    const renewed = page.waitForResponse('**/routing/walkable-areas?*');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await (await renewed).finished();
+    await page.clock.runFor(300);
+  } finally { release(); }
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', /failed|updated/);
+  const marker = await readWalkingMarker(page);
+  console.log({marker, posts:calls.map(c=>c.origin)});
+  expect(calls).toHaveLength(1);
+  expect(marker.east).toBeLessThan(18);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.origin).source)).not.toBe('gps');
+
+  // Recover the same trip using a real decoded canvas frame. Only the
+  // verified record may replace the origin, never the coordinates in the URL.
+  await page.clock.resume();
+  const lookup = `**/api/v1/qrcodes/${code}?*`;
+  await page.route(lookup, route => route.fulfill({ status:404, json:{} }), {times:1});
+  await presentQr(page, page.locator('.rng-qr-button').first());
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('ثبت نشده');
+  expect(calls).toHaveLength(1);
+  const anchor = {id:code, floor:0, coordinates:[36.287 + 40/111195,59.615], title:'مبدأ'};
+  await page.route(lookup, route => route.fulfill({json:anchor}));
+  await presentQr(page, page.getByRole('button',{name:'تلاش دوباره'}));
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].origin).toMatchObject({lat:anchor.coordinates[0],lon:anchor.coordinates[1],floor:0});
+  expect(calls[1].destination).toEqual(calls[0].destination);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('qr');
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()+1000)));
+  for (let n=40;n<=48;n+=2) await walkingSample(page,n,0);
+  const resumed = await readWalkingMarker(page);
+  console.log({resumed, qrOrigin:calls[1].origin});
+  expect(resumed.north).toBeGreaterThan(44);
+  expect(Math.abs(resumed.east)).toBeLessThan(1);
+  expect(calls).toHaveLength(2);
+});
+
+test('ordinary RNG holds a DR departure marked for review before the first POST', async ({page}) => {
+  test.setTimeout(120000);
+  const calls = await recoveryTrip(page, {}, null, false, false, true, {ordinary:true});
+  // Inject the review flag only. Ordinary RNG does not enable the lab EKF.
+  await page.evaluate(async () => {
+    const { NavigationProgressTracker } = await import('/src/utils/navigationProgressTracker.js');
+    const original = NavigationProgressTracker.prototype.update;
+    NavigationProgressTracker.prototype.update = function(input) {
+      const result = original.call(this,input);
+      if (result.drReroute) {
+        this.drDeparture.requiresReview = true;
+        window.reviewedPoint = result.drReroute;
+      }
+      return result;
+    };
+  });
+  await walk(page,60,90);
+  const raw = await page.evaluate(() => window.reviewedPoint);
+  expect(raw.lng).toBeGreaterThan(59.615);
+  const marker = await readWalkingMarker(page);
+  console.log({raw,marker,posts:calls.map(c=>c.origin)});
+  expect(calls).toHaveLength(0);
+  expect(Math.abs(marker.east)).toBeLessThan(1);
+});
+
+test('ordinary RNG confines real DR drift to the public corridor', async ({page}) => {
+  const calls = await recoveryTrip(page, {}, null, false, false, true, {
+    ordinary:true, areas:() => [corridor(-5,3)]
+  });
+  await page.evaluate(async () => {
+    const { NavigationProgressTracker } = await import('/src/utils/navigationProgressTracker.js');
+    const original = NavigationProgressTracker.prototype.update;
+    NavigationProgressTracker.prototype.update = function(input) {
+      if (input.gpsWalk?.dr) window.rawDr = input.gpsWalk.dr;
+      return original.call(this,input);
+    };
+  });
+  await walk(page,24,90);
+  const marker = await readWalkingMarker(page);
+  const raw = await page.evaluate(() => window.rawDr);
+  console.log({raw,marker,posts:calls.length});
+  expect(raw.lng).toBeGreaterThan(corridor(-5,3).coordinates[0][1][0]);
+  expect(marker.east).toBeLessThanOrEqual(3);
+  expect(calls).toHaveLength(0);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
 });

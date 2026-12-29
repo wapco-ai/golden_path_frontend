@@ -1,9 +1,52 @@
 import { isNavigationGeo, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
 import { getPointFloor, normalizeFloor } from './floors.js';
-import { legalWalkableConnection, legalRouteInterval } from './walkableDr.js';
-import { haversineMeters } from './routeSegments.js';
+import { legalWalkableConnection, legalRouteInterval, legalLiveDoorCrossing, hasLiveFloor, hasLeasedAccess } from './walkableDr.js';
+import { haversineMeters, sliceLineByFraction } from './routeSegments.js';
 import { isFresh } from './locationQuality.js';
+
+// The current server leg is the graph reference. Never use a nearest point
+// on another leg, an instruction chord or a raw observation as that reference.
+export function walkingRoutePoint(route, step, floor, fraction) {
+  if (!step || !Number.isInteger(floor) || route?.properties?.instructionOnly
+    || normalizeFloor(step.floor ?? floor) !== floor || !Number.isFinite(fraction)
+    || fraction < 0 || fraction > 1) return null;
+  const segment = route?.properties?.multifloor
+    ? route.properties.segments?.find(s => s.id === step.segmentId) : route;
+  if (!segment || getPointFloor(segment, step.floor) !== floor) return null;
+  if (step.type === 'stepChangeFloor') {
+    const entry = {lng:segment.fromPoint?.[0],lat:segment.fromPoint?.[1]};
+    return isNavigationGeo(entry) ? entry : null;
+  }
+  if ((segment !== route && segment.kind !== 'walk') || segment.geometry?.type !== 'LineString') return null;
+  const line = segment.geometry.coordinates;
+  if (!Array.isArray(line) || !line.every(p => isNavigationGeo({lng:p?.[0],lat:p?.[1]}))) return null;
+  const [point] = sliceLineByFraction(line, fraction, fraction);
+  return point ? {lng:point[0], lat:point[1]} : null;
+}
+
+function connectedToLeg(anchor, point, areas, floor) {
+  return Boolean(anchor && isNavigationGeo(point) && normalizeFloor(point.floor ?? floor) === floor
+    && hasLiveFloor(areas, floor) && !hasLeasedAccess(areas)
+    && legalWalkableConnection(point, point, areas)
+    && (legalWalkableConnection(anchor, point, areas)
+      || legalLiveDoorCrossing(anchor, point, areas, Infinity)));
+}
+
+export function walkingMarker(frame, route, step, floor, areas, review) {
+  if (frame.floor !== floor) return null;
+  const anchor = walkingRoutePoint(route, step, floor, frame.routeM);
+  if (!anchor || (areas && !legalWalkableConnection(anchor, anchor, areas))) return null;
+  // The fallback belongs to the guide, never to the sensor or the POST.
+  if (!review && connectedToLeg(anchor, frame.markerGeo, areas, floor)) return frame.markerGeo;
+  return anchor;
+}
+
+export function validWalkingOrigin(point, anchor, floor, areas, episode, departureDoor, now) {
+  if (!isFresh(point?.timestamp, now) || !Number.isFinite(point.accuracy) || point.accuracy < 0
+    || episode?.requiresReview || (episode?.viaDoor && departureDoor?.areas !== areas)) return false;
+  return connectedToLeg(anchor, point, areas, floor);
+}
 
 // Preserve independent GPS/DR quality gates. Treat a source switch at the
 // same departure as one request until a confirmed return or cooldown.

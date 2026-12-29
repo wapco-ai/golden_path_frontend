@@ -146,6 +146,8 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
   const [from,to]=scenario.split('-');
   const {requests,errors,enabled}=await setup(page,scenario);
   const qr=from.startsWith('qr');
+  const explicitGps = enabled && ['gps','qrGps'].includes(from);
+  let selectionTime;
   await page.goto('/?step-test=1'+(qr?'&lat=36.287&lng=59.615&id=985':'')+'#/'+(to==='share'?'mpb':from==='history'?'proutes':'mpr'));
   if(from==='history'){
     await page.locator('.repeat-route-btn').first().click();
@@ -173,6 +175,11 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
         await expect(page.locator('.map-search-modal')).toBeVisible();
       }
       await pick(page,from==='qrGps'?'gps':from,true);
+      if (explicitGps) {
+        // Keep the selected fix fresh while the map renders, without stopping UI timers.
+        selectionTime = await page.evaluate(() => Date.now());
+        await page.clock.setFixedTime(selectionTime);
+      }
     }
     if(to!=='share'){
       await page.locator('.map-destination-input-wrapper').click();
@@ -186,13 +193,13 @@ for(const [i,scenario] of cases.entries())test('J'+String(i+1).padStart(2,'0')+'
   }
   await page.locator('.start-routing-button').click();
   const validQR=qr&&!['qrReplace','qrGps','qrOld'].includes(from);
-  const explicitGps = enabled && ['gps','qrGps'].includes(from);
   if(!validQR && !explicitGps){
     if (enabled) await page.clock.runFor(5000);
     await expect(page.locator('.nav-decision')).toHaveAttribute('data-kind','start');
     await page.locator('.nav-primary').click();
   }
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  if (explicitGps) await page.clock.setSystemTime(selectionTime);
   const origin=requests[0].origin;
   const accuracy=scenario.endsWith('denied')?-1:scenario.endsWith('unavailable')?-2:18;
   if(enabled)await page.evaluate(({accuracy,origin})=>window.sample(accuracy,origin.lat,origin.lon),{accuracy,origin});
@@ -299,6 +306,8 @@ test('QR replacement preserves the previous point across cancel, timeout, denial
 });
 
 test('manual preview, change of origin and arrival dismissal are independent',async({page},info)=>{
+  // Two route previews, 83 simulated steps and both screenshots share one test budget.
+  test.setTimeout(120000);
   const {requests,errors}=await setup(page,'map-map-off');
   await page.goto('/?step-test=1#/mpr');
   await page.locator('.map-current-location').click();
