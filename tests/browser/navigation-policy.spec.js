@@ -3,6 +3,7 @@ import { installQrCamera, presentQr, code } from './qrCamera.js';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
+import { GPS_OPTIONS } from '../../src/utils/locationQuality.js';
 
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationOptions.js';
 
@@ -650,22 +651,39 @@ test('after a call motion navigation retries denied permission and resumes the s
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
   expect(saved.dr.distance).toBeGreaterThan(0);
   await page.clock.fastForward(120000);
+  const permissionRequests = () => page.evaluate(() => window.motionPermissionRequests);
+  const beforeResume = await permissionRequests();
   await page.evaluate(() => {
+    DeviceMotionEvent.requestPermission = () => {
+      window.motionPermissionRequests++;
+      return Promise.resolve('denied');
+    };
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
-    DeviceMotionEvent.requestPermission = () => Promise.resolve('denied');
   });
-  await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
+  const retry = page.getByRole('button', { name: 'تلاش دوباره', exact: true });
+  await expect(retry).toBeEnabled();
+  await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+  expect(await permissionRequests()).toBe(beforeResume);
+  await retry.click();
+  expect(await permissionRequests()).toBe(beforeResume + 1);
   await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
   await expect(page.getByRole('status').filter({ hasText: 'حسگر حرکت فعال نشد' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'اصلاح مسیر با QR' })).toBeVisible();
-  await page.evaluate(() => { DeviceMotionEvent.requestPermission = () => Promise.resolve('granted'); });
-  await page.getByRole('button', { name: 'تلاش دوباره', exact: true }).click();
+  await page.evaluate(() => {
+    DeviceMotionEvent.requestPermission = () => {
+      window.motionPermissionRequests++;
+      return Promise.resolve('granted');
+    };
+  });
+  await retry.click();
+  expect(await permissionRequests()).toBe(beforeResume + 2);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
   await expect(state).toHaveAttribute('data-current-step', String(saved.step));
   await walk(page, 1);
   await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
   const after = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
+  expect(after.reason).toBeUndefined();
   expect(after.dr.distance - saved.dr.distance).toBeCloseTo(DEFAULT_NAVIGATION_POLICY.step_length_m);
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
@@ -2248,8 +2266,21 @@ test('after a call a GPS walk retains the original reference for steps without a
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation));
   await page.clock.fastForward(30000);
+  const gpsCalls = await page.evaluate(() => window.gpsCalls);
   await hide(false);
-  await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
+  const pauseButton = page.locator('.rng-pause-button');
+  await expect(pauseButton).toHaveAttribute('aria-busy', 'true');
+  await page.evaluate(timestamp => window.onGps({ timestamp,
+    coords: { latitude: 36.287 + 2/111195, longitude: 59.615, accuracy: 3 }
+  }), saved.dr.anchorTimestamp);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+  await expect(progress).toHaveText('2.0');
+  // The clock is paused, so advance through the foreground acquisition deadline.
+  await page.clock.fastForward(GPS_OPTIONS.timeout + 1000);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+  await expect(pauseButton).toHaveAttribute('aria-busy', 'false');
+  expect(await page.evaluate(() => window.gpsCalls)).toBe(gpsCalls);
+  await page.getByRole('button', { name: 'تلاش دوباره', exact: true }).click();
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   await walk(page, 10);
   // Wait for the tenth sensor event to reach the DOM, with the exact distance.
