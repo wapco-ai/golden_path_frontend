@@ -3015,3 +3015,57 @@ for (const variant of [0, 60, "cancel"]) {
     } finally { release(); }
   });
 }
+
+test('a DR reroute keeps its seed through an intervening render of the old route', async ({page})=>{
+  test.setTimeout(120000);
+  const calls = await recoveryTrip(page,{},null,false,false,false,{ordinary:true});
+  const errors = [];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.evaluate(async () => {
+    const {useRouteStore} = await import('/src/store/routeStore.js');
+    const write = useRouteStore.setState;
+    const oldRoute = useRouteStore.getState().routeGeo;
+    useRouteStore.setState = (update,...args) => {
+      if (update?.origin?.source === 'dead_reckoning' && update.routeGeo !== oldRoute) {
+        window.releaseReplacement = () => {
+          useRouteStore.setState = write;
+          write(update,...args);
+        };
+        return;
+      }
+      return write(update,...args);
+    };
+  });
+  await walk(page,56,90);
+  await expect.poll(()=>calls.length).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.releaseReplacement))).toBe(true);
+  // Keep the current Routing component on the old store value through its
+  // clock and motion effects before delivering the replacement.
+  await page.clock.runFor(1250);
+  await page.evaluate(()=>window.releaseReplacement());
+  await expect.poll(()=>page.evaluate(async ()=>{
+    const {useRouteStore} = await import('/src/store/routeStore.js');
+    return useRouteStore.getState().origin?.source;
+  })).toBe('dead_reckoning');
+  const heading = await page.evaluate(async ()=>{
+    const {useRouteStore} = await import('/src/store/routeStore.js');
+    const {bearingAtRouteM} = await import('/src/utils/rngNavigation.js');
+    return bearingAtRouteM(useRouteStore.getState().routeGeo.geometry.coordinates,0);
+  });
+  let traveled = 0;
+  page.on('console',message=>{
+    const line = message.text();
+    if (!line.startsWith('[GP-NAV] ')) return;
+    const event = JSON.parse(line.slice('[GP-NAV] '.length));
+    if (event.event === 'walking.decision') traveled = event.along;
+  });
+  await page.clock.runFor(1100);
+  await walk(page,46,heading);
+  await expect.poll(()=>traveled).toBeGreaterThan(30);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  await expect(page.locator('.nav-decision[data-kind="arrival"]')).toHaveCount(0);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].destination).toMatchObject({lat:36.287+120/111195,lon:59.615,floor:0});
+  expect(calls[0].origin.floor).toBe(0);
+  expect(errors).toEqual([]);
+});

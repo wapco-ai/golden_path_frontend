@@ -102,7 +102,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       origin: state.origin, destination: state.destination, route: state.routeGeo,
       steps: state.routeSteps, mode: state.transportMode, gender: state.gender,
       floor: getSessionFloor(), pause: pauseRef.current,
-      ...(kind === 'foreground-resume' && resumeSession()),
+      ...(['foreground-resume','walking'].includes(kind) && resumeSession()),
       // Ordinary instruction changes within a walking leg are safe.
       leg: ['walking', 'correction', 'qr'].includes(kind) ? legRef.current : null
     };
@@ -112,6 +112,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     ? { step: pausedNavigation.step, remainingMs: savedTransferTime, startedAt: null } : null);
   const resumeRequest = useRef(null);
   const walkingRerouteRequest = useRef(null);
+  const rerouteSeed = useRef(null);
   const lastDeparture = useRef(null);
   const [routeUpdate, setRouteUpdate] = useState(null);
   const [review, setReview] = useState(null);
@@ -161,6 +162,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     updatePause({ ...snapshot, escalatorRemainingMs: clock?.step === snapshot.step ? remainingEscalatorTime(clock) : null });
   }, [updatePause]);
   const cancelResume = useCallback(() => {
+    rerouteSeed.current = null;
     cancelReroute();
     routeRequests.cancel();
     lastDeparture.current = null;
@@ -1743,6 +1745,26 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   // fromM is the real segment boundary, including unequal two-step routes.
   useEffect(() => {
     if (!isRoutingActive || isDemoMode || isPaused || pauseRef.current || routeData?.sourceGeo !== routeGeo) return;
+    const seed = rerouteSeed.current;
+    if (seed) {
+      const active = useRouteStore.getState();
+      const session = resumeSession();
+      if (!rngForeground() || getSessionFloor() !== seed.floor
+        || active.destination !== seed.destination || active.transportMode !== seed.mode || active.gender !== seed.gender
+        || Object.keys(seed.session).some(key => seed.session[key] !== session[key])
+        || (active.routeGeo !== seed.previousRoute && (active.routeGeo !== seed.route || active.routeSteps !== seed.steps
+          || active.origin !== seed.origin))) {
+        rerouteSeed.current = null;
+        return;
+      }
+      // An older render can still run after the route store commits. Only
+      // the first observation on the exact replacement can spend this seed.
+      if (routeGeo !== seed.route || active.routeGeo !== seed.route || currentStep !== 0
+        || sessionFloor !== seed.floor || routeSteps !== seed.steps) return;
+      rerouteSeed.current = null;
+      resetProgress(seed.fraction, seed.distance, seed.geo);
+      Object.assign(progressTracker.current, seed.tracking);
+    }
     const dr = advancedDeadReckoningService;
     const useDr = !policy.gps_enabled || (isDrActive && isFresh(drTimestamp, positionClock)
       && isFresh(dr.anchorTimestamp, positionClock, DR_MAX_ANCHOR_AGE)
@@ -1951,36 +1973,30 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         return;
       }
       if (!routeRequests.commit(ticket)) {traceNavigation('reroute.rejected',{reason:'commit-owner-invalid'});return;}
-      traceNavigation('reroute.committed',{fraction,latest,estimated});
+      const newOrigin = asOrigin(latest);
+      rerouteSeed.current = {
+        previousRoute:routeGeo, route:result.geo, steps:result.steps, origin:newOrigin,
+        destination, mode:transportMode, gender, floor:sessionFloor, session:resumeSession(),
+        fraction, distance:estimated ? dr.distanceSinceAnchor : 0, geo:{lat:latest.lat,lng:latest.lng},
+        tracking: {
+          // Carry the sensor baseline, never old route grants or departure evidence.
+          unmatchedDr:estimated ? tracker.unmatchedDr : null,
+          walkStepAt:dr.stepTimestamp, walkDistance:dr.walkedDistance,
+          walkGpsTimestamp:tracker.walkGpsTimestamp,
+          walkTrustedPosition:estimated ? tracker.walkTrustedPosition : latest,
+          ...(estimated ? { walkEstimated:true, walkDrAt:latest.timestamp }
+            : latest.accuracy <= policy.gps_progress_accuracy_m
+              ? {walkFix:{...latest,along:fraction*getLineDistanceMeters(coordinates)}} : {})
+        }
+      };
       previousRoute.current = result.geo;
       qrAnchorRef.current = null;
       if (!estimated) lastDrFix.current = null;
       escalatorClock.current = null;
-      const trusted = tracker.walkTrustedPosition;
-      const lastGps = tracker.walkGpsTimestamp;
-      // Preserve only the raw displacement reference for a translated DR
-      // origin. Door grants and departure evidence belong to the old route.
-      const lastRaw = estimated ? tracker.unmatchedDr : null;
-      resetProgress(fraction, estimated ? dr.distanceSinceAnchor : 0, { lat: latest.lat, lng: latest.lng });
-      tracker.unmatchedDr = lastRaw;
-      tracker.walkStepAt = dr.stepTimestamp;
-      tracker.walkDistance = dr.walkedDistance;
-      // The sensor service already consumed this sample on the previous line.
-      // Replaying it would reject the duplicate timestamp and reset the pedometer.
-      tracker.walkGpsTimestamp = lastGps;
-      if (estimated) {
-        tracker.walkTrustedPosition = trusted;
-        tracker.walkEstimated = true;
-        tracker.walkDrAt = latest.timestamp;
-      } else {
-        tracker.walkTrustedPosition = latest;
-        if (latest.accuracy <= policy.gps_progress_accuracy_m) {
-          tracker.walkFix = { ...latest, along: fraction * getLineDistanceMeters(coordinates) };
-        }
-      }
-      setRouteUpdate('updated');
       setCurrentStep(0);
-      persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, asOrigin(latest));
+      persistRouteData(result.geo, result.steps, result.alternatives, result.sahns, newOrigin);
+      setRouteUpdate('updated');
+      traceNavigation('reroute.committed',{fraction,latest,estimated});
     };
     refresh(departure, true).catch(error => {
       traceNavigation('reroute.failed',{name:error?.name,status:error?.response?.status,aborted:controller.signal.aborted});
