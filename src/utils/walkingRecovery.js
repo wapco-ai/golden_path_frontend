@@ -163,3 +163,39 @@ export function rerouteProgress(requested, latest, coordinates, steps, policy, c
     : projected.lateralDistanceM > .05 || projected.alongDistanceM > .5)) return null;
   return projected.routeM;
 }
+
+// Presence at an exact public destination is separate from route progress.
+// A nearby substitute or private destination needs the existing access flow.
+export function walkingDestinationPresence(fix, destination, route, floor, areas, policy, now, source) {
+  if (!isNavigationGeo(fix) || !isFresh(fix.timestamp,now) || getPointFloor(fix) !== floor
+    || !Number.isInteger(floor) || getPointFloor(destination) !== floor || destination.privateArea
+    || route?.properties?.nearbyDestination || !hasLiveFloor(areas,floor) || hasLeasedAccess(areas)) return false;
+  const [lat,lng] = destination.coordinates ?? [];
+  const endpoint = {lat,lng};
+  if (!isNavigationGeo(endpoint) || !legalWalkableConnection(fix,endpoint,areas)) return false;
+  const distance = haversineMeters([fix.lng,fix.lat],[lng,lat]);
+  if (source === 'qr') {
+    const code = destination.qrCode ?? destination.poiId;
+    return fix.verified === true && (code == null || String(code) === fix.qrCode)
+      && distance <= policy.arrival_radius_m;
+  }
+  if (source === 'dr') return fix.trusted === true && !fix.bridged && distance <= policy.arrival_radius_m;
+  const accuracy = fix.accuracy;
+  if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > policy.gps_arrival_accuracy_m
+    || distance + accuracy > policy.arrival_radius_m) return false;
+  // GPS cannot distinguish an overlapping route on another floor.
+  return !route?.properties?.segments?.some(segment => getPointFloor(segment) !== floor
+    && segment.kind === 'walk'
+    && projectPointOnRoute([fix.lng,fix.lat],segment.geometry?.coordinates ?? [])?.lateralDistanceM <= accuracy);
+}
+
+export function trackDestinationPresence(previous, fix, policy) {
+  if (previous && fix.timestamp <= previous.last.timestamp) return previous;
+  const nearby = previous && fix.timestamp - previous.last.timestamp <= policy.measurement_max_age_ms
+    && haversineMeters([fix.lng,fix.lat],[previous.first.lng,previous.first.lat])
+      <= fix.accuracy + previous.first.accuracy;
+  const samples = nearby ? previous.samples + 1 : 1;
+  const first = nearby ? previous.first : fix;
+  return {first,last:fix,samples,confirmed:samples >= policy.arrival_samples
+    && fix.timestamp - first.timestamp >= policy.arrival_dwell_ms};
+}

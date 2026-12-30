@@ -736,6 +736,49 @@ test.describe('foreground walking recovery', () => {
     expect(errors).toEqual([]);
   });
 
+  for (const loss of ['denied','no fix']) {
+    test(`short background pause with ${loss} continues from saved distance after fresh motion`,async({page})=>{
+      const {requests,errors} = await startTrip(page);
+      const before = await counts(page);
+      await visibility(page,true,true);
+      const saved = await page.evaluate(()=>JSON.parse(sessionStorage.rngPausedNavigation).dr);
+      await page.clock.runFor(1000);
+      await walk(page,2);
+      if (loss === 'denied') await page.evaluate(()=>window.sample(-1));
+      await visibility(page,false,true);
+      await expect(pageMode(page)).toHaveAttribute('data-navigation-mode','paused');
+      await expect(progress(page)).toHaveText('3.5');
+      await page.clock.runFor(200);
+      await walk(page,3);
+      await expect(pageMode(page)).toHaveAttribute('data-navigation-mode','live');
+      await expect(progress(page)).toHaveText('5.6');
+      const reference = await page.evaluate(async()=>{
+        const {default:dr} = await import('/src/services/AdvancedDeadReckoningService.js');
+        return { anchor:dr.anchorTimestamp, accuracy:dr.positionAccuracy };
+      });
+      expect(reference.anchor).toBe(saved.anchorTimestamp);
+      expect(reference.accuracy).toBeGreaterThan(saved.accuracy);
+      expect(await counts(page)).toEqual(before);
+      expect(requests).toHaveLength(1);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test('a long background pause with no GPS does not start counting again',async({page})=>{
+    const {requests,errors} = await startTrip(page);
+    const before = await counts(page);
+    await visibility(page,true);
+    await page.clock.runFor(v19.heading_max_age_ms + 2000);
+    await page.evaluate(()=>window.sample(-1));
+    await visibility(page,false,true);
+    await walk(page,3);
+    await expect(pageMode(page)).toHaveAttribute('data-navigation-mode','paused');
+    await expect(progress(page)).toHaveText('3.5');
+    expect(await counts(page)).toEqual(before);
+    expect(requests).toHaveLength(1);
+    expect(errors).toEqual([]);
+  });
+
   test('manual pause remains manual when the page becomes visible',async({page})=>{
     const {requests,errors} = await startTrip(page);
     const before = await counts(page);

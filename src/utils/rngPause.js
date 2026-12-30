@@ -5,7 +5,7 @@ import { getNavigationProgress, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
 import { getPointFloor } from './floors.js';
 import { ambiguousRejoin, legalRouteInterval, legalWalkableConnection } from './walkableDr.js';
-import { walkingRoutePoint } from './walkingRecovery.js';
+import { stepUncertainty, walkingRoutePoint } from './walkingRecovery.js';
 
 const KEY = 'rngPausedNavigation';
 export const pauseRouteKey = (route, destination, mode, gender) => JSON.stringify([route, destination, mode, gender]);
@@ -176,17 +176,52 @@ export function backgroundResumeStation(fix, paused, step, route, coordinates, s
       <= accuracy + measured.lateralDistanceM)) return null;
   const from = start * measured.totalDistanceM;
   const to = measured.alongDistanceM;
+  if (Math.abs(to-from) > .001 && crossesAccess(steps,route,step,floor,from,to,measured.totalDistanceM)) return null;
+  if (!legalWalkableConnection(fix,measured.geo,snapshot.areas)
+    || !legalRouteInterval(coordinates,from,to,snapshot.areas)) return null;
+  return measured.routeM;
+}
+
+function crossesAccess(steps,route,step,floor,from,to,length) {
   const ordered = route.properties?.doorPassages;
   const events = Array.isArray(ordered) ? [...steps,...ordered] : steps;
-  if (Math.abs(to-from) > .001 && events.some(row => {
+  return events.some(row => {
     const event = row.routeStep ?? row;
     if (!['stepPassDoor','stepChangeFloor','stepUseStairs'].includes(event.type)
       || (route.properties?.multifloor && event.segmentId != null && event.segmentId !== step.segmentId)
       || getPointFloor(event,floor) !== floor) return false;
-    const at = (event.routeM ?? event.fromM) * measured.totalDistanceM;
+    const at = (event.routeM ?? event.fromM) * length;
     return !Number.isFinite(at) || (at >= Math.min(from,to) && at <= Math.max(from,to));
-  })) return null;
-  if (!legalWalkableConnection(fix,measured.geo,snapshot.areas)
+  });
+}
+
+// After a brief interruption the old reference can seed motion, with an
+// uncertainty allowance for possible unobserved movement. It is not a fix.
+export function backgroundEstimatedResume(paused, step, route, coordinates, snapshot, steps, through) {
+  const {dr,frame} = paused;
+  const floor = frame.floor;
+  const policy = getNavigationPolicy();
+  const interruptedMs = through - paused.startedAt;
+  if (paused.reason !== 'background' || !frame.markerMatched || dr?.reviewed || !step
+    || step.type === 'stepChangeFloor' || !Number.isInteger(floor) || !validGeo(dr?.geo)
+    || interruptedMs < 0 || interruptedMs > policy.heading_max_age_ms
+    || (!snapshot?.live && !snapshot?.leased)) return null;
+  // The existing walking speed limit bounds the extra uncertainty during lock.
+  const unobserved = interruptedMs * 3 / 1000;
+  const savedAccuracy = stepUncertainty(dr.accuracy, dr.distance, policy);
+  if (savedAccuracy === null || savedAccuracy + unobserved >= policy.warning_uncertainty_m) return null;
+  const start = dr.routeM ?? frame.routeM;
+  const anchor = walkingRoutePoint(route,step,floor,start);
+  const projection = projectPointOnRoute([dr.geo.lng,dr.geo.lat], coordinates);
+  if (!anchor || !projection || projection.lateralDistanceM > policy.marker_snap_m
+    || ambiguousRejoin(projection, 2 * (savedAccuracy + unobserved))
+    || !legalWalkableConnection(dr.geo,anchor,snapshot.areas)) return null;
+  const along = start * projection.totalDistanceM;
+  const from = Math.max(0,along-unobserved);
+  const to = along+unobserved;
+  if (Math.abs(projection.alongDistanceM - along) > policy.route_window_m
+    || projection.totalDistanceM - along <= policy.arrival_radius_m + savedAccuracy + unobserved
+    || crossesAccess(steps,route,step,floor,from,to,projection.totalDistanceM)
     || !legalRouteInterval(coordinates,from,to,snapshot.areas)) return null;
-  return measured.routeM;
+  return dr.accuracy + unobserved;
 }

@@ -93,14 +93,15 @@ test('walking through an unlisted live door updates position before confirmed re
 
     const dr = walk({ ...v19, gps_enabled: false, manual_accuracy_m: 1, drift_per_meter: .05, marker_snap_m: 10 },
       [[0], [100]], route, snapshot, []);
-    let drRerouted = false;
+    let departure = null;
     for (let i = 1; i <= 42; i++) {
       const progress = dr.step(0, .7 * i, 90);
-      if (progress.drReroute) drRerouted = true;
-      if (i * .7 <= 15) assert.equal(progress.drReroute, undefined);
+      if (progress.drReroute) departure ??= .7*i;
+      if (i * .7 < 9.2) assert.equal(progress.drReroute, undefined);
     }
     assert.equal(east(dr.tracker.drGeometryPosition) > 4.25, allowed);
-    assert.equal(drRerouted, allowed);
+    if (allowed) assert.ok(departure >= 9.2 && departure < 12);
+    else assert.equal(departure,null);
   }
 });
 
