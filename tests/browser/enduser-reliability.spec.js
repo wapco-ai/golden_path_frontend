@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { mockWalkableStartGeometry } from './walkableAreasFixture.js';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 // These pre-existing cases cover the optional GPS policy. Haram defaults are tested separately.
 test.beforeEach(async ({ page }) => {
@@ -42,6 +43,7 @@ async function setup(page, loggedIn = false) {
     window.DeviceOrientationEvent = class {};
   }, { snapshot, origin, destination, loggedIn });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { data: [], features: [] } }));
+  await mockWalkableStartGeometry(page);
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));
   await page.goto('/#/rng');
@@ -80,10 +82,11 @@ test('emergency failure keeps draft; retry is idempotent and double click sends 
 });
 
 test('persisted user login and QR still allow fresh 20m GPS in an emergency', async ({ page }) => {
+  // Install the clock before the geometry watcher records its timestamp.
+  // Keep the original pre-start fix independent of map and dialog timing.
+  await page.clock.install();
   await setup(page, true);
-  // Keep the original pre-start fix. Map rendering and the confirmation
-  // dialog must not determine its age when the emergency is submitted.
-  const acquiredAt = Date.now();
+  const acquiredAt = await page.evaluate(() => Date.now());
   await page.clock.setFixedTime(acquiredAt);
   let sent, authorization;
   await page.route('**/api/v1/emergencies', route => {

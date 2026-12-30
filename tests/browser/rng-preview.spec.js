@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { mockWalkableStartGeometry } from './walkableAreasFixture.js';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
 // These pre-existing cases cover the optional GPS policy. Haram defaults are tested separately.
 test.beforeEach(async ({ page }) => {
@@ -32,6 +33,7 @@ async function setup(page, raw = realRoute, waitForMap = true) {
     } });
   }, { snapshot, origin, destination });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
+  await mockWalkableStartGeometry(page);
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   const tile = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aP0AAAAASUVORK5CYII=', 'base64');
   await page.route('**/tms/**', route => route.fulfill({ status: 200, contentType: 'image/png', body: tile }));

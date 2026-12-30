@@ -2857,8 +2857,9 @@ test('eight-second conditional walk-v1 refresh stays live and cancelled response
   expect(requests).toHaveLength(3);
 });
 
-for (const offlineSeconds of [0, 60]) {
-  test(`ordered walking waits for scoped geometry and resumes with a valid lease (${offlineSeconds}s)`, async ({page}) => {
+for (const variant of [0, 60, "cancel"]) {
+  const offlineSeconds = variant === "cancel" ? 0 : variant;
+  test(`ordered walking waits for scoped geometry and resumes with a valid lease (${variant})`, async ({page}) => {
     const y = n => 36.287 + n/111195;
     const areas = [[-5,20],[20,120]].map(([lo,hi],i) => ({
       type:'Polygon', areaId:i+1, coordinates:[[
@@ -2869,8 +2870,10 @@ for (const offlineSeconds of [0, 60]) {
       routeM:.2, coord:{lon:59.615,lat:y(20)}};
     const layout = JSON.stringify({areas,points:[[201,[59.615,y(20)]]]});
     const requests = [];
+    let offlineTtl = 0;
     let release;
-    let blocked = new Promise(resolve => { release = resolve; });
+    let blocked = variant === 60 ? Promise.resolve() : new Promise(resolve => { release = resolve; });
+    release ??= () => {};
     const statuses = preparationStatuses(page);
     let ready = 0;
     page.on('console',message => {
@@ -2883,7 +2886,7 @@ for (const offlineSeconds of [0, 60]) {
         onRequest:async params => { requests.push(Number(params.get('snapshot').split('-')[0])); await blocked; },
         access:params => {
           const issuedAt = Number(params.get('snapshot').split('-')[0]);
-          return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+offlineSeconds*1000,
+          return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+offlineTtl*1000,
             layoutVersion:'a'.repeat(64),layout,doors:[{...passage,bidirectional:false,offline:true}]};
         }
       });
@@ -2892,15 +2895,53 @@ for (const offlineSeconds of [0, 60]) {
       const pause = page.getByRole('button',{name:'توقف موقت',exact:true});
       const resume = page.getByRole('button',{name:'ادامه مسیر',exact:true});
       const progress = page.getByTestId('step-diagnostic-progress');
+      const routePosts = [];
+      page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/routing/route')) routePosts.push(request);
+      });
+      await page.evaluate(() => {
+        window.startPermissionGestures = [];
+        DeviceMotionEvent.requestPermission = () => {
+          window.startPermissionGestures.push(navigator.userActivation.isActive);
+          return Promise.resolve('granted');
+        };
+      });
+      if (variant === 60) {
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        offlineTtl = offlineSeconds;
+        blocked = new Promise(resolve => { release = resolve; });
+        const beforeRecreation = requests.length;
+        const beforePreparation = statuses.length;
+        await page.evaluate(async () => {
+          const {useRouteStore} = await import('/src/store/routeStore.js');
+          useRouteStore.setState(state => ({routeSteps: [...state.routeSteps]}));
+        });
+        await expect.poll(() => requests.length).toBeGreaterThan(beforeRecreation);
+        await expect.poll(() => statuses.slice(beforePreparation)).toContain('preparing');
+      }
       await page.locator('.start-routing-button').click();
       await confirm.click();
+      expect(await page.evaluate(() => window.startPermissionGestures)).toEqual([true]);
       await walk(page,4);
       await expect(state).not.toHaveAttribute('data-navigation-mode','live');
       expect(requests.length).toBeGreaterThan(0);
+      if (variant === 'cancel') {
+        await page.evaluate(async () => {
+          const {useRouteStore} = await import('/src/store/routeStore.js');
+          useRouteStore.setState({gender:'male'});
+        });
+        release();
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        await walk(page,4);
+        await expect(state).not.toHaveAttribute('data-navigation-mode','live');
+        expect(routePosts).toHaveLength(0);
+        return;
+      }
       release();
       await expect.poll(() => statuses.at(-1)).toBe('ready');
-      await confirm.click();
       await expect(pause).toBeVisible();
+      expect(await page.evaluate(() => window.startPermissionGestures)).toEqual([true]);
+      expect(routePosts).toHaveLength(0);
       await walk(page,5);
       const before = Number(await progress.innerText());
       expect(before).toBeGreaterThan(0);
