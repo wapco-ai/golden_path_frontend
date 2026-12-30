@@ -26,7 +26,7 @@ import { recordStartPosition, directAccess, waitForStartFix, isCurrentSelection,
 import { START, accurateLimit, canKeepFirstLeg } from '../utils/startFix';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import { RngCorrectionSheet, RngProgressBar, RngWalkPill, walkLabels } from '../components/map/RngWalkFeedback';
-import { walkingRoutePoint, walkingMarker, validWalkingOrigin, stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress, matchesWalkingDestination, walkingSourcesExpired, reviewRecovery, walkingDestinationPresence, trackDestinationPresence, trackNearbyDestination } from '../utils/walkingRecovery';
+import { walkingRoutePoint, walkingMarker, validWalkingOrigin, stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress, matchesWalkingDestination, walkingSourcesExpired, reviewRecovery, walkingDestinationPresence, trackDestinationPresence, trackNearbyDestination, trackDismissedDrArrival } from '../utils/walkingRecovery';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
@@ -254,6 +254,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       evidence.dismissed = true;
       evidence.dismissedGps = evidence.nearby?.confirmed
         ? {last:evidence.nearby.last,distance:evidence.nearby.distance} : null;
+      evidence.dismissedDr = !evidence.dismissedGps && evidence.lastDr
+        ? {...evidence.lastDr,exited:false} : null;
     }
     progressTracker.current.dismissArrival();
     setConfirmArrival(false);
@@ -1901,12 +1903,25 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       }
       const approach = !gpsJump && walkingDestinationPresence(arrivalFix,destination,routeGeo,sessionFloor,walkableAreas,policy,now,'gps-approach');
       arrival.nearby = approach ? trackNearbyDestination(arrival.nearby,arrivalFix,destination,policy,publicEstimate,arrival.dismissedGps) : null;
-      // Only a new, physically separated observation re-arms a dismissed prompt.
-      if (arrival.nearby?.away >= 2 || (!arrival.dismissedGps && eligible && directedStride && estimate?.trusted && validGeo(estimate)
-        && destination?.coordinates && getPointFloor(destination) === sessionFloor
-        && haversineMeters([estimate.lng,estimate.lat],[...destination.coordinates].reverse()) > policy.arrival_radius_m + 1)) {
+      let drReturned = false;
+      // Use the endpoint that supported the dismissed prompt, including
+      // the routed finish for a route-based DR estimate.
+      const drEndpoint = arrival.dismissedDr?.endpoint
+        ?? (publicEstimate ? [...destination.coordinates].reverse() : activeCoordinates.at(-1));
+      if (eligible && directedStride && estimate?.trusted && !estimate.bridged && validGeo(estimate)
+        && isFresh(estimate.timestamp,now) && drEndpoint && getPointFloor(destination) === sessionFloor) {
+        arrival.lastDr = {timestamp:estimate.timestamp,endpoint:drEndpoint,
+          distance:haversineMeters([estimate.lng,estimate.lat],drEndpoint)};
+        if (arrival.dismissedDr) {
+          arrival.dismissedDr = trackDismissedDrArrival(arrival.dismissedDr,arrival.lastDr,
+            policy.arrival_radius_m,publicEstimate || tracker.estimatedNear);
+          drReturned = arrival.dismissedDr === null;
+        }
+      }
+      if (arrival.nearby?.away >= 2 || drReturned) {
         arrival.dismissed = false;
         arrival.dismissedGps = null;
+        arrival.dismissedDr = null;
         tracker.nearDismissed = false;
       }
       const source = tracker.walkingPositionSource(now,Number.isFinite(dr.getHeading(now)));

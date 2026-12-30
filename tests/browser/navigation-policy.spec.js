@@ -3242,6 +3242,11 @@ test.describe('Android manual walking field checks',()=>{
     await page.clock.runFor(2100);
     await expect(arrival).toBeVisible();
     await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await arrival.locator('.nav-secondary').click();
+    await walk(page,11,180);
+    await expect(arrival).toHaveCount(0);
+    await walk(page,12);
+    await expect(arrival).toBeVisible();
     await arrival.locator('.nav-primary').click();
     await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
   });

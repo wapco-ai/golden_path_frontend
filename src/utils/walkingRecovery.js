@@ -236,3 +236,13 @@ export function trackNearbyDestination(previous, fix, destination, policy, walki
     confirmed:Boolean(cluster && (approached || walkingNear) && cluster.samples >= Math.max(4,policy.arrival_samples)
       && fix.timestamp - cluster.first.timestamp >= Math.max(3000,policy.arrival_dwell_ms))};
 }
+
+// A rejected DR prompt belongs to the observed location, which may already
+// be beyond the arrival radius. A later directed stride must leave that
+// location's vicinity before a separately verified return can re-arm it.
+export function trackDismissedDrArrival(rejection, sample, radius, verifiedReturn) {
+  if (sample.timestamp <= rejection.timestamp) return rejection;
+  if (rejection.exited && verifiedReturn && sample.distance <= radius) return null;
+  return {...rejection,timestamp:sample.timestamp,
+    exited:rejection.exited || sample.distance > Math.max(radius + 1,rejection.distance + radius)};
+}

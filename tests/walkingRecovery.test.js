@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy, getNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../src/utils/walkableDr.js';
-import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin, walkingDestinationPresence, trackDestinationPresence, trackNearbyDestination } from '../src/utils/walkingRecovery.js';
+import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin, walkingDestinationPresence, trackDestinationPresence, trackNearbyDestination, trackDismissedDrArrival } from '../src/utils/walkingRecovery.js';
 import { resolveNavigationFrame } from '../src/utils/rngNavigation.js';
 
 const policy = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10,
@@ -257,4 +257,19 @@ test('offset weak GPS needs sustained overlap and measured approach', () => {
     assert.equal(run([19,17,15,13,11,9,7].filter(n=>n>offset)
       .concat([offset,offset,offset,offset]),accuracy).confirmed,true);
   }
+});
+
+test('a rejected DR arrival needs an observed exit and a later verified return', () => {
+  let rejection = {timestamp:1000,distance:6.5,exited:false};
+  const advance = (distance,timestamp,verified=false) => {
+    rejection = trackDismissedDrArrival(rejection,{distance,timestamp},5,verified);
+    return rejection;
+  };
+  for (const [index,distance] of [7.2,7.9,8.6,4].entries()) {
+    assert.equal(advance(distance,1100+index*100,true).exited,false);
+  }
+  assert.equal(advance(12,1400).exited,false,'a repeated timestamp cannot establish exit');
+  assert.equal(advance(12,1500).exited,true);
+  assert.equal(advance(4,1600).exited,true,'return requires valid arrival geometry');
+  assert.equal(advance(4,1700,true),null);
 });
