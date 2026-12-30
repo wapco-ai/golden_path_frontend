@@ -1426,7 +1426,7 @@ test('pause and resume keep the map position, accept late sensor data, and requi
   expect(await page.evaluate(() => [window.gpsCalls, window.motionPermissionRequests])).toEqual([0, 1]);
 });
 
-test('a nearby endpoint is named while walking and uses the common arrival message', async ({ page }) => {
+test('a nearby endpoint is named while walking and announces the accessible endpoint', async ({ page }) => {
   const instruction = 'به نزدیک‌ترین نقطهٔ قابل‌دسترسی به باب‌الجواد رسیدید.';
   await setup(page, 40, false, false, { label: { name: 'باب الجواد', kind: 'door', nearby: false }, instruction });
   await walk(page, 30);
@@ -1436,7 +1436,7 @@ test('a nearby endpoint is named while walking and uses the common arrival messa
   await walk(page, 28);
   await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
-  await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
+  await expect(page.locator('.instruction-text')).toHaveText('پایان مسیر: باب الجواد');
 });
 
 test('a nearby endpoint without a name or backend text still gets localized guidance and arrival', async ({ page }) => {
@@ -1448,7 +1448,7 @@ test('a nearby endpoint without a name or backend text still gets localized guid
   await walk(page, 28);
   await confirmEstimatedArrival(page);
   await expect(routing).toHaveAttribute('data-navigation-mode', 'arrived');
-  await expect(page.locator('.instruction-text')).toHaveText(arrivalMessage);
+  await expect(page.locator('.instruction-text')).toHaveText('پایان مسیر: نزدیک مقصد');
 });
 
 test('a multifloor final step is measured from the preceding walk step on the destination floor', async ({ page }) => {
@@ -3156,6 +3156,80 @@ test.describe('Android manual walking field checks',()=>{
     expect(await page.evaluate(()=>window.activeGpsWatches)).toBe(1);
     expect(await page.evaluate(()=>window.gpsCalls)).toBe(gpsCalls);
   });
+  test('precise arrival remains independent during a detour in the final nine metres',async({page})=>{
+    await setup(page,80,false,true,null,false,false,null,true,null,null,{arrival_radius_m:5,gps_arrival_accuracy_m:4});
+    const nav = page.locator('.routing-page');
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
+    const gps = async (n,east=0)=>{
+      await page.clock.fastForward(3100);
+      await page.evaluate(([n,east])=>window.sendWalkingGps(n,3,east),[n,east]);
+      await page.clock.runFor(100);
+    };
+    for(const n of [0,8,16,24,32,40,48,56,64,70]) await gps(n);
+    for(const [north,east] of [[71,3],[75,3],[78,2]]) {
+      await gps(north,east);
+      await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    }
+    await gps(80);
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await gps(80);
+    await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
+  });
+
+  for (const [accuracy,offset] of [[8,6],[12,8],[15,10],[15,12]]) {
+    test(`GPS accuracy ${accuracy} m requests confirmation with its centre ${offset} m from the destination`,async({page})=>{
+      await setup(page,40,false,true,null,false,false,null,true,null,null,{arrival_radius_m:5,gps_arrival_accuracy_m:4});
+      const nav = page.locator('.routing-page');
+      const question = page.locator('.nav-decision[data-kind="arrival"]');
+      const gps = async (n,quality=accuracy)=>{
+        await page.clock.runFor(1100);
+        await page.evaluate(([n,quality])=>window.sendWalkingGps(n,quality),[n,quality]);
+      };
+      const centre = 40-offset;
+      await expect(nav).toHaveAttribute('data-navigation-mode','live');
+      await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()+1000)));
+      for(let n=21;n<centre;n+=2) await gps(n);
+      await expect(question).toHaveCount(0);
+      for(let i=0;i<4;i++) await gps(centre);
+      await expect(question).toBeVisible();
+      await expect(nav).toHaveAttribute('data-navigation-mode','live');
+      if (offset===12) {
+        await question.locator('.nav-secondary').click();
+        for(let i=0;i<4;i++) await gps(centre,2);
+        await expect(question).toHaveCount(0);
+        await expect(nav).toHaveAttribute('data-navigation-mode','live');
+        for(const n of [25,22,21,23,25,27,centre,centre,centre,centre]) await gps(n);
+        await expect(question).toBeVisible();
+      }
+      await question.locator('.nav-primary').click();
+      await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
+      if (offset===12) {
+        const end = page.getByRole('button',{name:'پایان و بستن سفر'});
+        if (!await end.isVisible()) await page.locator('.info-toggle').click();
+        await end.click();
+        await expect(page).toHaveURL(/#\/mpb$/);
+        const final = await page.evaluate(()=>history.state.usr.finishedTrip);
+        expect(final).toMatchObject({floor:0,accuracy});
+        expect(final.coordinates).toEqual([36.287+centre/111195,59.615]);
+      }
+    });
+  }
+
+  test('two precise GPS jumps do not arrive without plausible travel',async({page})=>{
+    await setup(page,80,false,true,null,false,false,null,true,null,null,{arrival_radius_m:5,gps_arrival_accuracy_m:4});
+    await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+1000)));
+    const nav = page.locator('.routing-page');
+    const gps = async (n)=>{
+      await page.clock.runFor(1100);
+      await page.evaluate(n=>window.sendWalkingGps(n,3),n);
+    };
+    await gps(0);
+    await gps(1);
+    for(let i=0;i<2;i++) await gps(80);
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await expect(page.locator('.nav-decision[data-kind="arrival"]')).toHaveCount(0);
+  });
+
   test('DR near the exact public destination waits for deliberate arrival confirmation',async({page})=>{
     const passage = {type:'stepPassDoor',doorId:7,accessId:8,fromAreaId:1,toAreaId:2,
       floor:0,routeM:1/3,coord:{lat:36.287+8/111195,lon:59.615}};
@@ -3168,6 +3242,11 @@ test.describe('Android manual walking field checks',()=>{
     await page.clock.runFor(2100);
     await expect(arrival).toBeVisible();
     await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await arrival.locator('.nav-secondary').click();
+    await walk(page,11,180);
+    await expect(arrival).toHaveCount(0);
+    await walk(page,12);
+    await expect(arrival).toBeVisible();
     await arrival.locator('.nav-primary').click();
     await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
   });

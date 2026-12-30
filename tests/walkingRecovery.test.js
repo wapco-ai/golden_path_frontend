@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy, getNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../src/utils/walkableDr.js';
-import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin, walkingDestinationPresence, trackDestinationPresence } from '../src/utils/walkingRecovery.js';
+import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin, walkingDestinationPresence, trackDestinationPresence, trackNearbyDestination, trackDismissedDrArrival } from '../src/utils/walkingRecovery.js';
 import { resolveNavigationFrame } from '../src/utils/rngNavigation.js';
 
 const policy = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10,
@@ -204,6 +204,22 @@ test('exact public destination evidence is independent of route progress and fai
     walkingDestinationPresence(point,goal,graph,0,areas,{...policy,arrival_radius_m:5},now,mode);
   assert.equal(check(),true);
   assert.equal(check({...fix,accuracy:12}),false);
+  assert.equal(check({...fix,accuracy:15},destination,live,'gps-approach'),true);
+  assert.equal(check({...fix,accuracy:15,floor:1},destination,live,'gps-approach'),false);
+  assert.equal(check({...fix,accuracy:15},destination,geometry([square,hole]),'gps-approach'),false);
+  const split = normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',areaId:1,coordinates:[rect(-20,0,-20,150)]},
+    {type:'Polygon',areaId:2,coordinates:[rect(0,20,-20,150)]}
+  ]});
+  assert.equal(check({...fix,lng:59.615-6/89500}, {...destination,coordinates:[36.288,59.615+2/89500]},
+    split,'gps-approach'),false);
+  assert.equal(check({...fix,accuracy:15},destination,withDoorGrants(live,0,[],true),'gps-approach'),false);
+  assert.equal(check({...fix,lat:36.288+3/111195,accuracy:3}),false);
+  const overlapping = {properties:{segments:[{
+    floor:1,kind:'walk',geometry:{coordinates:[[59.615,36.287],[59.615,36.289]]}
+  }]}};
+  assert.equal(check(fix,destination,live,'gps',overlapping),false);
+  assert.equal(check({...fix,accuracy:15},destination,live,'gps-approach',overlapping),false);
   assert.equal(check({...fix,floor:1}),false);
   assert.equal(check(fix,{...destination,floor:1}),false);
   assert.equal(check(fix,{...destination,privateArea:true}),false);
@@ -218,4 +234,42 @@ test('exact public destination evidence is independent of route progress and fai
   assert.equal(first.confirmed,false);
   assert.equal(trackDestinationPresence(first,fix,settings).confirmed,false);
   assert.equal(trackDestinationPresence(first,{...fix,timestamp:now},settings).confirmed,true);
+});
+
+test('offset weak GPS needs sustained overlap and measured approach', () => {
+  const destination = {coordinates:[0,0],floor:0};
+  const p = {...policy,arrival_radius_m:5};
+  const run = (offsets,accuracy=15) => {
+    let evidence;
+    for (const [i,meters] of offsets.entries()) {
+      const fix = {lat:meters/111195,lng:0,timestamp:100000+i*1100,accuracy,floor:0};
+      evidence = trackNearbyDestination(evidence,fix,destination,p,false);
+      assert.equal(trackNearbyDestination(evidence,fix,destination,p,false),evidence);
+    }
+    return evidence;
+  };
+  assert.equal(run([14,13,1,1,1,1,1]).confirmed,false);
+  assert.equal(run([12,12,12,12,12,12]).confirmed,false);
+  assert.equal(run([18,16,14,12,10,8,6,8,10,12]).confirmed,false);
+  assert.equal(run([19,18,17,16,16,16,16]).confirmed,false);
+  assert.equal(run([19,17,15,13,11,10,10]).confirmed,false);
+  for (const [accuracy,offset] of [[8,6],[12,8],[15,10],[15,12]]) {
+    assert.equal(run([19,17,15,13,11,9,7].filter(n=>n>offset)
+      .concat([offset,offset,offset,offset]),accuracy).confirmed,true);
+  }
+});
+
+test('a rejected DR arrival needs an observed exit and a later verified return', () => {
+  let rejection = {timestamp:1000,distance:6.5,exited:false};
+  const advance = (distance,timestamp,verified=false) => {
+    rejection = trackDismissedDrArrival(rejection,{distance,timestamp},5,verified);
+    return rejection;
+  };
+  for (const [index,distance] of [7.2,7.9,8.6,4].entries()) {
+    assert.equal(advance(distance,1100+index*100,true).exited,false);
+  }
+  assert.equal(advance(12,1400).exited,false,'a repeated timestamp cannot establish exit');
+  assert.equal(advance(12,1500).exited,true);
+  assert.equal(advance(4,1600).exited,true,'return requires valid arrival geometry');
+  assert.equal(advance(4,1700,true),null);
 });
