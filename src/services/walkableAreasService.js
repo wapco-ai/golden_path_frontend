@@ -5,13 +5,26 @@ import { normalizeFloor } from '../utils/floors.js';
 import { createWalkingSession, InvalidSnapshot } from './walkingAccess.js';
 import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../utils/walkableDr.js';
 
-const REQUEST_TIMEOUT_MS = 6000;
+const REQUEST_TIMEOUT_MS = 10000;
+const REFRESH_MS = 15000;
 const LIVE_MAX_AGE_MS = 30000;
 
 
-export async function fetchWalkableAreas(floor, gender, signal, session) {
-  const monotonic = performance.now();
-  const started = Date.now();
+// Transport time consumes freshness. Neither clock may extend a snapshot.
+function requestClock() {
+  const monotonic = performance.now(), started = Date.now();
+  let lastWall = started, lastMono = monotonic;
+  return {started, monotonic, elapsed(now = Date.now()) {
+    const mono = performance.now();
+    if (now < lastWall || mono < lastMono) return Infinity;
+    lastWall = now;
+    lastMono = mono;
+    return Math.max(now-started, mono-monotonic);
+  }};
+}
+
+export async function fetchWalkableAreas(floor, gender, signal, session, clock = requestClock()) {
+  const {started, monotonic} = clock;
   const snapshot = `${started}-${Math.random().toString(36).slice(2)}`;
   const query = new URLSearchParams({ floor: String(floor), gender, mode: 'walk', snapshot });
   const pending = session?.known(floor,gender);
@@ -37,9 +50,11 @@ export async function fetchWalkableAreas(floor, gender, signal, session) {
   }
   const areas = decoded ? decoded.live : normalizeWalkableAreas(body);
   if (!areas) throw new InvalidSnapshot('Invalid walkable geometry');
-  const elapsed = Date.now() - started;
+  const elapsed = clock.elapsed();
   if (signal?.aborted) throw signal.reason;
-  if (elapsed < 0 || elapsed > REQUEST_TIMEOUT_MS) throw new InvalidSnapshot('Late walkable geometry');
+  if (!(elapsed < REQUEST_TIMEOUT_MS)) throw new InvalidSnapshot('Late walkable geometry');
+  // walk-v1's server timestamps define only the offline lease duration.
+  // The session checks that duration from request start, even for zero TTL.
   if (decoded) decoded.commit();
   else session?.forget(floor,gender);
   traceNavigation('geometry.ready',{floor,snapshot,polygons:areas.length,grants:decoded?.count??body.doors?.length??0,
@@ -49,18 +64,22 @@ export async function fetchWalkableAreas(floor, gender, signal, session) {
 
 // Transport failure keeps only explicit unexpired offline grants. Retry with
 // a fresh snapshot and a bounded delay, never overlapping two requests.
-export function watchWalkableAreas(floor, gender, onChange, session) {
+export function watchWalkableAreas(floor, gender, onChange, session, beforeRefresh) {
   let stopped = false, retryMs = 1000, timer, controller;
   let busy = false, reconnect = false;
   const refresh = async () => {
     if (busy || stopped) return;
     busy = true;
+    const wait = beforeRefresh?.();
+    if (wait) await wait;
+    if (stopped) return;
+    const clock = requestClock();
     controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-    let delay = 15000;
+    let delay;
     let areas = null, invalidate = false;
     try {
-      areas = await fetchWalkableAreas(floor, gender, controller.signal, session);
+      areas = await fetchWalkableAreas(floor, gender, controller.signal, session, clock);
       if (controller.signal.aborted) areas = null;
     } catch (error) {
       invalidate = error instanceof InvalidSnapshot || error instanceof SyntaxError;
@@ -75,9 +94,13 @@ export function watchWalkableAreas(floor, gender, onChange, session) {
     if (areas === null) {
       delay = retryMs;
       retryMs = Math.min(15000, retryMs * 2);
-    } else retryMs = 1000;
+    } else {
+      retryMs = 1000;
+      // Two 8 s transfers plus a post-response 15 s delay would exceed 30 s.
+      delay = Math.max(0, REFRESH_MS - Math.floor(performance.now()-clock.monotonic));
+    }
     traceNavigation('geometry.snapshot',{floor,available:areas!==null,polygons:areas?.length,nextRefreshMs:delay});
-    onChange(areas, invalidate);
+    onChange(areas, invalidate, clock);
     if (!stopped) timer = setTimeout(refresh, reconnect && !areas ? 0 : delay);
     reconnect = false;
   };
@@ -156,7 +179,7 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     active?.stop();
     if (closed || !Number.isInteger(floor) || normalizeFloor(floor) === null) return;
     floors.add(floor);
-    let pending = null, settled = false;
+    let pending = null, settled = false, refreshing = false;
     const state = {floor, live:null, local:null, at:null};
     active = state;
     const savedLease = leaseFor(state,Date.now());
@@ -170,15 +193,19 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
     async function prepareFloors() {
       if (pending) return;
       for (const other of floors) {
-        if (active !== state || !state.live) break;
+        if (active !== state || !state.live || refreshing) break;
         if (other === floor || prepared.has(other)) continue;
+        // Reserve one deadline each for this prefetch and the next refresh.
+        if (state.clock.elapsed() + 2 * REQUEST_TIMEOUT_MS >= LIVE_MAX_AGE_MS) break;
         const controller = new AbortController();
-        pending = controller;
+        const clock = requestClock();
+        pending = {controller};
         const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
         try {
-          const areas = await fetchWalkableAreas(other, gender, controller.signal, session);
+          pending.done = fetchWalkableAreas(other, gender, controller.signal, session, clock);
+          const areas = await pending.done;
           if (active !== state || controller.signal.aborted) break;
-          record(other, cache.put(other, areas, Date.now()));
+          record(other, cache.put(other, areas, clock.started));
           traceNavigation('geometry.prepared',{floor:other,polygons:areas.length});
         } catch (error) {
           if (active === state && (error instanceof InvalidSnapshot || error instanceof SyntaxError)) {
@@ -210,13 +237,15 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
       report();
       traceNavigation('geometry.restored',{floor,polygons:state.local.length});
     });
-    const cancel = watchWalkableAreas(floor, gender, (areas, invalidate) => {
+    const cancel = watchWalkableAreas(floor, gender, (areas, invalidate, clock) => {
+      refreshing = false;
       if (active !== state) return;
       state.live = areas;
       state.lease = null;
       if (areas !== null) {
         settled = true;
-        state.at = Date.now();
+        state.at = clock.started;
+        state.clock = clock;
         state.local = cache.put(floor, areas, state.at);
         record(floor, state.local);
         void prepareFloors();
@@ -231,12 +260,16 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
       report();
       const source = areas ? 'live' : leaseFor(state,Date.now()) ? 'lease' : state.local ? 'local' : 'unavailable';
       traceNavigation('geometry.source',{floor,source});
-    }, session);
+    }, session, () => {
+      // Finish at most the current prefetch before foreground revalidation.
+      refreshing = true;
+      return pending?.done.catch(() => {});
+    });
     state.stop = () => {
       if (active !== state) return;
       active = null;
       reported = null;
-      pending?.abort();
+      pending?.controller.abort();
       cancel();
     };
     return state.stop;
@@ -255,7 +288,7 @@ export function createWalkableTrip(route, gender, steps = [], cache = createTrip
         active.at = null;
         return null;
       }
-      if (active.live && age > LIVE_MAX_AGE_MS) active.live = null;
+      if (active.live && !(active.clock.elapsed(now) < LIVE_MAX_AGE_MS)) active.live = null;
       if (globalThis.navigator?.onLine === false) active.live = null;
       const live = active.live;
       const lease = !live && leaseFor(active,now);

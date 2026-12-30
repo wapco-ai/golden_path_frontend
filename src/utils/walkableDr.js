@@ -66,7 +66,7 @@ export function normalizeWalkableAreas(body) {
       result.push(poly);
     }
   }
-  snapshots.set(result, {floor:body.floor, grants:Array.isArray(body.doors) ? body.doors : []});
+  snapshots.set(result, {floor:body.floor, grants:Array.isArray(body.doors) ? body.doors : [], portals:body.portals});
   return result;
 }
 
@@ -132,12 +132,13 @@ export function legalWalkableConnection(from, to, areas) {
 
 const doorToleranceM = .75;
 const doorSetbackM = .1;
+const denied = grant=>grant.authorized===false || grant.isAllowed===false || grant.services?.walking===false;
 
 function liveDoorBetween(areas, originAreas, destinationAreas, origin, distanceToMotion, connects) {
   const snapshot = snapshots.get(areas);
   if (!snapshot) return false;
   const matches = snapshot.grants.filter(grant => {
-    if (!grant || grant.floor !== snapshot.floor || !positiveId(grant.doorId) || !positiveId(grant.accessId)
+    if (!grant || denied(grant) || (snapshot.leased && grant.offline!==true) || grant.floor !== snapshot.floor || !positiveId(grant.doorId) || !positiveId(grant.accessId)
       || !positiveId(grant.fromAreaId) || !positiveId(grant.toAreaId)
       || grant.fromAreaId === grant.toAreaId || !validPoint(grant.point)) return false;
     const point = metric(grant.point, origin);
@@ -158,6 +159,135 @@ function sameBoundary(exit, entry, source, target) {
     && insideRing(entry,target[0]) === 0 && covers(exit,source) && covers(entry,target);
 }
 
+// Work in metres around the *granted* DAP. An interval describes geometry
+// only. It never creates a credential or changes a generic live crossing.
+function accessInterval(areas, grant) {
+  const snapshot = snapshots.get(areas);
+  const cache = snapshot.intervals ??= new Map();
+  if (!cache.has(grant)) cache.set(grant, buildInterval(areas, snapshot, grant));
+  return cache.get(grant);
+}
+
+function buildInterval(areas, snapshot, grant) {
+  const origin = grant.point, zero = [0,0];
+  const explicit = grant.opening !== undefined;
+  const ends = grant.opening?.endpoints;
+  if (explicit && (grant.opening?.accessId !== grant.accessId ||
+    grant.opening?.provenance!=='measured_verified' || !Array.isArray(ends)
+    || ends.length !== 2 || !ends.every(validPoint))) return null;
+  const measured = explicit && ends.map(p=>metric(p,origin));
+  const radius = explicit ? Math.max(...measured.map(p=>Math.hypot(...p))) : 2;
+  const polygons = nearbyPolygons(areas,origin,radius);
+  const eps = 1e-6; // same on-edge precision as onEdge, in metres
+  const pointPrecisionM = .001;
+  const areaPair = [grant.fromAreaId,grant.toAreaId].map(id=>polygons.filter(poly=>areaIds.get(poly)===id));
+  const candidates = predicate => areaPair.map(matches=>matches.flatMap(poly=>
+    edges(poly[0]).filter(predicate).map(edge=>({poly,edge}))));
+  let pair = candidates(([a,b])=>onEdge(zero,a,b));
+  let center = zero;
+  if (pair.some(matches=>matches.length!==1)) {
+    if (explicit || pair.some(matches=>matches.length>1)) return null;
+    // The exported point can be a fraction of a millimetre off an
+    // otherwise exact shared boundary. Snap the interval centre only:
+    // keep the grant coordinates and the original edge checks unchanged.
+    const projectOrigin = ([a,b]) => {
+      const d = sub(b,a);
+      const t = -dot(a,d)/dot(d,d);
+      return t>0 && t<1 ? at(a,b,t) : null;
+    };
+    pair = candidates(edge=>{
+      const projected = projectOrigin(edge);
+      return projected && Math.hypot(...projected)<=pointPrecisionM;
+    });
+    if (pair.some(matches=>matches.length!==1)) return null;
+    center = projectOrigin(pair[0][0].edge);
+  }
+  const [[{poly:source,edge}],[{poly:target,edge:other}]] = pair;
+  if (!covers(center,source) || !covers(center,target) || !onEdge(center,...other)
+      || areaPair.some(matches=>matches.filter(poly=>covers(center,poly)).length!==1)) return null;
+  const delta = sub(edge[1],edge[0]);
+  const axis = delta.map(v=>v/Math.hypot(...delta));
+  const station = p=>dot(axis,sub(p,center));
+  const offset = p=>cross(axis,sub(p,center));
+  const range = points=>points.map(station).sort((a,b)=>a-b);
+  const left = range(edge), right = range(other);
+  if (other.some(p=>Math.abs(offset(p))>eps)) return null;
+  // Opposite interiors are required, regardless of ring winding.
+  const side=(poly,[a,b])=>Math.sign(station(b)-station(a)) *
+    Math.sign(edges(poly[0]).reduce((sum,[p,q])=>sum+cross(p,q),0));
+  if (side(source,edge)*side(target,other)!==-1) return null;
+  const start = Math.max(left[0],right[0]), end = Math.min(left[1],right[1]);
+  let lo=start, hi=end;
+  // Stop at every ring intersection, including collinear obstacles. Do not
+  // extend past a vertex, even if the following edge happens to be straight.
+  const clip = (min,max)=>{
+    if (max < -eps) lo = Math.max(lo,max);
+    else if (min > eps) hi = Math.min(hi,min);
+    else lo = hi = 0;
+  };
+  for (const poly of polygons) {
+    if (poly!==source && poly!==target && (insideRing(center,poly[0])>=0 || insideRing(zero,poly[0])>=0)) return null;
+    for (const ring of poly) for (const [a,b] of edges(ring)) {
+      if (a===edge[0] || a===other[0]) continue;
+      const u=offset(a), v=offset(b);
+      if (Math.abs(u)<=eps && Math.abs(v)<=eps) clip(...range([a,b]));
+      else if (u*v<=0) {
+        const s=station(at(a,b,u/(u-v)));
+        clip(s,s);
+      }
+    }
+  }
+  // Layout points include adjacent accesses withheld from an offline lease.
+  // Split unknown openings at their equidistant line. A measured neighbour
+  // reserves its full opening, never just its centre.
+  const neighbours = snapshot.portals ?? snapshot.grants;
+  for (const neighbour of neighbours) {
+    if (!neighbour || neighbour.accessId===grant.accessId || !validPoint(neighbour.point)) continue;
+    const p=metric(neighbour.point,origin);
+    // Treat rounded neighbours conservatively when reserving their space.
+    if (Math.abs(offset(p))>(explicit ? eps : pointPrecisionM) || station(p)<start || station(p)>end) continue;
+    if (neighbour.opening !== undefined) {
+      const points=neighbour.opening?.endpoints;
+      if (!Array.isArray(points) || points.length!==2 || !points.every(validPoint)) return null;
+      const local=points.map(q=>metric(q,origin));
+      if (local.some(q=>Math.abs(offset(q))>eps) || !onEdge(p,...local)) return null;
+      clip(...range(local));
+    } else {
+      const stop=station(p)/(explicit ? 1 : 2);
+      clip(stop,stop);
+    }
+  }
+  if (lo>=-eps || hi<=eps) return null;
+  if (explicit) {
+    const [a,b]=range(measured);
+    if (measured.some(p=>Math.abs(offset(p))>eps) || a>0 || b<0 || b-a<=eps
+      || a<lo-eps || b>hi+eps) return null;
+  }
+  const [min,max]=explicit ? range(measured) : [-2,2];
+  return {origin,source,target,offset,contains:p=>Math.abs(offset(p))<=eps &&
+    station(p)>lo+eps && station(p)<hi-eps && station(p)>=min-eps && station(p)<=max+eps};
+}
+
+function throughInterval(from,to,grant,areas) {
+  const interval=accessInterval(areas,grant);
+  if (!interval) return false;
+  const {origin,source,target,offset,contains}=interval;
+  const a=metric([from.lng,from.lat],origin), b=metric([to.lng,to.lat],origin);
+  const u=offset(a), v=offset(b);
+  if (u*v>0 || u===v) return false;
+  const p=at(a,b,u/(u-v));
+  if (!contains(p)) return false;
+  return (coveredLine(a,p,[source]) && coveredLine(p,b,[target])) ||
+    (grant.bidirectional===true && coveredLine(a,p,[target]) && coveredLine(p,b,[source]));
+}
+
+// Some legacy points sit just inside one room. They keep the existing
+// point-only policy, never a lateral interval at an ambiguous intersection.
+function insetPoint(areas,grant) {
+  const atPoint=nearbyPolygons(areas,grant.point,0).filter(p=>covers([0,0],p));
+  return atPoint.length===1 && [grant.fromAreaId,grant.toAreaId].includes(areaIds.get(atPoint[0]));
+}
+
 // Geometric evidence for a motion hypothesis only. No credentials are
 // issued here. The two parts of the step must meet on the same boundary
 // near the route access point, with no uncovered gap or interior hole.
@@ -169,6 +299,32 @@ export function matchesAccessGeometry(from, to, gate, areas) {
   if (!validPoint(origin) || !validPoint(target) || !validPoint(access)
       || !positiveId(gate.fromAreaId) || !positiveId(gate.toAreaId)
       || gate.fromAreaId === gate.toAreaId) return false;
+  const snapshot = snapshots.get(areas);
+  const matching = snapshot?.grants.filter(g=>g?.accessId===gate.accessId);
+  if (matching?.length) {
+    const [grant]=matching;
+    if (matching.length!==1 || denied(grant) || denied(gate) || grant.doorId!==gate.doorId || grant.floor!==snapshot.floor
+      || normalizeFloor(gate.floor)!==snapshot.floor || !validPoint(grant.point)
+      || haversineMeters(access,grant.point)>.15 || (snapshot.leased && grant.offline!==true)
+      || !((grant.fromAreaId===gate.fromAreaId && grant.toAreaId===gate.toAreaId) ||
+        (grant.bidirectional===true && grant.toAreaId===gate.fromAreaId && grant.fromAreaId===gate.toAreaId))) return false;
+    if (grant.opening!==undefined || accessInterval(areas,grant))
+      return crossedDoor(from,to,gate,areas) && throughInterval(from,to,grant,areas);
+    // A legacy inset DAP has no extended interval. Preserve its original
+    // point-only proof, never fall back at a shared corner or junction.
+    if (!insetPoint(areas,grant)) return false;
+  }
+  return crossesAtAccessPoint(origin,target,access,gate,areas);
+}
+
+// Point evidence is stronger than permission to traverse an opening.
+// Always require the actual (possibly narrower) opening as well.
+export function matchesAccessLandmark(from,to,gate,areas) {
+  return matchesAccessGeometry(from,to,gate,areas) && crossesAtAccessPoint(
+    [from.lng,from.lat],[to.lng,to.lat],[gate.coord.lon,gate.coord.lat],gate,areas);
+}
+
+function crossesAtAccessPoint(origin,target,access,gate,areas) {
   const start = [0,0];
   const end = metric(target,origin);
   const point = metric(access,origin);
@@ -213,12 +369,13 @@ export function liveCrossingGrant(from, to, areas, budget) {
     fromAreas = startingPolygons(approach, polys).filter(poly => coveredLine(approach, start, [poly]));
   }
   const toAreas = startingPolygons(end, polys);
-  return liveDoorBetween(areas, fromAreas, toAreas, origin, point => {
+  const live = liveDoorBetween(areas, fromAreas, toAreas, origin, point => {
     const fraction = Math.max(0, Math.min(1, dot(point, end) / (length * length)));
     return Math.hypot(...sub(point, at(start, end, fraction)));
   }, (source, target, point) =>
     Math.hypot(...point) + Math.hypot(...sub(end, point)) <= budget
     && coveredLine(start, point, [source]) && coveredLine(point, end, [target]));
+  return live?.opening!==undefined && !throughInterval(from,to,live,areas) ? null : live;
 }
 
 // Only server route events carrying a real door identifier and coordinate
@@ -257,18 +414,23 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
     const [expected] = sliceLineByDistance(coordinates,along,along);
     if (!expected || haversineMeters(point,expected) > doorToleranceM) { reject('access-point-not-on-route'); break; }
     if (areas !== undefined) {
-      const grants = snapshot?.grants.filter(g => g && g.doorId===doorId && g.accessId===accessId
+      const grants = snapshot?.grants.filter(g => g && !denied(g) && g.doorId===doorId && g.accessId===accessId
         && g.floor===floor && validPoint(g.point) && haversineMeters(point,g.point)<=.15
         && ((g.fromAreaId===fromAreaId && g.toAreaId===toAreaId)
           || (g.bidirectional===true && g.fromAreaId===toAreaId && g.toAreaId===fromAreaId)));
       if (snapshot?.floor!==floor || ![accessId,fromAreaId,toAreaId].every(positiveId)
-        || fromAreaId===toAreaId || grants?.length!==1) {
+        || fromAreaId===toAreaId || grants?.length!==1 || (snapshot.leased && grants[0].offline!==true)
+        || snapshot.grants.some(g=>g!==grants[0] && g?.accessId===accessId)
+        || (grants[0].opening!==undefined && !accessInterval(areas,grants[0]))) {
         reject('missing-directional-grant'); break;
       }
     }
     records.set(along,{...detail,coord:step.coord});
     doors.push(along);
   }
+  // A rejected ordered credential cannot be replaced by a nearby live
+  // point during a projection. Independent physical detours remain valid.
+  if (steps?.length && !doors.length) credentials.get(doors).useLivePassages=false;
   return doors;
 }
 
@@ -289,6 +451,11 @@ function permitsTransition(doors, coordinates, areas, from, to, atM, owners, nex
   if (snapshots.has(areas)) {
     if (!detail || scope.areas!==areas || !next.some(p=>areaIds.get(p)===detail.toAreaId)
       || !owners.some(p=>areaIds.get(p)===detail.fromAreaId)) return reject('wrong-area-or-access');
+    const grant=snapshots.get(areas).grants.find(g=>g?.accessId===detail.accessId);
+    if (grant && accessInterval(areas,grant)) {
+      const [point]=sliceLineByDistance(coordinates,atM,atM);
+      if (!accessInterval(areas,grant)?.contains(metric(point,grant.point))) return reject('outside-opening');
+    }
     if (doors.some(d=>d<door && d>=from-.001 && !usedDoors.has(d))) return reject('skipped-door');
   }
   return true;
@@ -349,10 +516,14 @@ export function legalRouteInterval(coordinates, from, to, areas, doors=[], requi
       if((owners&&!compatible.length) || (!owners && ambiguousStart)){
         const crossing = along+ts[j-1]*length;
         const previous = owners ?? originOwners;
-        const live = useLivePassages
+        let live = useLivePassages
           && liveDoorBetween(areas, from <= to ? previous : next, from <= to ? next : previous,
             origin, point => Math.hypot(...sub(point, at(a,b,ts[j-1]))),
             (source, target) => exit ? sameBoundary(exit,left,source,target) : covers(left,source) && covers(left,target));
+        if (live && (live.opening!==undefined || accessInterval(areas,live))) {
+          const [point]=sliceLineByDistance(coordinates,crossing,crossing);
+          if (!accessInterval(areas,live)?.contains(metric(point,live.point))) live=null;
+        }
         if(!live && !permitsTransition(doors,coordinates,areas,from,to,crossing,previous,next,usedDoors))
           return reject('no-certified-door',{atM:crossing,
             fromIds:previous.map(p=>areaIds.get(p)),toIds:next.map(p=>areaIds.get(p))});
@@ -386,6 +557,15 @@ export function legalWalkingFix(from, to, coordinates, areas, doors, budget=Infi
   if(!legalWalkableConnection(to,to,areas))return false;
   if(!from)return true;
   if(legalWalkableConnection(from,to,areas))return haversineMeters([from.lng,from.lat],[to.lng,to.lat])<=budget;
+  const scope = credentials.get(doors);
+  if (scope?.areas===areas && scope.coordinates===coordinates) {
+    for (const gate of scope.records.values()) {
+      if (!crossedDoor(from,to,gate,areas)) continue;
+      const grant=snapshots.get(areas)?.grants.find(g=>g?.accessId===gate.accessId);
+      if (grant && !matchesAccessGeometry(from,to,gate,areas)
+          && (grant.opening!==undefined || !insetPoint(areas,grant))) return false;
+    }
+  }
   const a=projectPointOnRoute([from.lng,from.lat],coordinates);
   const b=projectPointOnRoute([to.lng,to.lat],coordinates);
   return Boolean(a&&b && b.alongDistanceM>a.alongDistanceM
@@ -419,8 +599,29 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
     const approach = snapshots.has(areas) && !startingPolygons(b, localAreas).length ? from : undefined;
     return decision('legal-raw', { geo: toGeo(target), corrected: false, approach });
   }
-  const crossing = policy && raw.trusted && !raw.bridged && plausible(target)
-    && liveCrossingGrant(previous, raw, areas, budget);
+  const scope = credentials.get(doors);
+  const pending = scope?.records.get(doors[0]);
+  const observed = policy && raw.trusted && !raw.bridged && plausible(target);
+  const crossing = observed && liveCrossingGrant(previous, raw, areas, budget);
+  // Only the next current route credential can use an opening. A separate
+  // point-authorized public detour must still be recognized as a detour.
+  const ordered = pending && scope.areas===areas && scope.coordinates===coordinates;
+  const transition = ordered && observed && crossedDoor(previous,raw,pending,areas);
+  const routeGrant = transition && snapshots.get(areas)?.grants.find(g=>g?.accessId===pending.accessId);
+  if (routeGrant && (!crossing || crossing.accessId===pending.accessId)) {
+    if (!matchesAccessGeometry(previous,raw,pending,areas))
+      return decision('outside-route-opening');
+    const foot = projectPointOnRoute(from,coordinates);
+    if (accessInterval(areas,routeGrant) && foot && startingAreas.length===1 && startingPolygons(b,localAreas).length===1
+        && legalWalkableConnection(previous,foot.geo,areas)
+        && Number.isFinite(raw.accuracy) && raw.accuracy>=0
+        && headingDifference(raw.heading,bearingAtRouteM([from,target],0))<=policy.heading_tolerance_deg) {
+      const {doorId,accessId}=pending;
+      // A measured crossing of this exact opening can consume its route
+      // grant. Accumulated uncertainty still gates detached reroute origins.
+      return decision('ordered-opening',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
+    }
+  }
   if (crossing) {
     const { doorId, accessId } = crossing;
     return decision('live-door-crossing',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
@@ -428,8 +629,6 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
   const window = policy?.route_window_m ?? 3;
   // At a bend the nearest projection of the source can already lie on
   // the outgoing leg. Start a measured crossing on its actual side.
-  const scope = credentials.get(doors);
-  const pending = scope?.records.get(doors[0]);
   const entering = pending && scope.areas===areas && scope.coordinates===coordinates
     && raw.trusted && !raw.bridged && plausible(target) && matchesAccessGeometry(previous,raw,pending,areas);
   const maxAlong = entering ? Math.min(along+window,doors[0]) : along+window;
@@ -816,7 +1015,7 @@ export function planWalkingRejoin(previous, measured, along, coordinates, areas,
 export function withDoorGrants(areas, floor, grants, leased = false) {
   if (snapshots.get(areas)?.floor !== floor || isLocalGeometry(areas)) return null;
   const copy = areas.slice();
-  snapshots.set(copy, {floor, grants, leased});
+  snapshots.set(copy, {floor, grants, leased, portals:snapshots.get(areas).portals});
   return copy;
 }
 
@@ -831,7 +1030,9 @@ export function describeWalkableSnapshot(areas) {
   return {
     floor, source: local ? 'local' : leased ? 'lease' : 'live',
     areas: areas.map(coordinates => ({ type: 'Polygon', areaId: areaIds.get(coordinates), coordinates })),
-    doors: grants.map(({doorId, accessId, fromAreaId, toAreaId, floor, point, bidirectional, offline}) =>
-      ({doorId, accessId, fromAreaId, toAreaId, floor, point, bidirectional, offline}))
+    ...(snapshot.portals ? {portals:snapshot.portals} : {}),
+    doors: grants.map(({doorId, accessId, fromAreaId, toAreaId, floor, point, bidirectional, offline, opening}) =>
+      ({doorId, accessId, fromAreaId, toAreaId, floor, point, bidirectional, offline,
+        ...(opening===undefined ? {} : {opening})}))
   };
 }

@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
-import QRCode from 'qrcode';
+import { installQrCamera, presentQr, code } from './qrCamera.js';
 
-const code = 'QR-RAVAQ-QODS-02';
 const origin = { name: 'مبدأ', floor: 0, coordinates: [36.287, 59.615] };
 const destination = { name: 'مقصد', floor: 0, coordinates: [36.288, 59.616], door: { accessId: 42, selectedAreaId: 24 } };
 const anchor = { id: code, floor: -1, coordinates: [36.2876, 59.6158], title: 'تابلوی رواق' };
@@ -39,23 +38,10 @@ nearbyRoute.geo.properties.nearbyOrigin = { coordinates: [nearbyStart[1], nearby
 nearbyRoute.steps[0] = step('stepStart', -1, 0, 0, nearbyStart, { instruction: 'از نقطهٔ نزدیک مبدأ شروع کنید.' });
 const coordinateDestination = { name: destination.name, floor: destination.floor, coordinates: destination.coordinates };
 
-// Keep the decoded QR real while supplying frames independently of Chrome's fake capture file.
-const qr = QRCode.create(`https://example.org/#/location?lat=1&lng=2&floor=5&id=${code}`).modules;
-const qrFrame = { size: qr.size, pixels: Array.from(qr.data) };
-
-async function presentQr(page, action) {
-  const count = await page.evaluate(() => window.cameraTracks.length);
-  await action.click();
-  await expect.poll(() => page.evaluate(() => window.cameraTracks.length)).toBe(count + 1);
-  await expect.poll(() => page.locator('.rng-qr-camera video').evaluate(video =>
-    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0
-  )).toBe(true);
-  await page.evaluate(() => window.showQrFrame());
-}
-
 async function startRoute(page, endpoint = destination) {
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ origin, destination, firstRoute, qrFrame }) => {
+  await installQrCamera(page);
+  await page.addInitScript(({ origin, destination, firstRoute }) => {
     const state = { origin, destination, routeGeo: firstRoute.geo, routeSteps: firstRoute.steps,
       alternativeRoutes: [], transportMode: 'wheelchair', gender: 'female' };
     localStorage.setItem('route-storage', JSON.stringify({ state, version: 1 }));
@@ -63,33 +49,7 @@ async function startRoute(page, endpoint = destination) {
     sessionStorage.setItem('haramCurrentFloor', '0');
     Object.defineProperty(navigator, 'geolocation', { value: { getCurrentPosition() {},
       watchPosition: callback => { window.sendGps = callback; return 1; }, clearWatch() {} } });
-    window.cameraTracks = [];
-    navigator.mediaDevices.getUserMedia = async () => {
-      const scale = 8;
-      const quietZone = 4;
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = (qrFrame.size + 2 * quietZone) * scale;
-      const context = canvas.getContext('2d');
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
-      const stream = canvas.captureStream(0);
-      const [track] = stream.getVideoTracks();
-      window.cameraTracks.push(track);
-      track.requestFrame();
-      window.showQrFrame = () => {
-        track.requestFrame();
-        context.fillStyle = '#000';
-        for (const [index, black] of qrFrame.pixels.entries()) {
-          if (black) context.fillRect(
-            (index % qrFrame.size + quietZone) * scale,
-            (Math.floor(index / qrFrame.size) + quietZone) * scale,
-            scale, scale
-          );
-        }
-      };
-      return stream;
-    };
-  }, { origin, destination: endpoint, firstRoute, qrFrame });
+  }, { origin, destination: endpoint, firstRoute });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));

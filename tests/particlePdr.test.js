@@ -5,7 +5,7 @@ import { createLandmarkPdr } from '../lab/landmarkPdr.js';
 import { ParticlePdr, displace } from '../lab/particlePdr.js';
 import { comparePdr } from '../lab/pdrReplay.js';
 import { FORMAT } from '../lab/tape.js';
-import { normalizeWalkableAreas, legalWalkableConnection, matchesAccessGeometry } from '../src/utils/walkableDr.js';
+import { normalizeWalkableAreas, legalWalkableConnection, matchesAccessGeometry, withDoorGrants } from '../src/utils/walkableDr.js';
 import { DEFAULT_NAVIGATION_POLICY, getNavigationPolicy, getNavigationOptions,
   getWalkSpeedMps } from '../src/services/navigationPolicy.js';
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../src/services/navigationOptions.js';
@@ -539,4 +539,37 @@ test('live guide follows corrected stride and compass bias across successive tur
   assert.ok(Math.abs(pose.strideM-actual)<Math.abs(step-actual));
   assert.ok(Math.abs(pose.headingCorrectionDeg+bias)<bias);
   assert.ok(haversineMeters(guide.marker,path.coordinates.at(-1))<step);
+});
+
+test('a legal opening edge needs sustained forward motion without a point landmark',()=>{
+  for (const width of [null,8]) for (const mode of ['forward','offline','live-only','return','revoked','gap','bridged','duplicate','late','replaced']) {
+    const east=width ? 2.8 : 1.8;
+    const opening=width ? {accessId:grant.accessId,provenance:'measured_verified',
+      endpoints:[point(5,-width/2),point(5,width/2)]} : undefined;
+    const fresh=()=>normalizeWalkableAreas({floor:0,areas,doors:[{...grant,opening}]});
+    const map=['offline','live-only'].includes(mode)
+      ? withDoorGrants(fresh(),0,[{...grant,opening,offline:mode==='offline'}],true) : fresh();
+    const closed=normalizeWalkableAreas({floor:0,areas,doors:[]});
+    const guide=createLandmarkGuide(route,0,policy,OPTION_DEFAULTS,{
+      marker:point(4.65),person:point(4.65,east),along:4.65
+    });
+    const move=(n,i)=>guide({timestamp:1000+i*600+(mode==='late' && i>0 ? policy.heading_max_age_ms : 0),
+      heading:0,bridged:mode==='bridged' && i===1},
+      {marker:point(n,east),strideM:step,headingCorrectionDeg:0,spreadM:1},
+      i===1 && mode==='revoked'?closed:i===1 && mode==='gap'?null:mode==='replaced'?fresh():map);
+    const first=move(5.35,0);
+    assert.equal(first.passed,0);
+    assert.ok(first.along<5);
+    const second=move(mode==='return'?4.65:6.05,mode==='duplicate'?0:1);
+    assert.equal(second.passed,0);
+    const third=move(mode==='return'?3.95:6.75,2);
+    const allowed=mode==='forward'||mode==='offline';
+    assert.equal(third.passed,Number(allowed),mode);
+    if(allowed){
+      const fourth=move(7.45,3);
+      assert.equal(fourth.passed,1);
+      assert.ok(fourth.along>third.along && third.along>5);
+      assert.ok(haversineMeters(second.marker,third.marker)<=step+STRIDE_MARGIN_M+1e-8);
+    }
+  }
 });

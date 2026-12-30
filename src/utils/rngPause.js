@@ -1,8 +1,11 @@
 import { getNavigationPolicy } from '../services/navigationPolicy.js';
-import { validGps, GPS_OPTIONS, gpsMeasurement } from './locationQuality.js';
-import { collectFixes } from './startFix.js';
+import { validGeo, validGps, isFresh, GPS_OPTIONS, gpsMeasurement } from './locationQuality.js';
+import { accurateLimit, collectFixes } from './startFix.js';
 import { getNavigationProgress, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
+import { getPointFloor } from './floors.js';
+import { ambiguousRejoin, legalRouteInterval, legalWalkableConnection } from './walkableDr.js';
+import { walkingRoutePoint } from './walkingRecovery.js';
 
 const KEY = 'rngPausedNavigation';
 export const pauseRouteKey = (route, destination, mode, gender) => JSON.stringify([route, destination, mode, gender]);
@@ -146,4 +149,44 @@ export function resumeStepAt(geo, steps, currentStep, coordinates) {
     index = progress.nextStep;
   }
   return currentStep;
+}
+
+// Automatic recovery may move the reference within the same public walking
+// leg. A floor change, an access passage or a new walking origin needs review.
+export function backgroundResumeStation(fix, paused, step, route, coordinates, snapshot, steps, now = Date.now()) {
+  const floor = paused.frame.floor;
+  const policy = getNavigationPolicy();
+  if (!validGeo(fix) || !isFresh(fix.timestamp, now) || fix.timestamp <= paused.startedAt
+    || fix.floor !== floor || !Number.isInteger(floor) || step?.type === 'stepChangeFloor'
+    || (!snapshot?.live && !snapshot?.leased)) return null;
+  const accuracy = fix.fromQr ? policy.qr_accuracy_m : fix.accuracy;
+  if (!Number.isFinite(accuracy) || accuracy < 0 || (!fix.fromQr && accuracy > accurateLimit(policy))) return null;
+
+  const start = paused.dr?.routeM ?? paused.frame.routeM;
+  const anchor = walkingRoutePoint(route, step, floor, start);
+  const measured = projectPointOnRoute([fix.lng,fix.lat], coordinates);
+  if (!anchor || !measured || measured.lateralDistanceM > Math.min(accuracy,policy.marker_snap_m)
+    || measured.totalDistanceM - measured.alongDistanceM <= policy.arrival_radius_m + accuracy
+    || ambiguousRejoin(measured,2 * accuracy)) return null;
+  // GPS does not establish a floor when the journey includes another leg
+  // within the fix's uncertainty.
+  if (!fix.fromQr && route.properties?.multifloor && route.properties.segments?.some(segment =>
+    segment.kind === 'walk' && getPointFloor(segment) !== floor
+    && projectPointOnRoute([fix.lng,fix.lat],segment.geometry?.coordinates ?? [])?.lateralDistanceM
+      <= accuracy + measured.lateralDistanceM)) return null;
+  const from = start * measured.totalDistanceM;
+  const to = measured.alongDistanceM;
+  const ordered = route.properties?.doorPassages;
+  const events = Array.isArray(ordered) ? [...steps,...ordered] : steps;
+  if (Math.abs(to-from) > .001 && events.some(row => {
+    const event = row.routeStep ?? row;
+    if (!['stepPassDoor','stepChangeFloor','stepUseStairs'].includes(event.type)
+      || (route.properties?.multifloor && event.segmentId != null && event.segmentId !== step.segmentId)
+      || getPointFloor(event,floor) !== floor) return false;
+    const at = (event.routeM ?? event.fromM) * measured.totalDistanceM;
+    return !Number.isFinite(at) || (at >= Math.min(from,to) && at <= Math.max(from,to));
+  })) return null;
+  if (!legalWalkableConnection(fix,measured.geo,snapshot.areas)
+    || !legalRouteInterval(coordinates,from,to,snapshot.areas)) return null;
+  return measured.routeM;
 }

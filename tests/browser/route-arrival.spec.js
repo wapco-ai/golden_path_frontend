@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { mockWalkableStartGeometry } from './walkableAreasFixture.js';
 import { normalizeRouteSnapshot } from '../../src/services/routingService.js';
 
 const coordinates = [[59.615, 36.287], [59.6151, 36.287], [59.6152, 36.287]];
@@ -59,6 +60,7 @@ async function setupRoute(page, options) {
     }
   }, { origin: routeOrigin, destination: routeDestination, snapshot, stored: options.stored });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
+  await mockWalkableStartGeometry(page);
   await page.route('**/api/v1/routing/route', route => route.fulfill({ json: raw }));
   await page.route('**/tiles/**', route => route.fulfill({ status: 204 }));
   await page.route('**/tms/**', route => route.fulfill({ status: 204 }));

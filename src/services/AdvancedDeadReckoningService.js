@@ -199,7 +199,9 @@ class AdvancedDeadReckoningService {
     this._motionMode = null;
 
     this.isActive = true;
-    await this._startSensors(requestId, quality.permissions);
+    if (quality.allowPermissionPrompt === false && !quality.permissions) {
+      this.isActive = false;
+    } else await this._startSensors(requestId, quality.permissions);
     if (requestId === this._sensorRequestId) this._emit('serviceStateChanged');
   }
 
@@ -304,6 +306,7 @@ class AdvancedDeadReckoningService {
       return;
     }
 
+    this.activePermissions = [motionResult, orientationResult];
     window.addEventListener('devicemotion', this.motionHandler);
     // Without GPS, the freshness checks gate progress while the listeners
     // remain available for browsers that temporarily suspend motion events.
@@ -335,6 +338,7 @@ class AdvancedDeadReckoningService {
   }
 
   _stopSensors() {
+    this.activePermissions = null;
     clearInterval(this._sensorTimer);
     this._sensorTimer = null;
     this._awaitingMotion = false;

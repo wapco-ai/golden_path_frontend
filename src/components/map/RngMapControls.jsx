@@ -33,7 +33,7 @@ export default function RngMapControls({ language, is3DView, panelRef, onToggleV
   return (
     <div ref={controls} className="rng-map-controls">
       <button type="button" aria-label={text.view} aria-pressed={is3DView} onClick={onToggleView}>
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#354c59">
+        <svg className="rng-compass-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#354c59">
           <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.25" fill="none" />
           <path d="M12 1 9.5 12 12 10.8 14.5 12Z" fill="#ff2020" />
           <path d="M12 23 9.5 12 12 13.2 14.5 12Z" />

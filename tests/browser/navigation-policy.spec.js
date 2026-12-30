@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { installQrCamera, presentQr, code } from './qrCamera.js';
 import geojsonvt from 'geojson-vt';
 import vtpbf from 'vt-pbf';
 import { DEFAULT_NAVIGATION_POLICY } from '../../src/services/navigationPolicy.js';
+import { GPS_OPTIONS } from '../../src/utils/locationQuality.js';
 
 import { OPTION_DEFAULTS, OPTIONS_VERSION } from '../../src/services/navigationOptions.js';
 
@@ -10,7 +12,7 @@ const arrivalMessage = 'شما به مقصد رسیدید.';
 async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false, navDebug = false, preparation = {}) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute }) => {
+  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages }) => {
     const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
     const middle = stepTest ? 0.15 : 0.5;
     const coordinates = [[lng, lat], [lng, lat + length * middle / 111195], [lng, lat + length / 111195]];
@@ -31,6 +33,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         routeM: [0, middle, 1][i], coord: { lon, lat },
         instruction: i === 2 && nearby ? nearby.instruction : `مرحله ${i + 1}` })),
       alternativeRoutes: [], transportMode: 'walk', gender: 'female' };
+    if (passages) state.routeGeo.properties.doorPassages = passages;
     if (visualRoute) {
       const north = meters(20);
       const east = north / Math.cos(lat * Math.PI / 180);
@@ -135,7 +138,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         else emitMotion(acceleration);
       });
     };
-  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute });
+  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages:preparation.passages });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   // These synthetic routes model an open walkable courtyard. Echo the
   // requested floor/gender/snapshot so the real geometry client is exercised.
@@ -150,9 +153,10 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     const { searchParams } = new URL(route.request().url());
     await preparation.onRequest?.(searchParams);
     return route.fulfill({ json: {
+      ...preparation.access?.(searchParams),
       floor: Number(searchParams.get('floor')), gender: searchParams.get('gender'),
       snapshot: searchParams.get('snapshot'),
-      areas: [{ type: 'Polygon', coordinates: [[
+      areas: preparation.areas?.() ?? [{ type: 'Polygon', coordinates: [[
         [lng-margin, lat-margin], [lng+margin, lat-margin],
         [lng+margin, lat+margin], [lng-margin, lat+margin], [lng-margin, lat-margin]
       ]] }]
@@ -563,6 +567,11 @@ for (const state of ['prompt', 'denied']) {
 test('QR walking shows one persistent source pill and short missing-position notices', async ({ page }) => {
   test.setTimeout(120000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const permission = Object.assign(new EventTarget(), { state: 'granted' });
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async descriptor => descriptor.name === 'geolocation' ? permission : query(descriptor);
+  });
   await setup(page, 40, false, false, null, false, false, null, true, {
     id: '985', name: 'ورودی باب الرضا (ع)', coordinates: [36.285120129044, 59.613485450567005],
     freezeClock: true
@@ -642,22 +651,39 @@ test('after a call motion navigation retries denied permission and resumes the s
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
   expect(saved.dr.distance).toBeGreaterThan(0);
   await page.clock.fastForward(120000);
+  const permissionRequests = () => page.evaluate(() => window.motionPermissionRequests);
+  const beforeResume = await permissionRequests();
   await page.evaluate(() => {
+    DeviceMotionEvent.requestPermission = () => {
+      window.motionPermissionRequests++;
+      return Promise.resolve('denied');
+    };
     Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     document.dispatchEvent(new Event('visibilitychange'));
-    DeviceMotionEvent.requestPermission = () => Promise.resolve('denied');
   });
-  await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
+  const retry = page.getByRole('button', { name: 'تلاش دوباره', exact: true });
+  await expect(retry).toBeEnabled();
+  await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
+  expect(await permissionRequests()).toBe(beforeResume);
+  await retry.click();
+  expect(await permissionRequests()).toBe(beforeResume + 1);
   await expect(state).toHaveAttribute('data-navigation-mode', 'paused');
   await expect(page.getByRole('status').filter({ hasText: 'حسگر حرکت فعال نشد' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'اصلاح مسیر با QR' })).toBeVisible();
-  await page.evaluate(() => { DeviceMotionEvent.requestPermission = () => Promise.resolve('granted'); });
-  await page.getByRole('button', { name: 'تلاش دوباره', exact: true }).click();
+  await page.evaluate(() => {
+    DeviceMotionEvent.requestPermission = () => {
+      window.motionPermissionRequests++;
+      return Promise.resolve('granted');
+    };
+  });
+  await retry.click();
+  expect(await permissionRequests()).toBe(beforeResume + 2);
   await expect(state).toHaveAttribute('data-navigation-mode', 'live');
   await expect(state).toHaveAttribute('data-current-step', String(saved.step));
   await walk(page, 1);
   await page.getByRole('button', { name: 'توقف موقت', exact: true }).click();
   const after = await page.evaluate(() => JSON.parse(sessionStorage.getItem('rngPausedNavigation')));
+  expect(after.reason).toBeUndefined();
   expect(after.dr.distance - saved.dr.distance).toBeCloseTo(DEFAULT_NAVIGATION_POLICY.step_length_m);
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
@@ -1052,18 +1078,19 @@ test('live walking map holds its bearing without steps and manual-origin walking
   expect(await page.evaluate(() => window.gpsCalls)).toBe(0);
 });
 
-async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false, observeMap = false) {
+async function recoveryTrip(page, limits = {}, delayFirst = null, failFirstAreas = false, navDebug = false, observeMap = false, preparation = {}) {
   const calls = [];
-  await setup(page, 120, observeMap, true, null, false, false, null, true, null, null, {
+  await setup(page, 120, observeMap, !preparation.ordinary, null, false, false, null, true, null, null, {
     warning_uncertainty_m: 100, snap_distance_m: 10, gps_max_accuracy_m: 30,
     gps_progress_accuracy_m: 10, manual_accuracy_m: 10, reroute_distance_m: 15,
     route_window_m: 6, drift_per_meter: 0.3, ...limits
-  }, failFirstAreas, navDebug);
+  }, failFirstAreas, navDebug, preparation);
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
   await page.route('**/api/v1/routing/route', async route => {
     const body = route.request().postDataJSON();
     calls.push(body);
     if (calls.length === 1 && delayFirst) await delayFirst;
+    if (preparation.reply) return route.fulfill({json:preparation.reply(body)});
     const coordinates = [body.origin, body.destination].map(p => [p.lon, p.lat]);
     await route.fulfill({ json: {
       geo: { type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: { floor: 0 } },
@@ -1602,6 +1629,26 @@ async function rngCamera(page) {
   });
 }
 
+// Read the displayed transform, rather than the intended navigation heading.
+const compassBearing = page => page.locator('.rng-compass-icon').evaluate(icon => {
+  const matrix = new DOMMatrixReadOnly(getComputedStyle(icon).transform);
+  return (Math.atan2(matrix.b, matrix.a) * 180 / Math.PI + 360) % 360;
+});
+
+test('the compass needle shows geographic north through MapLibre rotations', async ({page}) => {
+  await setup(page, 40, true, true);
+  await rngCamera(page);
+  const control = page.locator('.rng-map-controls button[aria-pressed]');
+  for (const [bearing, north] of [[0,0],[90,270],[180,180],[270,90]]) {
+    await page.evaluate(b => window.rngMap.jumpTo({bearing:b}), bearing);
+    await expect.poll(() => compassBearing(page)).toBeCloseTo(north, 3);
+    await expect(control).toHaveAttribute('aria-pressed','true');
+  }
+  await page.evaluate(() => window.rngMap.easeTo({bearing:45,duration:300}));
+  await page.clock.runFor(450);
+  await expect.poll(() => compassBearing(page)).toBeCloseTo(315, 3);
+});
+
 test.describe('RNG map controls', () => {
   test.use({ hasTouch: true });
 
@@ -1624,9 +1671,12 @@ test.describe('RNG map controls', () => {
     const flat = await rngCamera(page);
     expect(flat).toMatchObject({ pitch: 0, zoom: 20, marker: start.marker, floor: start.floor });
     expect(flat.bearing).toBeCloseTo(start.bearing);
+    await expect.poll(() => compassBearing(page)).toBeCloseTo((360-flat.bearing)%360, 2);
     flat.center.forEach((value, i) => expect(value).toBeCloseTo(start.center[i], 7));
     await zoomIn.click();
-    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 21 });
+    const zoomed = await rngCamera(page);
+    expect(zoomed).toMatchObject({ pitch: 0, zoom: 21 });
+    await expect.poll(() => compassBearing(page)).toBeCloseTo((360-zoomed.bearing)%360, 2);
     await zoomOut.click();
     await zoomOut.click();
     await view.click();
@@ -1744,12 +1794,19 @@ test.describe('RNG map controls', () => {
       const bounds = element.getBoundingClientRect();
       const photo = document.querySelector('.live-image-container').getBoundingClientRect();
       const actions = document.querySelector('.rng-pause-actions').getBoundingClientRect();
-      if (actions.top - photo.bottom < 36) return getComputedStyle(element).visibility === 'hidden';
-      return bounds.top >= photo.bottom && bounds.bottom < actions.top && bounds.left < 20 &&
-        [...element.children].every(button => {
-          const box = button.getBoundingClientRect();
-          return box.width === box.height && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
-        });
+      const { gap, visibility } = getComputedStyle(element);
+      const targets = [...element.children].map(button => {
+        const box = button.getBoundingClientRect();
+        const center = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return { square: box.width > 0 && box.width === box.height, hit: button.contains(center) };
+      });
+      // Measure from the controls after their top inset, and reserve the map controls' gap.
+      const rowHeight = element.firstElementChild.getBoundingClientRect().height + parseFloat(gap);
+      if (actions.top - bounds.top < rowHeight) {
+        return element.dataset.layout === 'hidden' && visibility === 'hidden' && targets.every(target => !target.hit);
+      }
+      return visibility === 'visible' && bounds.top >= photo.bottom && bounds.bottom < actions.top && bounds.left < 20 &&
+        targets.every(target => target.square && target.hit);
     })).toBe(true);
     await check();
     await page.locator('.rng-photo-size').click();
@@ -2161,15 +2218,17 @@ test('settings help covers every field and preserves edits across tabs and sizes
 
 
 test('walk through a right-angle bend while the estimate is short of the vertex', async ({ page }) => {
-  await setup(page, 60, false, true, null, false, false, null, true, null, 'final-bends',
+  await setup(page, 60, true, true, null, false, false, null, true, null, 'final-bends',
     { gps_max_accuracy_m: 30, gps_progress_accuracy_m: 10, route_window_m: 6, reroute_distance_m: 15 });
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
   await page.evaluate(() => window.sendWalkingGps(0, 3, 1200));
   const progress = page.getByTestId('step-diagnostic-progress');
   await walk(page, 28);
   await expect(progress).toHaveText('19.6');
+  expect((await rngCamera(page)).bearing).toBeCloseTo(0, 0);
   await walk(page, 14, 90);
   expect(Number(await progress.textContent())).toBeCloseTo(29.8, 0);
+  expect((await rngCamera(page)).bearing).toBeCloseTo(90, 0);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
 });
 
@@ -2207,8 +2266,21 @@ test('after a call a GPS walk retains the original reference for steps without a
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
   const saved = await page.evaluate(() => JSON.parse(sessionStorage.rngPausedNavigation));
   await page.clock.fastForward(30000);
+  const gpsCalls = await page.evaluate(() => window.gpsCalls);
   await hide(false);
-  await page.getByRole('button', { name: 'ادامه از محل توقف' }).click();
+  const pauseButton = page.locator('.rng-pause-button');
+  await expect(pauseButton).toHaveAttribute('aria-busy', 'true');
+  await page.evaluate(timestamp => window.onGps({ timestamp,
+    coords: { latitude: 36.287 + 2/111195, longitude: 59.615, accuracy: 3 }
+  }), saved.dr.anchorTimestamp);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+  await expect(progress).toHaveText('2.0');
+  // The clock is paused, so advance through the foreground acquisition deadline.
+  await page.clock.fastForward(GPS_OPTIONS.timeout + 1000);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'paused');
+  await expect(pauseButton).toHaveAttribute('aria-busy', 'false');
+  expect(await page.evaluate(() => window.gpsCalls)).toBe(gpsCalls);
+  await page.getByRole('button', { name: 'تلاش دوباره', exact: true }).click();
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
   await walk(page, 10);
   // Wait for the tenth sensor event to reach the DOM, with the exact distance.
@@ -2499,4 +2571,532 @@ test('internet loss is warned once per outage during navigation, including an of
   } finally {
     await page.context().setOffline(false);
   }
+});
+
+const corridor = (west, east) => {
+  const x = e => 59.615 + e / (111195 * Math.cos(36.287 * Math.PI / 180));
+  return { type: 'Polygon', coordinates: [[[x(west),36.286], [x(east),36.286],
+    [x(east),36.289], [x(west),36.289], [x(west),36.286]]] };
+};
+
+async function readWalkingMarker(page) {
+  await page.clock.runFor(1500);
+  return page.evaluate(() => {
+    const map = window.rngMap;
+    const rect = document.querySelector('[data-navigation-marker="active"]').getBoundingClientRect();
+    const canvas = map.getCanvas().getBoundingClientRect();
+    const { lng, lat } = map.unproject([rect.x + rect.width / 2 - canvas.x, rect.y + rect.height / 2 - canvas.y]);
+    return { east:(lng - 59.615) * 111195 * Math.cos(36.287 * Math.PI/180), north:(lat - 36.287) * 111195 };
+  });
+}
+
+async function walkingSample(page, n, e) {
+  await page.clock.fastForward(1450);
+  await page.evaluate(([n,e]) => window.sendWalkingGps(n, 3, e), [n,e]);
+  await page.clock.runFor(100);
+}
+
+test('ordinary RNG isolates missing and stale display from a private raw estimate', async ({page}) => {
+  const calls = await recoveryTrip(page, {}, null, false, false, true, {
+    ordinary:true, areas:() => [corridor(-5, 3)]
+  });
+  for (let n=0;n<=12;n+=2) await walkingSample(page,n,0);
+  expect((await readWalkingMarker(page)).north).toBeCloseTo(12, 0);
+  // Fault at the tracker/view boundary. Keep the actual rendering, progress
+  // calculation, sensor callbacks and route request pipeline intact.
+  await page.evaluate(async () => {
+    const { NavigationProgressTracker } = await import('/src/utils/navigationProgressTracker.js');
+    const original = NavigationProgressTracker.prototype.update;
+    NavigationProgressTracker.prototype.update = function(input) {
+      const result = original.call(this,input);
+      const raw = {lat:36.287 + 12/111195, lng:59.615 + 8/(111195*Math.cos(36.287*Math.PI/180))};
+      this.snappedGeo = raw;
+      this.display = window.fault === 'missing' ? null : {geo:raw, matched:false,
+        routeM:window.fault === 'stale' ? this.routeM + .1 : this.routeM};
+      window.rawEstimate = raw;
+      return result;
+    };
+  });
+  for (const fault of ['missing','stale','outside']) {
+    await page.evaluate(f => { window.fault = f; },fault);
+    await walkingSample(page,12,8);
+    const marker = await readWalkingMarker(page);
+    const raw = await page.evaluate(() => window.rawEstimate);
+    expect(raw.lng).toBeGreaterThan(corridor(-5,3).coordinates[0][1][0]);
+    console.log({fault, raw, marker, posts:calls.length});
+    expect.soft(Math.abs(marker.east)).toBeLessThan(3);
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  }
+  expect(calls).toHaveLength(0);
+});
+
+test('ordinary RNG checks current access before retrying a delayed public detour', async ({page}) => {
+  test.setTimeout(120000);
+  await installQrCamera(page);
+  let release, closed = false;
+  const delay = new Promise(resolve => { release = resolve; });
+  const calls = await recoveryTrip(page, {}, delay, false, false, true, {
+    ordinary:true, areas:() => closed ? [corridor(-5,18),corridor(19,40)] : [corridor(-5,40)]
+  });
+  try {
+    for(let n=0;n<=20;n+=2) await walkingSample(page,n,12);
+    for(let n=22;n<=26;n+=2) await walkingSample(page,n,16);
+    await expect.poll(() => calls.length).toBe(1);
+    expect(calls[0].destination.lat).toBeCloseTo(36.287+120/111195,8);
+    expect(calls[0].origin.lon).toBeCloseTo(corridor(-5,16).coordinates[0][1][0],8);
+    for(let i=1;i<=4;i++) await walkingSample(page,26+i*2,16+i*2);
+    closed = true;
+    const renewed = page.waitForResponse('**/routing/walkable-areas?*');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await (await renewed).finished();
+    await page.clock.runFor(300);
+  } finally { release(); }
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  await expect(page.locator('.rng-walk-pill')).toHaveAttribute('data-source', /failed|updated/);
+  const marker = await readWalkingMarker(page);
+  console.log({marker, posts:calls.map(c=>c.origin)});
+  expect(calls).toHaveLength(1);
+  expect(marker.east).toBeLessThan(18);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.origin).source)).not.toBe('gps');
+
+  // Recover the same trip using a real decoded canvas frame. Only the
+  // verified record may replace the origin, never the coordinates in the URL.
+  await page.clock.resume();
+  const lookup = `**/api/v1/qrcodes/${code}?*`;
+  await page.route(lookup, route => route.fulfill({ status:404, json:{} }), {times:1});
+  await presentQr(page, page.locator('.rng-qr-button').first());
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('ثبت نشده');
+  expect(calls).toHaveLength(1);
+  const anchor = {id:code, floor:0, coordinates:[36.287 + 40/111195,59.615], title:'مبدأ'};
+  await page.route(lookup, route => route.fulfill({json:anchor}));
+  await presentQr(page, page.getByRole('button',{name:'تلاش دوباره'}));
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].origin).toMatchObject({lat:anchor.coordinates[0],lon:anchor.coordinates[1],floor:0});
+  expect(calls[1].destination).toEqual(calls[0].destination);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.origin).source)).toBe('qr');
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()+1000)));
+  for (let n=40;n<=48;n+=2) await walkingSample(page,n,0);
+  const resumed = await readWalkingMarker(page);
+  console.log({resumed, qrOrigin:calls[1].origin});
+  expect(resumed.north).toBeGreaterThan(44);
+  expect(Math.abs(resumed.east)).toBeLessThan(1);
+  expect(calls).toHaveLength(2);
+});
+
+test('ordinary RNG holds a DR departure marked for review before the first POST', async ({page}) => {
+  test.setTimeout(120000);
+  const calls = await recoveryTrip(page, {}, null, false, false, true, {ordinary:true});
+  // Inject the review flag only. Ordinary RNG does not enable the lab EKF.
+  await page.evaluate(async () => {
+    const { NavigationProgressTracker } = await import('/src/utils/navigationProgressTracker.js');
+    const original = NavigationProgressTracker.prototype.update;
+    NavigationProgressTracker.prototype.update = function(input) {
+      const result = original.call(this,input);
+      if (result.drReroute) {
+        this.drDeparture.requiresReview = true;
+        window.reviewedPoint = result.drReroute;
+      }
+      return result;
+    };
+  });
+  await walk(page,60,90);
+  const raw = await page.evaluate(() => window.reviewedPoint);
+  expect(raw.lng).toBeGreaterThan(59.615);
+  const marker = await readWalkingMarker(page);
+  console.log({raw,marker,posts:calls.map(c=>c.origin)});
+  expect(calls).toHaveLength(0);
+  expect(Math.abs(marker.east)).toBeLessThan(1);
+});
+
+test('ordinary RNG confines real DR drift to the public corridor', async ({page}) => {
+  const calls = await recoveryTrip(page, {}, null, false, false, true, {
+    ordinary:true, areas:() => [corridor(-5,3)]
+  });
+  await page.evaluate(async () => {
+    const { NavigationProgressTracker } = await import('/src/utils/navigationProgressTracker.js');
+    const original = NavigationProgressTracker.prototype.update;
+    NavigationProgressTracker.prototype.update = function(input) {
+      if (input.gpsWalk?.dr) window.rawDr = input.gpsWalk.dr;
+      return original.call(this,input);
+    };
+  });
+  await walk(page,24,90);
+  const marker = await readWalkingMarker(page);
+  const raw = await page.evaluate(() => window.rawDr);
+  console.log({raw,marker,posts:calls.length});
+  expect(raw.lng).toBeGreaterThan(corridor(-5,3).coordinates[0][1][0]);
+  expect(marker.east).toBeLessThanOrEqual(3);
+  expect(calls).toHaveLength(0);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+});
+
+for (const allowed of [true, false]) {
+  test('ordered indoor doors update the live basemap only on authorized steps, allowed='+allowed, async ({page})=>{
+    const latitude = n => 36.287 + n/111195;
+    const cuts = [-5, 14.2, 18.3, 130];
+    const areas = cuts.slice(1).map((end,i) => ({
+      type:'Polygon', areaId:i+1, coordinates:[[
+        [59.61499,latitude(cuts[i])],[59.61501,latitude(cuts[i])],
+        [59.61501,latitude(end)],[59.61499,latitude(end)],[59.61499,latitude(cuts[i])]
+      ]]
+    }));
+    const passages = cuts.slice(1,3).map((n,i)=>({
+      type:'stepPassDoor',floor:0,doorId:101+i,accessId:201+i,fromAreaId:i+1,toAreaId:i+2,
+      routeM:n/120,coord:{lon:59.615,lat:latitude(n)}
+    }));
+    const grants = passages.map(p=>({...p,offline:true,bidirectional:true}));
+    const layout = JSON.stringify({areas,points:passages.map(p=>[p.accessId,[p.coord.lon,p.coord.lat]])});
+    await mockEngineeringAreas(page,[[-5,14.2,false],[14.2,18.3,true],[18.3,130,false]]);
+    const snapshots = [];
+    const calls = await recoveryTrip(page,{},null,false,false,true,{
+      ordinary:true, passages, access:params=>{
+        const issuedAt=Number(params.get('snapshot').split('-')[0]);
+        snapshots.push(issuedAt);
+        return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+60000,
+          layoutVersion:'a'.repeat(64),layout,doors:allowed ? grants : grants.slice(1)};
+      }
+    });
+    const style = () => page.evaluate(()=>window.rngMap?.getStyle()?.name);
+    await expect.poll(style).toBe('mbtiles-satellite');
+    // Load the route once. Block all refreshes, even the periodic watcher.
+    expect(snapshots.length).toBeGreaterThan(0);
+    const initial = snapshots.length;
+    const attempts = [];
+    await page.route('**/api/v1/routing/walkable-areas?*',route=>{
+      const params = new URL(route.request().url()).searchParams;
+      attempts.push(Number(params.get('snapshot').split('-')[0]));
+      return route.abort('internetdisconnected');
+    });
+    await page.context().setOffline(true);
+    await expect.poll(()=>page.evaluate(()=>navigator.onLine)).toBe(false);
+    await walk(page, 23, 8);
+    const inside = await readWalkingMarker(page);
+    expect(Math.abs(inside.east)).toBeLessThan(1);
+    if (allowed) {
+      expect(inside.north).toBeGreaterThan(15);
+      expect(inside.north).toBeLessThan(18);
+    } else expect(inside.north).toBeLessThanOrEqual(14.2);
+    await expect.poll(style).toBe(allowed ? 'engineering-map' : 'mbtiles-satellite');
+    await page.evaluate(() => window.rngMap.jumpTo({bearing:90}));
+    await expect.poll(() => compassBearing(page)).toBeCloseTo(270, 3);
+    await walk(page, 7, 8);
+    const outside = await readWalkingMarker(page);
+    if (allowed) expect(outside.north).toBeGreaterThan(19.1);
+    else expect(outside.north).toBeLessThanOrEqual(14.2);
+    await expect.poll(style).toBe('mbtiles-satellite');
+    await page.evaluate(() => window.rngMap.jumpTo({bearing:270}));
+    await expect.poll(() => compassBearing(page)).toBeCloseTo(90, 3);
+    expect(snapshots).toHaveLength(initial);
+    // Only the normal watcher can initiate a refresh, with backoff on failure.
+    if (attempts.length) expect(attempts[0]-snapshots.at(-1)).toBeGreaterThanOrEqual(15000);
+    for (let i=1;i<attempts.length;i++) expect(attempts[i]-attempts[i-1]).toBeGreaterThanOrEqual(1000);
+    expect(calls).toHaveLength(0);
+  });
+}
+
+test('walking off centre through a measured portal consumes only the planned access',async ({page})=>{
+  const events = [];
+  page.on('console',msg=>{
+    const line=msg.text();
+    if (line.startsWith('[GP-NAV] ')) events.push(JSON.parse(line.slice('[GP-NAV] '.length)));
+  });
+  const xy=(x,y)=>[59.615+x/(111195*Math.cos(36.287*Math.PI/180)),36.287+y/111195];
+  const areas=[[-5,10],[10,125]].map(([s,n],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[[xy(-10,s),xy(10,s),xy(10,n),xy(-10,n),xy(-10,s)]]}));
+  const [lon,lat]=xy(0,10);
+  const passage={type:'stepPassDoor',floor:0,doorId:101,accessId:201,fromAreaId:1,toAreaId:2,
+    routeM:10/120,coord:{lon,lat}};
+  const grant={...passage,bidirectional:false,offline:true};
+  const layout=JSON.stringify({areas,points:[[201,[lon,lat]]],
+    openings:[[201,[xy(-4,10),xy(4,10)],'measured_verified']]});
+  const calls=await recoveryTrip(page,{},null,false,true,false,{
+    passages:[passage],access:params=>{
+      const issuedAt=Number(params.get('snapshot').split('-')[0]);
+      return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+60000,
+        layoutVersion:'b'.repeat(64),layout,doors:[grant]};
+    }
+  });
+  await walk(page,5,90);
+  await walk(page,18,0);
+  const passes=events.filter(e=>e.event==='door.accepted');
+  expect(passes.map(e=>e.accessId)).toEqual([201]);
+  const step=events.find(e=>e.event==='geometry.step' && e.reason==='ordered-opening');
+  expect(step).toBeTruthy();
+  const offset=(step.result.geo.lng-lon)*111195*Math.cos(36.287*Math.PI/180);
+  expect(offset).toBeGreaterThan(2);
+  expect(offset).toBeLessThanOrEqual(4);
+  expect(calls).toHaveLength(0);
+});
+
+test('a registered public branch replaces the walking route once and continues to the same destination',async ({page})=>{
+  const scale=111195*Math.cos(36.287*Math.PI/180);
+  const xy=(x,y)=>[59.615+x/scale,36.287+y/111195];
+  const areas=[[-5,60],[60,125]].map(([s,n],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[[xy(-5,s),xy(35,s),xy(35,n),xy(-5,n),xy(-5,s)]]}));
+  const [lon,lat]=xy(0,60);
+  const door={type:'stepPassDoor',floor:0,doorId:80,accessId:90,fromAreaId:1,toAreaId:2,
+    routeM:.5,coord:{lon,lat}};
+  const events=[];
+  page.on('console',msg=>{
+    const line=msg.text();
+    if (line.startsWith('[GP-NAV] ')) events.push(JSON.parse(line.slice(9)).event);
+  });
+  // The mock graph has an eastbound edge at 9.1 m. Refuse arbitrary
+  // points even inside the public polygon. The return leg rejoins at 40 m.
+  const calls=await recoveryTrip(page,{},null,false,true,false,{
+    areas:()=>areas,passages:[door],access:()=>({doors:[{...door,point:[lon,lat],bidirectional:false}]}),
+    reply:({origin})=>{
+      const x=(origin.lon-59.615)*scale, y=(origin.lat-36.287)*111195;
+      if (origin.floor!==0 || Math.abs(y-9.1)>.15 || x<0 || x>30) return {status:'NO_MATCH'};
+      const coordinates=[xy(x,9.1),xy(30,9.1),xy(30,40),xy(0,40),xy(0,60),xy(0,120)];
+      const total=30-x+30.9+30+80;
+      return {geo:{type:'Feature',geometry:{type:'LineString',coordinates},
+        properties:{floor:0,doorPassages:[{...door,routeM:(total-60)/total}]}},
+        steps:[coordinates[0],coordinates.at(-1)].map(([lon,lat],i)=>({
+          type:i?'stepArriveDestination':'stepStart',routeM:i,floor:0,coord:{lon,lat}}))};
+    }
+  });
+  await walk(page,13,7);
+  await walk(page,25,90);
+  expect(calls).toHaveLength(0);
+  await walk(page,10,90);
+  await expect.poll(()=>events.filter(e=>e==='reroute.committed').length).toBe(1);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].origin.floor).toBe(0);
+  expect(calls[0].destination.lat).toBeCloseTo(xy(0,120)[1],8);
+  expect(calls[0].destination.lon).toBeCloseTo(xy(0,120)[0],8);
+  const progress=page.getByTestId('step-diagnostic-progress');
+  const atInstall=Number(await progress.textContent());
+  await walk(page,5,90);
+  expect(Number(await progress.textContent())).toBeGreaterThan(atInstall+2);
+  expect(calls).toHaveLength(1);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+});
+
+test('eight-second conditional walk-v1 refresh stays live and cancelled responses stay discarded',async ({page})=>{
+  await page.clock.install();
+  await page.goto('/src/services/walkableAreasService.js');
+  await page.clock.pauseAt(new Date(await page.evaluate(()=>Date.now()+2000)));
+  const requests=[];
+  let release;
+  await page.route('**/routing/walkable-areas?*',async route=>{
+    const q=new URL(route.request().url()).searchParams;
+    const issuedAt=Number(q.get('snapshot').split('-')[0])-3600000;
+    requests.push(q.has('accessVersion'));
+    if(requests.length>1)await new Promise(resolve=>{release=resolve;});
+    await route.fulfill({json:{protocol:'walk-v1',mode:'walk',floor:0,gender:'male',
+      issuedAt,expiresAt:issuedAt,snapshot:q.get('snapshot'),layoutVersion:'a'.repeat(64),
+      accessVersion:'b'.repeat(64),layout:q.has('layoutVersion')?null:
+        JSON.stringify({areas:[{...corridor(-5,30),areaId:1}],points:[]}),doors:q.has('accessVersion')?null:[]}});
+  });
+  await page.evaluate(async ()=>{
+    const {createWalkableTrip}=await import('/src/services/walkableAreasService.js');
+    const key={};
+    const trip=createWalkableTrip(key,'male');
+    window.readTrip=()=>trip.read(0,'male',key);
+    window.closeTrip=()=>trip.close();
+    trip.watch(0);
+  });
+  const liveAt=()=>page.evaluate(()=>window.readTrip()?.live && window.readTrip().at);
+  await expect.poll(liveAt).toBeTruthy();
+  const initial=await liveAt();
+  await page.clock.runFor(15000);
+  await expect.poll(()=>requests.length).toBe(2);
+  await page.clock.runFor(8000);
+  release();
+  await expect.poll(liveAt).toBe(initial+15000);
+  expect(requests).toEqual([false,true]);
+  await page.clock.runFor(7000);
+  await expect.poll(()=>requests.length).toBe(3);
+  await page.evaluate(()=>window.closeTrip());
+  release();
+  await page.clock.runFor(30000);
+  expect(await liveAt()).toBeFalsy();
+  expect(requests).toHaveLength(3);
+});
+
+for (const variant of [0, 60, "cancel"]) {
+  const offlineSeconds = variant === "cancel" ? 0 : variant;
+  test(`ordered walking waits for scoped geometry and resumes with a valid lease (${variant})`, async ({page}) => {
+    const y = n => 36.287 + n/111195;
+    const areas = [[-5,20],[20,120]].map(([lo,hi],i) => ({
+      type:'Polygon', areaId:i+1, coordinates:[[
+        [59.6149,y(lo)],[59.6151,y(lo)],[59.6151,y(hi)],[59.6149,y(hi)],[59.6149,y(lo)]
+      ]]
+    }));
+    const passage = {type:'stepPassDoor', floor:0, doorId:101, accessId:201, fromAreaId:1, toAreaId:2,
+      routeM:.2, coord:{lon:59.615,lat:y(20)}};
+    const layout = JSON.stringify({areas,points:[[201,[59.615,y(20)]]]});
+    const requests = [];
+    let offlineTtl = 0;
+    let release;
+    let blocked = variant === 60 ? Promise.resolve() : new Promise(resolve => { release = resolve; });
+    release ??= () => {};
+    const statuses = preparationStatuses(page);
+    let ready = 0;
+    page.on('console',message => {
+      const line = message.text();
+      if (line.startsWith('[GP-NAV] ') && JSON.parse(line.slice(9)).event === 'geometry.ready') ready++;
+    });
+    try {
+      await setup(page,100,false,true,null,false,false,null,false,null,null,{},false,true,{
+        previewOnly:true, passages:[passage],
+        onRequest:async params => { requests.push(Number(params.get('snapshot').split('-')[0])); await blocked; },
+        access:params => {
+          const issuedAt = Number(params.get('snapshot').split('-')[0]);
+          return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+offlineTtl*1000,
+            layoutVersion:'a'.repeat(64),layout,doors:[{...passage,bidirectional:false,offline:true}]};
+        }
+      });
+      const state = page.locator('.routing-page');
+      const confirm = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+      const pause = page.getByRole('button',{name:'توقف موقت',exact:true});
+      const resume = page.getByRole('button',{name:'ادامه مسیر',exact:true});
+      const progress = page.getByTestId('step-diagnostic-progress');
+      const routePosts = [];
+      page.on('request', request => {
+        if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/routing/route')) routePosts.push(request);
+      });
+      await page.evaluate(() => {
+        window.startPermissionGestures = [];
+        DeviceMotionEvent.requestPermission = () => {
+          window.startPermissionGestures.push(navigator.userActivation.isActive);
+          return Promise.resolve('granted');
+        };
+      });
+      if (variant === 60) {
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        offlineTtl = offlineSeconds;
+        blocked = new Promise(resolve => { release = resolve; });
+        const beforeRecreation = requests.length;
+        const beforePreparation = statuses.length;
+        await page.evaluate(async () => {
+          const {useRouteStore} = await import('/src/store/routeStore.js');
+          useRouteStore.setState(state => ({routeSteps: [...state.routeSteps]}));
+        });
+        await expect.poll(() => requests.length).toBeGreaterThan(beforeRecreation);
+        await expect.poll(() => statuses.slice(beforePreparation)).toContain('preparing');
+      }
+      await page.locator('.start-routing-button').click();
+      await confirm.click();
+      expect(await page.evaluate(() => window.startPermissionGestures)).toEqual([true]);
+      await walk(page,4);
+      await expect(state).not.toHaveAttribute('data-navigation-mode','live');
+      expect(requests.length).toBeGreaterThan(0);
+      if (variant === 'cancel') {
+        await page.evaluate(async () => {
+          const {useRouteStore} = await import('/src/store/routeStore.js');
+          useRouteStore.setState({gender:'male'});
+        });
+        release();
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        await walk(page,4);
+        await expect(state).not.toHaveAttribute('data-navigation-mode','live');
+        expect(routePosts).toHaveLength(0);
+        return;
+      }
+      release();
+      await expect.poll(() => statuses.at(-1)).toBe('ready');
+      await expect(pause).toBeVisible();
+      expect(await page.evaluate(() => window.startPermissionGestures)).toEqual([true]);
+      expect(routePosts).toHaveLength(0);
+      await walk(page,5);
+      const before = Number(await progress.innerText());
+      expect(before).toBeGreaterThan(0);
+      const requestsBeforePause = requests.length;
+      await pause.click();
+      await page.evaluate(() => {
+        Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+        window.dispatchEvent(new Event('offline'));
+      });
+      if (requests.length > requestsBeforePause) {
+        expect(requests[requestsBeforePause] - requests[requestsBeforePause-1]).toBeGreaterThanOrEqual(15000);
+      }
+      if (!offlineSeconds) {
+        await resume.click();
+        await walk(page,4);
+        await expect(state).toHaveAttribute('data-navigation-mode','paused');
+        expect(Number(await progress.innerText())).toBeCloseTo(before,1);
+        blocked = new Promise(resolve => { release = resolve; });
+        const beforeReconnect = requests.length;
+        const readyBefore = ready;
+        await page.evaluate(() => {
+          delete navigator.onLine;
+          window.dispatchEvent(new Event('online'));
+        });
+        await expect.poll(() => requests.length).toBeGreaterThan(beforeReconnect);
+        await walk(page,4);
+        await expect(state).toHaveAttribute('data-navigation-mode','paused');
+        release();
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        await expect.poll(() => ready).toBeGreaterThan(readyBefore);
+      }
+      const requestsBeforeResume = requests.length;
+      page.once('dialog', dialog => dialog.accept());
+      await resume.or(page.getByRole('button',{name:'تلاش دوباره',exact:true})).click();
+      await expect(state).toHaveAttribute('data-navigation-mode','live');
+      expect(Number(await progress.innerText())).toBeCloseTo(before,1);
+      await walk(page,4);
+      expect(Number(await progress.innerText())-before).toBeCloseTo(2.8,1);
+      if (requests.length > requestsBeforeResume) {
+        expect(requests[requestsBeforeResume] - requests[requestsBeforeResume-1]).toBeGreaterThanOrEqual(15000);
+      }
+    } finally { release(); }
+  });
+}
+
+test('a DR reroute keeps its seed through an intervening render of the old route', async ({page})=>{
+  test.setTimeout(120000);
+  const calls = await recoveryTrip(page,{},null,false,false,false,{ordinary:true});
+  const errors = [];
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.evaluate(async () => {
+    const {useRouteStore} = await import('/src/store/routeStore.js');
+    const write = useRouteStore.setState;
+    const oldRoute = useRouteStore.getState().routeGeo;
+    useRouteStore.setState = (update,...args) => {
+      if (update?.origin?.source === 'dead_reckoning' && update.routeGeo !== oldRoute) {
+        window.releaseReplacement = () => {
+          useRouteStore.setState = write;
+          write(update,...args);
+        };
+        return;
+      }
+      return write(update,...args);
+    };
+  });
+  await walk(page,56,90);
+  await expect.poll(()=>calls.length).toBe(1);
+  await expect.poll(()=>page.evaluate(()=>Boolean(window.releaseReplacement))).toBe(true);
+  // Keep the current Routing component on the old store value through its
+  // clock and motion effects before delivering the replacement.
+  await page.clock.runFor(1250);
+  await page.evaluate(()=>window.releaseReplacement());
+  await expect.poll(()=>page.evaluate(async ()=>{
+    const {useRouteStore} = await import('/src/store/routeStore.js');
+    return useRouteStore.getState().origin?.source;
+  })).toBe('dead_reckoning');
+  const heading = await page.evaluate(async ()=>{
+    const {useRouteStore} = await import('/src/store/routeStore.js');
+    const {bearingAtRouteM} = await import('/src/utils/rngNavigation.js');
+    return bearingAtRouteM(useRouteStore.getState().routeGeo.geometry.coordinates,0);
+  });
+  let traveled = 0;
+  page.on('console',message=>{
+    const line = message.text();
+    if (!line.startsWith('[GP-NAV] ')) return;
+    const event = JSON.parse(line.slice('[GP-NAV] '.length));
+    if (event.event === 'walking.decision') traveled = event.along;
+  });
+  await page.clock.runFor(1100);
+  await walk(page,46,heading);
+  await expect.poll(()=>traveled).toBeGreaterThan(30);
+  await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  await expect(page.locator('.nav-decision[data-kind="arrival"]')).toHaveCount(0);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].destination).toMatchObject({lat:36.287+120/111195,lon:59.615,floor:0});
+  expect(calls[0].origin.floor).toBe(0);
+  expect(errors).toEqual([]);
 });

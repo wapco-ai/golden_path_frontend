@@ -2,7 +2,9 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy, getNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
-import { stepUncertainty, isCurrentDeparture } from '../src/utils/walkingRecovery.js';
+import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../src/utils/walkableDr.js';
+import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin } from '../src/utils/walkingRecovery.js';
+import { resolveNavigationFrame } from '../src/utils/rngNavigation.js';
 
 const policy = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10,
   gps_progress_accuracy_m: 10, gps_max_accuracy_m: 30, reroute_gps_accuracy_m: 10,
@@ -128,4 +130,61 @@ test('diagonal departure waits until the uncertainty circle clears the route cor
   assert.ok(t.step(meters, meters, 45).drReroute);
   assert.ok(stepUncertainty(10 + 89 * .7 * .3, 0, getNavigationPolicy()) < 29.5);
   assert.ok(stepUncertainty(10 + 93 * .7 * .3, 0, getNavigationPolicy()) >= 29.5);
+});
+
+const xy = (x,y) => [59.615+x/89700,36.287+y/111195];
+const point = (x,y=0) => ({lng:xy(x,y)[0],lat:xy(x,y)[1]});
+const rect = (w,e,s=-5,n=5) => [xy(w,s),xy(e,s),xy(e,n),xy(w,n),xy(w,s)];
+const route = { properties:{floor:0}, geometry:{type:'LineString',coordinates:[xy(0,0),xy(0,5)]} };
+const step = {type:'stepStart',floor:0};
+const grant = {doorId:7,accessId:9,floor:0,fromAreaId:1,toAreaId:2,point:xy(3,0)};
+const adjacent = (...doors) => normalizeWalkableAreas({floor:0,doors,areas:[
+  {type:'Polygon',areaId:1,coordinates:[rect(-5,3)]},
+  {type:'Polygon',areaId:2,coordinates:[rect(3,25)]}
+]});
+const anchor = walkingRoutePoint(route,step,0,0);
+const sample = {...point(18),floor:0,timestamp:100000,accuracy:3};
+const eligible = (areas,fix=sample,episode={},door) => validWalkingOrigin(fix,anchor,0,areas,episode,door,100000);
+
+test('missing, mismatched and private display retain the active leg independently of raw DR', () => {
+  const geo = point(8);
+  const input = {step,routeCoordinates:route.geometry.coordinates,walking:true,isRoutingActive:true,
+    isDrActive:true,drPosition:geo,drTimestamp:100000,now:100000,liveRouteM:0,sessionFloor:0};
+  for (const display of [null,{routeM:.5,geo},{routeM:0,geo},{routeM:0,geo:{...point(1),floor:1}}]) {
+    const frame = resolveNavigationFrame({...input,display});
+    assert.deepEqual(frame.geo,geo);
+    assert.deepEqual(walkingMarker(frame,route,step,0,adjacent()),anchor);
+    assert.deepEqual(walkingMarker(frame,route,step,0,null),anchor);
+    assert.equal(walkingMarker(frame,route,step,1,adjacent()),null);
+  }
+  assert.equal(walkingRoutePoint({...route,properties:{floor:0,instructionOnly:true}},step,0,0),null);
+  assert.equal(walkingRoutePoint(route,{...step,floor:1},0,0),null);
+  assert.equal(walkingRoutePoint(route,{...step,floor:1},1,0),null);
+});
+
+test('both endpoints need unambiguous ownership and a connection to the active graph in the travel direction', () => {
+  const areas = adjacent(grant);
+  assert.ok(eligible(areas));
+  assert.ok(eligible(areas,{...sample,...point(2)}));
+  assert.equal(eligible(areas,{...sample,...point(3)}),false);
+  assert.equal(eligible(adjacent()),false);
+  assert.equal(eligible(adjacent({...grant,fromAreaId:2,toAreaId:1})),false);
+  assert.equal(eligible(adjacent({...grant,floor:1})),false);
+  assert.equal(eligible(areas,{...sample,floor:1}),false);
+  const hole = normalizeWalkableAreas({floor:0,areas:[
+    {type:'Polygon',coordinates:[rect(-5,25),rect(1,2,-1,1)]}
+  ]});
+  assert.equal(eligible(hole),false);
+  assert.deepEqual(walkingMarker({floor:0,routeM:0,markerGeo:sample},route,step,0,hole),anchor);
+});
+
+test('expired, local, leased, pending review and replaced door evidence never authorize a POST', () => {
+  const areas = adjacent(grant);
+  for (const unavailable of [null,[],localWalkableGeometry(areas,0),withDoorGrants(areas,0,[grant],true)]) {
+    assert.equal(eligible(unavailable),false);
+  }
+  assert.equal(eligible(areas,{...sample,timestamp:0}),false);
+  assert.equal(eligible(areas,sample,{requiresReview:true}),false);
+  assert.equal(eligible(adjacent(grant),sample,{viaDoor:true},{areas}),false);
+  assert.ok(eligible(areas,sample,{viaDoor:true},{areas}));
 });

@@ -1,3 +1,4 @@
+import { validWalkingOrigin } from '../src/utils/walkingRecovery.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWalkableTrip } from '../src/services/walkableAreasService.js';
@@ -607,7 +608,7 @@ test('timeout preserves same-room motion while revoking live and certified door 
   assert.equal(credentials.length,1);
   assert.ok(legalLiveDoorCrossing(a,b,live,.7));
   t.mock.timers.tick(15000);
-  t.mock.timers.tick(5999);
+  t.mock.timers.tick(9999);
   assert.equal(read().areas,live);
   t.mock.timers.tick(1);
   await settleGeometry();
@@ -700,7 +701,7 @@ test('a failed refresh cannot resurrect revoked geometry or an earlier trip', as
   next.close();
 });
 
-test('after 35 steps a six-second timeout and sustained network loss do not swallow the next 225 strides', async t => {
+test('a ten-second timeout and sustained network loss preserve all 260 strides', async t => {
   let count=0;
   const trip=tripTest(t,async (url,{signal})=>{
     if (++count === 1) return responseFor(url,{doors:[],areas:[
@@ -722,7 +723,7 @@ test('after 35 steps a six-second timeout and sustained network loss do not swal
     await settleGeometry();
     const now=Date.now();
     const data=trip.read(0,'male',route,now);
-    assert.equal(data.live,i<=35);
+    assert.equal(data.live,i<=42);
     const dr={...pos,lat:pos.lat+.7/111195,timestamp:now,heading:0,accuracy:3+i*.21,trusted:true,
       source:'dead_reckoning',positionTimestamp:now,distanceSinceAnchor:i*.7};
     const p=tracker.update({mode:'walk',floor:0,currentStep:0,steps,coordinates,context:'offline',
@@ -737,7 +738,7 @@ test('after 35 steps a six-second timeout and sustained network loss do not swal
 
 test('a late successful response after a suspended timeout cannot grant access', async t => {
   const trip=tripTest(t,async url=>{
-    t.mock.timers.setTime(107000);
+    t.mock.timers.setTime(110001);
     return responseFor(url);
   });
   await settleGeometry();
@@ -753,7 +754,7 @@ test('readiness waits for the response body, not HTTP headers, and reports an in
   });
   await settleGeometry();
   assert.equal(trip.preparation(),'preparing');
-  t.mock.timers.tick(6000);
+  t.mock.timers.tick(10000);
   await settleGeometry();
   assert.equal(trip.preparation(),'limited');
   assert.equal(trip.read(0,'male',route),null);
@@ -1009,25 +1010,26 @@ test('a clock rollback cannot reactivate a lease, and local constraints expire a
 test('a successful refresh renews a short lease but a timeout cannot extend it',async t=>{
   let calls=0;
   const trip=tripTest(t,async (url,{signal})=>{
-    if (++calls<=2) return leaseResponse(url,{ttl:25000});
+    if (++calls<=2) return leaseResponse(url,{ttl:26000});
     return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason)));
   });
   await settleGeometry();
-  for (const delay of [15000,15000,6000]) {
+  for (const delay of [15000,15000,10000]) {
     t.mock.timers.tick(delay);
     await settleGeometry();
   }
   assert.ok(trip.read(0,'male',route).leased);
-  assert.ok(!trip.read(0,'male',route,140000).leased);
+  assert.ok(!trip.read(0,'male',route,141000).leased);
 });
 
-test('server zero TTL cannot issue offline access',async t=>{
+test('server zero TTL keeps live access but cannot issue offline access',async t=>{
   let calls=0;
   const trip=tripTest(t,async url=>{
     if (++calls===1) return leaseResponse(url,{ttl:0});
     throw new TypeError('offline');
   });
   await settleGeometry();
+  assert.equal(trip.read(0,'male',route).live,true);
   t.mock.timers.tick(15000);
   await settleGeometry();
   assert.ok(isLocalGeometry(trip.read(0,'male',route).areas));
@@ -1081,4 +1083,289 @@ test('search beyond one stride only approaches a reachable authorized entrance o
     const held=constrainWalkingDr({...input,...change});
     assert.ok(!held || (!held.crossing && distance(held.geo,geo(0,10))>.8));
   }
+});
+
+const measuredOpening = width => ({accessId:7,provenance:'measured_verified',endpoints:[xy(-width/2,10),xy(width/2,10)]});
+const orderedStep = (areas,x,options={}) => {
+  const doors=certifiedRouteDoors([passage],route,'leg',0,areas,'walk',0,true);
+  return constrainWalkingDr({previous:geo(x,9.7),raw:{...raw(x,10.4,0),trusted:true,accuracy:2},
+    meters:.7,coordinates:route,along:9.7,policy:DEFAULT_NAVIGATION_POLICY,doors,areas,...options});
+};
+
+function held(step) {
+  assert.ok(!step || (!step.crossing && step.geo.lat<=geo(0,10).lat));
+}
+
+test('only the active route may use measured or bounded unknown width, including a diagonal stride',()=>{
+  for (const [width,x,allowed] of [[8,3,true],[12,-5,true],[.8,.6,false],[.8,.3,true],
+    [null,1.8,true],[null,-1.8,true],[null,2.01,false],[null,-2.01,false]]) {
+    const areas=normalizeWalkableAreas({floor:0,doors:[{...grant,...(width ? {opening:measuredOpening(width)} : {})}],
+      areas:[[-5,10],[10,110]].map(([s,n],i)=>({type:'Polygon',areaId:i+1,coordinates:[rect(-9,s,9,n)]}))});
+    const step=orderedStep(areas,x);
+    assert.equal(step?.crossing?.accessId===7,allowed,String([width,x]));
+    if (allowed) assert.deepEqual(step.geo,geo(x,10.4));
+    else assert.ok(!step || step.geo.lat<=geo(0,10).lat);
+    if (Math.abs(x)>.75) {
+      assert.ok(!legalLiveDoorCrossing(geo(x,9.7),geo(x,10.4),areas,Infinity));
+      held(orderedStep(areas,x,{doors:[]}));
+    }
+  }
+  const areas=snapshot();
+  const diagonal=orderedStep(areas,1.6,{raw:{...raw(1.9,10.33,25),trusted:true,accuracy:2}});
+  assert.equal(diagonal.crossing.accessId,7);
+  held(orderedStep(areas,1.8,{raw:{...raw(1.8,10.4,90),trusted:true,accuracy:2}}));
+});
+
+test('measured geometry needs provenance, the exact ID, a shared straight boundary and a unique grant',()=>{
+  const base=measuredOpening(8);
+  for (const opening of [null,{...base,provenance:'display'},{...base,provenance:undefined},
+      {...base,accessId:77},{...base,endpoints:[xy(-4,10),xy(4,10.01)]},
+      {...base,endpoints:[xy(1,10),xy(4,10)]},measuredOpening(14)]) {
+    const areas=snapshot([{...grant,opening}]);
+    assert.equal(certifiedRouteDoors([passage],route,'leg',0,areas).length,0);
+    held(orderedStep(areas,1.5));
+  }
+  const areas=snapshot([{...grant,opening:{...base,provenance:'measured_verified'}}]);
+  assert.equal(orderedStep(areas,3).crossing.accessId,7);
+  const stale=certifiedRouteDoors([passage],route,'leg',0,areas);
+  held(orderedStep(snapshot(),1.8,{doors:stale}));
+  held(orderedStep(areas,3,{coordinates:route.slice()}));
+  for (const grants of [[],[{...grant,authorized:false}],[grant,{...grant,doorId:43}], [{...grant,floor:1}],
+      [{...grant,accessId:8}], [{...grant,point:xy(.16,10)}],[{...grant,fromAreaId:2,toAreaId:1}]]) {
+    held(orderedStep(snapshot(grants),1.8));
+  }
+});
+
+test('clip just the affected flank at vertices, third rings, holes, and competing portals',()=>{
+  const floor=(source,target,extra=[])=>normalizeWalkableAreas({floor:0,doors:[grant],areas:[
+    {type:'Polygon',areaId:1,coordinates:source},{type:'Polygon',areaId:2,coordinates:target},...extra]});
+  const a=rect(-5,-5,5,10), b=rect(-5,10,5,110);
+  for (const areas of [
+    floor([a],[[b[0],xy(1,10),...b.slice(1)]]),
+    floor([a],[b],[{type:'Polygon',areaId:3,coordinates:[rect(.9,9,1.1,11)]}]),
+    floor([a,rect(.9,9.5,1.1,10)],[b]),
+    snapshot([grant,{...grant,doorId:43,accessId:8,point:xy(3,10)}]),
+    snapshot([grant,{...grant,doorId:43,accessId:8,point:xy(3,10),
+      opening:{accessId:8,provenance:'measured_verified',endpoints:[xy(1.5,10),xy(4,10)]}}])
+  ]) {
+    held(orderedStep(areas,1.8));
+    assert.equal(orderedStep(areas,-1.8)?.crossing?.accessId,7);
+  }
+  const corner=floor([a],[[b[0],xy(0,10),...b.slice(1)]]);
+  held(orderedStep(corner,1.8));
+  const obstruction=floor([a,rect(1.7,9.8,1.9,9.9)],[b]);
+  held(orderedStep(obstruction,1.8));
+  const gap=floor([a],[rect(-5,10.01,5,110)]);
+  held(orderedStep(gap,1.8));
+  const overlap=snapshot([{...grant,opening:measuredOpening(8)},{...grant,doorId:43,accessId:8,point:xy(3,10)}]);
+  held(orderedStep(overlap,1.8));
+});
+
+test('a verified opening survives only the matching live and unexpired offline lease, never a reroute origin',async t=>{
+  const layout=JSON.stringify({areas:[[-5,10],[10,110]].map(([s,n],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[rect(-6,s,6,n)]})),points:[[7,xy(0,10)]],
+    openings:[[7,[xy(-4,10),xy(4,10)],'measured_verified']]});
+  let calls=0;
+  const trip=tripTest(t,async url=>{
+    if (++calls>1) throw new TypeError('offline');
+    return leaseResponse(url,{ttl:60000,extra:{layout}});
+  });
+  await settleGeometry();
+  const read=()=>trip.read(0,'male',route);
+  const live=read().areas;
+  assert.equal(orderedStep(live,3).crossing.accessId,7);
+  assert.equal(trip.read(0,'female',route),null);
+  assert.equal(trip.read(1,'male',route),null);
+  const origin={...geo(3,10.4),accuracy:1,timestamp:Date.now()};
+  assert.equal(validWalkingOrigin(origin,geo(3,9.7),0,live,null,null,Date.now()),false);
+  assert.equal(calls,1);
+  t.mock.timers.tick(15000);await settleGeometry();
+  assert.ok(read().leased);
+  assert.equal(orderedStep(read().areas,3).crossing.accessId,7);
+  t.mock.timers.tick(45000);await settleGeometry();
+  assert.ok(!read().leased);
+  held(orderedStep(read().areas,3));
+});
+
+test('a withheld neighbouring point remains a geometric stop without becoming a credential',async t=>{
+  const layout=JSON.stringify({areas:[[-5,10],[10,110]].map(([s,n],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[rect(-6,s,6,n)]})),points:[[7,xy(0,10)],[8,xy(3,10)]]});
+  const trip=tripTest(t,async url=>leaseResponse(url,{extra:{layout}}));
+  await settleGeometry();
+  const {areas}=trip.read(0,'male',route);
+  assert.equal(orderedStep(areas,-1.8).crossing.accessId,7);
+  held(orderedStep(areas,1.8));
+  assert.ok(!legalLiveDoorCrossing(geo(3,9.7),geo(3,10.4),areas,1));
+});
+
+test('the route projector cannot turn a rejected, out-of-order or too narrow opening into a crossing',()=>{
+  const narrow=snapshot([{...grant,opening:measuredOpening(.8)}]);
+  const shifted=[xy(.6,0),xy(.6,100)];
+  for (const live of [false,true]) {
+    const doors=certifiedRouteDoors([passage],shifted,'leg',0,narrow,'route',0,live);
+    assert.equal(doors.length,1);
+    assert.ok(!legalRouteInterval(shifted,9.7,10.4,narrow,doors));
+    assert.ok(!legalWalkingFix(geo(.6,9.7),geo(.6,10.4),shifted,narrow,doors,1,5));
+  }
+  const areas=snapshot();
+  const reverse={previous:geo(1.8,10.4),raw:{...raw(1.8,9.7,180),accuracy:2,trusted:true}};
+  const back=orderedStep(areas,1.8,reverse);
+  assert.ok(!back || (!back.crossing && back.geo.lat>=geo(0,10).lat));
+  for (const sequence of [[{...passage,isAllowed:false}],[{...passage,floor:1}],
+    [{...passage,accessId:99},passage],[passage,{...passage,routeM:.09}]]) {
+    const doors=certifiedRouteDoors(sequence,route,'leg',0,areas,'route',0,true);
+    assert.equal(doors.length,0);
+    held(orderedStep(areas,1.8,{doors}));
+  }
+});
+
+test('slow conditional snapshots refresh from start, serialize prefetch and expire on either clock', async t=>{
+  let mono=0, busy=0, peak=0;
+  t.mock.method(performance,'now',()=>mono);
+  const calls=[];
+  const trip=tripTest(t,async (url,{signal})=>{
+    const params=new URL(url).searchParams;
+    calls.push([params.get('floor'),mono,params.has('layoutVersion')]);
+    peak=Math.max(peak,++busy);
+    try {
+      const response=leaseResponse(url,{ttl:60000});
+      await new Promise((resolve,reject)=>{
+        setTimeout(resolve,8000);
+        signal.addEventListener('abort',()=>reject(signal.reason));
+      });
+      return response;
+    } finally {busy--;}
+  },[{floor:0,toFloor:1}]);
+  const tick=async ms=>{mono+=ms;t.mock.timers.tick(ms);await settleGeometry();};
+  const read=()=>trip.read(0,'male',route);
+  await settleGeometry();
+  await tick(8000);
+  assert.equal(read()?.live,true);
+  assert.equal(read().at,100000);
+  await tick(7000);
+  await tick(1000);
+  await tick(8000);
+  assert.equal(read().at,116000);
+  await tick(7000);
+  assert.deepEqual(calls,[['0',0,false],['1',8000,false],['0',16000,true],['0',31000,true]]);
+  assert.equal(peak,1);
+  mono=46001;
+  assert.equal(read().live,false);
+  assert.ok(read().leased);
+});
+
+for(const kind of ['invalid','negativeTTL','revoked','late','cancelled','rollback']){
+  test('delayed conditional response cannot restore a grant: '+kind,async t=>{
+    let mono=0, finish, requests=0;
+    t.mock.method(performance,'now',()=>mono);
+    const trip=tripTest(t,async url=>{
+      if(++requests===1)return leaseResponse(url);
+      return new Promise(resolve=>{finish=()=>resolve(leaseResponse(url,{
+        doors:kind==='revoked'?[]:undefined,
+        extra:kind==='invalid'?{snapshot:'wrong'}:kind==='negativeTTL'?{issuedAt:9100000,expiresAt:9099999}:{issuedAt:1000,expiresAt:61000}
+      }));});
+    });
+    await settleGeometry();
+    t.mock.timers.tick(15000);await settleGeometry();
+    t.mock.timers.tick(8000);
+    if(kind==='cancelled')trip.close();
+    if(kind==='late')mono=10001;
+    if(kind==='rollback')t.mock.timers.setTime(114999);
+    finish();await settleGeometry();
+    const result=trip.read(0,'male',route);
+    assert.equal(requests,2);
+    if(kind==='revoked'){
+      assert.ok(result?.live);
+      assert.equal(certifiedRouteDoors([passage],route,'leg',0,result.areas).length,0);
+    }else assert.ok(!result?.live);
+  });
+}
+
+
+test('wall expiry counts the transfer and a rollback cannot restore live access',async t=>{
+  const trip=tripTest(t,async url=>{
+    const response=leaseResponse(url);
+    t.mock.timers.setTime(109000);
+    return response;
+  });
+  await settleGeometry();
+  const read=now=>trip.read(0,'male',route,now);
+  assert.ok(read(129999).live);
+  assert.equal(read(130000).live,false);
+  assert.equal(read(129999).live,false);
+});
+
+for (const issuedAt of [1000, 9100000]) {
+  for (const ttl of [0, 7000, 20000]) {
+    test(`server epoch ${issuedAt}, offline TTL ${ttl}: live access is independent, lease starts at request`, async t=>{
+      let mono=0, calls=0;
+      t.mock.method(performance,'now',()=>mono);
+      const trip=tripTest(t,async url=>{
+        if (++calls>1) throw new TypeError('offline');
+        await new Promise(resolve=>setTimeout(resolve,8000));
+        return leaseResponse(url,{extra:{issuedAt,expiresAt:issuedAt+ttl}});
+      });
+      const read=()=>trip.read(0,'male',route);
+      const tick=async ms=>{mono+=ms;t.mock.timers.tick(ms);await settleGeometry();};
+      await settleGeometry();
+      await tick(8000);
+      assert.ok(read()?.live);
+      assert.equal(certifiedRouteDoors([passage],route,'leg',0,read().areas).length,1);
+      await tick(7000);
+      assert.equal(calls,2);
+      assert.equal(read().live,false);
+      assert.equal(read().leased,ttl>15000);
+      if(ttl>15000){
+        await tick(4999);
+        assert.ok(read().leased);
+        await tick(1);
+      }
+      assert.ok(!read().leased && isLocalGeometry(read().areas));
+      assert.equal(certifiedRouteDoors([passage],route,'leg',0,read().areas).length,0);
+    });
+  }
+}
+
+test('roundoff at an exact shared edge preserves the real ordered opening at high DR uncertainty', () => {
+  const turn = 43 * Math.PI / 180;
+  const onFloor = (u,n) => xy(u*Math.cos(turn)-n*Math.sin(turn), 10+u*Math.sin(turn)+n*Math.cos(turn));
+  const position = (u,n) => {
+    const [lng,lat] = onFloor(u,n);
+    return {lng,lat};
+  };
+  const extent = 1.298;
+  const polygon = (s,n,lo=-extent,hi=extent) =>
+    [onFloor(lo,s),onFloor(hi,s),onFloor(hi,n),onFloor(lo,n),onFloor(lo,s)];
+  const dap = .000041;
+  const path = [onFloor(0,-8),onFloor(0,8)];
+  const door = {...passage, routeM:.5, coord:{lon:onFloor(0,dap)[0],lat:onFloor(0,dap)[1]}};
+  const access = {...grant,point:onFloor(0,dap),bidirectional:false};
+  const ground = ({doors=[access],portals,gap=0,hole=false,floor=0,overlap=false}={}) => normalizeWalkableAreas({
+    floor, doors, portals, areas:[
+      {type:'Polygon',areaId:1,coordinates:[polygon(-8,0),...(hole ? [polygon(-.015,-.005,.95,1.10)] : [])]},
+      {type:'Polygon',areaId:2,coordinates:[polygon(gap,8)]},
+      ...(overlap ? [{type:'Polygon',areaId:1,coordinates:[polygon(-1,1,-.2,.2)]}] : [])
+    ]
+  });
+  const step = (areas,u=1.024,extra={}) => constrainWalkingDr({
+    previous:position(u,-.02), raw:{...position(u,.68),heading:317,trusted:true,accuracy:112.5},
+    areas, meters:.7, along:7.98, coordinates:path, policy:DEFAULT_NAVIGATION_POLICY,
+    doors:certifiedRouteDoors([door],path,'leg',0,areas,'walk',0,true), ...extra
+  });
+  const valid = ground();
+  assert.equal(legalLiveDoorCrossing(position(1.024,-.02),position(1.024,.68),valid,.82),false);
+  assert.deepEqual(step(valid)?.crossing,{doorId:access.doorId,accessId:access.accessId});
+  assert.deepEqual(step(valid)?.geo,position(1.024,.68));
+  for (const [index,[areas,u]] of [
+    [valid,extent], [valid,extent+.01],
+    [ground({gap:.0004}),1.024], [ground({hole:true}),1.024], [ground({overlap:true}),1.024],
+    [ground({floor:1}),1.024], [ground({doors:[]}),1.024],
+    [ground({doors:[{...access,authorized:false}]}),1.024],
+    [ground({doors:[{...access,fromAreaId:2,toAreaId:1}]}),1.024],
+    [ground({portals:[access,{accessId:8,point:onFloor(1.2,dap)}]}),1.024],
+    [ground({doors:[{...access,point:onFloor(0,.0015)}]}),1.024]
+  ].entries()) assert.equal(step(areas,u)?.crossing,undefined, String(index));
+  assert.equal(step(valid,1.024,{doors:[]})?.crossing,undefined);
+  assert.equal(step(valid,1.024,{raw:{...position(1.024,.68),heading:317,trusted:true,bridged:true,accuracy:112.5}})?.crossing,undefined);
+  assert.equal(step(valid,1.024,{raw:{...position(1.024,.68),heading:227,trusted:true,accuracy:112.5}})?.crossing,undefined);
 });

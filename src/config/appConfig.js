@@ -13,7 +13,7 @@ const inferHostedBaseUrl = () => {
   return null;
 };
 
-const apiBaseUrl = (import.meta?.env?.VITE_API_BASE_URL?.trim() || inferHostedBaseUrl() || 'http://localhost:8080').replace(/\/$/, '');
+const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL?.trim() || inferHostedBaseUrl() || 'http://localhost:8080').replace(/\/$/, '');
 const defaultTileBaseUrl = apiBaseUrl + '/tiles';
 const defaultRoutingRouteUrl = `${apiBaseUrl}/api/v1/routing/route`;
 const defaultLanguagesUrl = `${apiBaseUrl}/api/v1/languages`;

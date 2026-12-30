@@ -35,6 +35,10 @@
   touch-action: manipulation;
 }
 
-.rng-map-controls [aria-pressed="true"] svg {
-  transform: rotate(40deg) scaleX(.9);
+.rng-compass-icon {
+  transform: rotate(var(--rng-map-north, 0deg));
+}
+
+.rng-map-controls [aria-pressed="true"] .rng-compass-icon circle {
+  stroke-width: 2;
 }
