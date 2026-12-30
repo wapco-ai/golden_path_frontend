@@ -1611,6 +1611,26 @@ async function rngCamera(page) {
   });
 }
 
+// Read the displayed transform, rather than the intended navigation heading.
+const compassBearing = page => page.locator('.rng-compass-icon').evaluate(icon => {
+  const matrix = new DOMMatrixReadOnly(getComputedStyle(icon).transform);
+  return (Math.atan2(matrix.b, matrix.a) * 180 / Math.PI + 360) % 360;
+});
+
+test('the compass needle shows geographic north through MapLibre rotations', async ({page}) => {
+  await setup(page, 40, true, true);
+  await rngCamera(page);
+  const control = page.locator('.rng-map-controls button[aria-pressed]');
+  for (const [bearing, north] of [[0,0],[90,270],[180,180],[270,90]]) {
+    await page.evaluate(b => window.rngMap.jumpTo({bearing:b}), bearing);
+    await expect.poll(() => compassBearing(page)).toBeCloseTo(north, 3);
+    await expect(control).toHaveAttribute('aria-pressed','true');
+  }
+  await page.evaluate(() => window.rngMap.easeTo({bearing:45,duration:300}));
+  await page.clock.runFor(450);
+  await expect.poll(() => compassBearing(page)).toBeCloseTo(315, 3);
+});
+
 test.describe('RNG map controls', () => {
   test.use({ hasTouch: true });
 
@@ -1633,9 +1653,12 @@ test.describe('RNG map controls', () => {
     const flat = await rngCamera(page);
     expect(flat).toMatchObject({ pitch: 0, zoom: 20, marker: start.marker, floor: start.floor });
     expect(flat.bearing).toBeCloseTo(start.bearing);
+    await expect.poll(() => compassBearing(page)).toBeCloseTo((360-flat.bearing)%360, 2);
     flat.center.forEach((value, i) => expect(value).toBeCloseTo(start.center[i], 7));
     await zoomIn.click();
-    expect(await rngCamera(page)).toMatchObject({ pitch: 0, zoom: 21 });
+    const zoomed = await rngCamera(page);
+    expect(zoomed).toMatchObject({ pitch: 0, zoom: 21 });
+    await expect.poll(() => compassBearing(page)).toBeCloseTo((360-zoomed.bearing)%360, 2);
     await zoomOut.click();
     await zoomOut.click();
     await view.click();
@@ -2177,15 +2200,17 @@ test('settings help covers every field and preserves edits across tabs and sizes
 
 
 test('walk through a right-angle bend while the estimate is short of the vertex', async ({ page }) => {
-  await setup(page, 60, false, true, null, false, false, null, true, null, 'final-bends',
+  await setup(page, 60, true, true, null, false, false, null, true, null, 'final-bends',
     { gps_max_accuracy_m: 30, gps_progress_accuracy_m: 10, route_window_m: 6, reroute_distance_m: 15 });
   await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1200)));
   await page.evaluate(() => window.sendWalkingGps(0, 3, 1200));
   const progress = page.getByTestId('step-diagnostic-progress');
   await walk(page, 28);
   await expect(progress).toHaveText('19.6');
+  expect((await rngCamera(page)).bearing).toBeCloseTo(0, 0);
   await walk(page, 14, 90);
   expect(Number(await progress.textContent())).toBeCloseTo(29.8, 0);
+  expect((await rngCamera(page)).bearing).toBeCloseTo(90, 0);
   await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode', 'live');
 });
 
@@ -2723,11 +2748,15 @@ for (const allowed of [true, false]) {
       expect(inside.north).toBeLessThan(18);
     } else expect(inside.north).toBeLessThanOrEqual(14.2);
     await expect.poll(style).toBe(allowed ? 'engineering-map' : 'mbtiles-satellite');
+    await page.evaluate(() => window.rngMap.jumpTo({bearing:90}));
+    await expect.poll(() => compassBearing(page)).toBeCloseTo(270, 3);
     await walk(page, 7, 8);
     const outside = await readWalkingMarker(page);
     if (allowed) expect(outside.north).toBeGreaterThan(19.1);
     else expect(outside.north).toBeLessThanOrEqual(14.2);
     await expect.poll(style).toBe('mbtiles-satellite');
+    await page.evaluate(() => window.rngMap.jumpTo({bearing:270}));
+    await expect.poll(() => compassBearing(page)).toBeCloseTo(90, 3);
     expect(snapshots).toHaveLength(initial);
     // Only the normal watcher can initiate a refresh, with backoff on failure.
     if (attempts.length) expect(attempts[0]-snapshots.at(-1)).toBeGreaterThanOrEqual(15000);

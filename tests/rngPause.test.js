@@ -2,7 +2,9 @@ import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/
 setNavigationPolicy({ ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true });
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getResumePosition, pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt } from '../src/utils/rngPause.js';
+import { getResumePosition, pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt, backgroundResumeStation } from '../src/utils/rngPause.js';
+
+import { normalizeWalkableAreas } from '../src/utils/walkableDr.js';
 
 const coordinates = [[59.615, 36.287], [59.615, 36.288], [59.615, 36.289]];
 const steps = [{ fromM: 0, coordinates: coordinates.slice(0, 2) },
@@ -79,4 +81,37 @@ test('unresponsive position provider times out instead of leaving resume permane
   const rejected = assert.rejects(pending, /location/);
   t.mock.timers.tick(11000);
   await rejected;
+});
+
+test('automatic continuation needs a fresh same-floor reference connected to the public walking leg', () => {
+  const startedAt = 100000;
+  const now = startedAt+2000;
+  const step = {type:'stepStart',floor:0,segmentId:1};
+  const paused = {startedAt,frame:{floor:0,routeM:.25}};
+  const fix = {lat:36.288,lng:59.615,accuracy:3,timestamp:now-50,floor:0};
+  const area = (minLat,maxLat,minLng,maxLng) => [
+    [minLng,minLat],[maxLng,minLat],[maxLng,maxLat],[minLng,maxLat],[minLng,minLat]
+  ];
+  const shell = area(36.286,36.290,59.614,59.616);
+  const hole = area(36.28765,36.28775,59.6149,59.6151);
+  const geometry = (...rings) => normalizeWalkableAreas({floor:0,
+    areas:[{areaId:1,type:'Polygon',coordinates:rings}]});
+  const route = {type:'Feature',geometry:{type:'LineString',coordinates},properties:{floor:0}};
+  const snapshot = {areas:geometry(shell),live:true};
+  const verify = (point=fix, access=snapshot, graph=route, active=step) =>
+    backgroundResumeStation(point,paused,active,graph,coordinates,access,[active],now);
+  assert.ok(Math.abs(verify() - .5) < .001);
+  assert.ok(Math.abs(verify(fix,{areas:snapshot.areas,leased:true}) - .5) < .001);
+  assert.equal(verify(fix,{areas:snapshot.areas}),null);
+  assert.equal(verify({...fix,floor:1}),null);
+  assert.equal(verify({...fix,timestamp:startedAt}),null);
+  assert.equal(verify(fix,{live:true,areas:geometry(shell,hole)}),null);
+  assert.equal(verify(fix,snapshot,route,{...step,type:'stepChangeFloor'}),null);
+  const door = {type:'stepPassDoor',floor:0,segmentId:1,routeM:.4};
+  assert.equal(verify(fix,snapshot,{...route,properties:{floor:0,doorPassages:[door]}}),null);
+  const multi = { ...route, properties:{floor:0,multifloor:true,segments:[
+    { ...route,kind:'walk',floor:0,id:1 },{ ...route,kind:'walk',floor:1,id:2 }
+  ]}};
+  assert.equal(verify(fix,snapshot,multi),null);
+  assert.ok(Math.abs(verify({...fix,fromQr:true},snapshot,multi) - .5) < .001);
 });

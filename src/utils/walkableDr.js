@@ -178,20 +178,39 @@ function buildInterval(areas, snapshot, grant) {
   const measured = explicit && ends.map(p=>metric(p,origin));
   const radius = explicit ? Math.max(...measured.map(p=>Math.hypot(...p))) : 2;
   const polygons = nearbyPolygons(areas,origin,radius);
-  const pair = [grant.fromAreaId,grant.toAreaId].map(id=>
-    polygons.filter(poly=>areaIds.get(poly)===id && covers(zero,poly)));
-  if (pair.some(matches=>matches.length!==1)) return null;
-  const [source,target] = pair.map(matches=>matches[0]);
-  const border = [source,target].map(poly=>edges(poly[0]).filter(([a,b])=>onEdge(zero,a,b)));
-  if (border.some(matches=>matches.length!==1)) return null;
-  const [[edge],[other]] = border;
+  const eps = 1e-6; // same on-edge precision as onEdge, in metres
+  const pointPrecisionM = .001;
+  const areaPair = [grant.fromAreaId,grant.toAreaId].map(id=>polygons.filter(poly=>areaIds.get(poly)===id));
+  const candidates = predicate => areaPair.map(matches=>matches.flatMap(poly=>
+    edges(poly[0]).filter(predicate).map(edge=>({poly,edge}))));
+  let pair = candidates(([a,b])=>onEdge(zero,a,b));
+  let center = zero;
+  if (pair.some(matches=>matches.length!==1)) {
+    if (explicit || pair.some(matches=>matches.length>1)) return null;
+    // The exported point can be a fraction of a millimetre off an
+    // otherwise exact shared boundary. Snap the interval centre only:
+    // keep the grant coordinates and the original edge checks unchanged.
+    const projectOrigin = ([a,b]) => {
+      const d = sub(b,a);
+      const t = -dot(a,d)/dot(d,d);
+      return t>0 && t<1 ? at(a,b,t) : null;
+    };
+    pair = candidates(edge=>{
+      const projected = projectOrigin(edge);
+      return projected && Math.hypot(...projected)<=pointPrecisionM;
+    });
+    if (pair.some(matches=>matches.length!==1)) return null;
+    center = projectOrigin(pair[0][0].edge);
+  }
+  const [[{poly:source,edge}],[{poly:target,edge:other}]] = pair;
+  if (!covers(center,source) || !covers(center,target) || !onEdge(center,...other)
+      || areaPair.some(matches=>matches.filter(poly=>covers(center,poly)).length!==1)) return null;
   const delta = sub(edge[1],edge[0]);
   const axis = delta.map(v=>v/Math.hypot(...delta));
-  const station = p=>dot(axis,p);
-  const offset = p=>cross(axis,p);
+  const station = p=>dot(axis,sub(p,center));
+  const offset = p=>cross(axis,sub(p,center));
   const range = points=>points.map(station).sort((a,b)=>a-b);
   const left = range(edge), right = range(other);
-  const eps = 1e-6; // same on-edge precision as onEdge, in metres
   if (other.some(p=>Math.abs(offset(p))>eps)) return null;
   // Opposite interiors are required, regardless of ring winding.
   const side=(poly,[a,b])=>Math.sign(station(b)-station(a)) *
@@ -207,7 +226,7 @@ function buildInterval(areas, snapshot, grant) {
     else lo = hi = 0;
   };
   for (const poly of polygons) {
-    if (poly!==source && poly!==target && insideRing(zero,poly[0])>=0) return null;
+    if (poly!==source && poly!==target && (insideRing(center,poly[0])>=0 || insideRing(zero,poly[0])>=0)) return null;
     for (const ring of poly) for (const [a,b] of edges(ring)) {
       if (a===edge[0] || a===other[0]) continue;
       const u=offset(a), v=offset(b);
@@ -225,7 +244,8 @@ function buildInterval(areas, snapshot, grant) {
   for (const neighbour of neighbours) {
     if (!neighbour || neighbour.accessId===grant.accessId || !validPoint(neighbour.point)) continue;
     const p=metric(neighbour.point,origin);
-    if (Math.abs(offset(p))>eps || station(p)<start || station(p)>end) continue;
+    // Treat rounded neighbours conservatively when reserving their space.
+    if (Math.abs(offset(p))>(explicit ? eps : pointPrecisionM) || station(p)<start || station(p)>end) continue;
     if (neighbour.opening !== undefined) {
       const points=neighbour.opening?.endpoints;
       if (!Array.isArray(points) || points.length!==2 || !points.every(validPoint)) return null;
@@ -594,9 +614,11 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
     const foot = projectPointOnRoute(from,coordinates);
     if (accessInterval(areas,routeGrant) && foot && startingAreas.length===1 && startingPolygons(b,localAreas).length===1
         && legalWalkableConnection(previous,foot.geo,areas)
-        && Number.isFinite(raw.accuracy) && raw.accuracy<policy.warning_uncertainty_m
+        && Number.isFinite(raw.accuracy) && raw.accuracy>=0
         && headingDifference(raw.heading,bearingAtRouteM([from,target],0))<=policy.heading_tolerance_deg) {
       const {doorId,accessId}=pending;
+      // A measured crossing of this exact opening can consume its route
+      // grant. Accumulated uncertainty still gates detached reroute origins.
       return decision('ordered-opening',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
     }
   }

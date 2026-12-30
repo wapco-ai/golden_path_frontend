@@ -1325,3 +1325,47 @@ for (const issuedAt of [1000, 9100000]) {
     });
   }
 }
+
+test('roundoff at an exact shared edge preserves the real ordered opening at high DR uncertainty', () => {
+  const turn = 43 * Math.PI / 180;
+  const onFloor = (u,n) => xy(u*Math.cos(turn)-n*Math.sin(turn), 10+u*Math.sin(turn)+n*Math.cos(turn));
+  const position = (u,n) => {
+    const [lng,lat] = onFloor(u,n);
+    return {lng,lat};
+  };
+  const extent = 1.298;
+  const polygon = (s,n,lo=-extent,hi=extent) =>
+    [onFloor(lo,s),onFloor(hi,s),onFloor(hi,n),onFloor(lo,n),onFloor(lo,s)];
+  const dap = .000041;
+  const path = [onFloor(0,-8),onFloor(0,8)];
+  const door = {...passage, routeM:.5, coord:{lon:onFloor(0,dap)[0],lat:onFloor(0,dap)[1]}};
+  const access = {...grant,point:onFloor(0,dap),bidirectional:false};
+  const ground = ({doors=[access],portals,gap=0,hole=false,floor=0,overlap=false}={}) => normalizeWalkableAreas({
+    floor, doors, portals, areas:[
+      {type:'Polygon',areaId:1,coordinates:[polygon(-8,0),...(hole ? [polygon(-.015,-.005,.95,1.10)] : [])]},
+      {type:'Polygon',areaId:2,coordinates:[polygon(gap,8)]},
+      ...(overlap ? [{type:'Polygon',areaId:1,coordinates:[polygon(-1,1,-.2,.2)]}] : [])
+    ]
+  });
+  const step = (areas,u=1.024,extra={}) => constrainWalkingDr({
+    previous:position(u,-.02), raw:{...position(u,.68),heading:317,trusted:true,accuracy:112.5},
+    areas, meters:.7, along:7.98, coordinates:path, policy:DEFAULT_NAVIGATION_POLICY,
+    doors:certifiedRouteDoors([door],path,'leg',0,areas,'walk',0,true), ...extra
+  });
+  const valid = ground();
+  assert.equal(legalLiveDoorCrossing(position(1.024,-.02),position(1.024,.68),valid,.82),false);
+  assert.deepEqual(step(valid)?.crossing,{doorId:access.doorId,accessId:access.accessId});
+  assert.deepEqual(step(valid)?.geo,position(1.024,.68));
+  for (const [index,[areas,u]] of [
+    [valid,extent], [valid,extent+.01],
+    [ground({gap:.0004}),1.024], [ground({hole:true}),1.024], [ground({overlap:true}),1.024],
+    [ground({floor:1}),1.024], [ground({doors:[]}),1.024],
+    [ground({doors:[{...access,authorized:false}]}),1.024],
+    [ground({doors:[{...access,fromAreaId:2,toAreaId:1}]}),1.024],
+    [ground({portals:[access,{accessId:8,point:onFloor(1.2,dap)}]}),1.024],
+    [ground({doors:[{...access,point:onFloor(0,.0015)}]}),1.024]
+  ].entries()) assert.equal(step(areas,u)?.crossing,undefined, String(index));
+  assert.equal(step(valid,1.024,{doors:[]})?.crossing,undefined);
+  assert.equal(step(valid,1.024,{raw:{...position(1.024,.68),heading:317,trusted:true,bridged:true,accuracy:112.5}})?.crossing,undefined);
+  assert.equal(step(valid,1.024,{raw:{...position(1.024,.68),heading:227,trusted:true,accuracy:112.5}})?.crossing,undefined);
+});

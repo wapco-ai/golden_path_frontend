@@ -183,11 +183,13 @@ export const resolveNavigationFrame = ({
     scopeGeo,
     ...(marker && { markerGeo: marker.geo, markerMatched: marker.matched, markerReason: marker.reason }),
     ...(marker?.matched && Number.isFinite(marker.markerRouteM) && { markerRouteM: marker.markerRouteM }),
+    ...(Number.isFinite(marker?.cameraHeading) && marker.cameraHeading !== marker.heading
+      && { markerGuideHeading: marker.heading }),
     heading: live && step?.type !== 'stepChangeFloor'
       ? bearingAtRouteM(routeCoordinates, routeM) ?? heading : heading,
     ...(following && { markerHeading: Number.isFinite(liveHeading) ? liveHeading
       : marker?.course ?? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) }),
-    mapHeading: following ? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) ?? heading
+    mapHeading: following ? marker?.cameraHeading ?? marker?.heading ?? bearingAtRouteM(routeCoordinates, routeM) ?? heading
       : live && Number.isFinite(liveHeading) ? liveHeading : heading,
     floor: floor === undefined ? 0 : Number(floor),
     mode: isDemoMode ? 'demo' : hasArrived ? 'arrived' : live ? 'live' : 'preview',

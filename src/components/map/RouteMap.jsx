@@ -160,6 +160,7 @@ const RouteMap = forwardRef(({
   is3DView,
   navigationZoom = RNG_GUIDANCE_ZOOM,
   onNavigationZoom,
+  onMapBearingChange,
   routeGeo,
   alternativeRoutes = [],
   onSelectAlternativeRoute,
@@ -352,10 +353,18 @@ const RouteMap = forwardRef(({
     );
   }, [language]);
 
+  const updateMapBearing = useCallback(value => {
+    setBearing(value);
+    onMapBearingChange?.(value);
+  }, [onMapBearingChange]);
+
   const handleMapLoad = useCallback((event) => {
-    if (!isEngineeringMap) initHaramVectorLayers(event?.target || event, vectorTileConfig);
+    const map = event.target;
+    if (map !== mapRef.current?.getMap()) return;
+    updateMapBearing(map.getBearing());
+    if (!isEngineeringMap) initHaramVectorLayers(map, vectorTileConfig);
     setMapReady(value => value + 1);
-  }, [isEngineeringMap, vectorTileConfig]);
+  }, [isEngineeringMap, vectorTileConfig, updateMapBearing]);
 
   useEffect(() => {
     let cancelled = false;
@@ -682,7 +691,9 @@ const RouteMap = forwardRef(({
       styleDiffing={false}
       interactiveLayerIds={altLayerIds}
       onLoad={handleMapLoad}
-      onMove={(event) => setBearing(event.viewState.bearing)}
+      onMove={event => {
+        if (event.target === mapRef.current?.getMap()) updateMapBearing(event.target.getBearing());
+      }}
       touchZoomRotate={followZoom ? { around: 'center' } : true}
       touchPitch={!followZoom}
       dragPan={!pinching}
