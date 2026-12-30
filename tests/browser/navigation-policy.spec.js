@@ -566,6 +566,11 @@ for (const state of ['prompt', 'denied']) {
 test('QR walking shows one persistent source pill and short missing-position notices', async ({ page }) => {
   test.setTimeout(120000);
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    const permission = Object.assign(new EventTarget(), { state: 'granted' });
+    const query = navigator.permissions.query.bind(navigator.permissions);
+    navigator.permissions.query = async descriptor => descriptor.name === 'geolocation' ? permission : query(descriptor);
+  });
   await setup(page, 40, false, false, null, false, false, null, true, {
     id: '985', name: 'ورودی باب الرضا (ع)', coordinates: [36.285120129044, 59.613485450567005],
     freezeClock: true
@@ -2851,3 +2856,92 @@ test('eight-second conditional walk-v1 refresh stays live and cancelled response
   expect(await liveAt()).toBeFalsy();
   expect(requests).toHaveLength(3);
 });
+
+for (const offlineSeconds of [0, 60]) {
+  test(`ordered walking waits for scoped geometry and resumes with a valid lease (${offlineSeconds}s)`, async ({page}) => {
+    const y = n => 36.287 + n/111195;
+    const areas = [[-5,20],[20,120]].map(([lo,hi],i) => ({
+      type:'Polygon', areaId:i+1, coordinates:[[
+        [59.6149,y(lo)],[59.6151,y(lo)],[59.6151,y(hi)],[59.6149,y(hi)],[59.6149,y(lo)]
+      ]]
+    }));
+    const passage = {type:'stepPassDoor', floor:0, doorId:101, accessId:201, fromAreaId:1, toAreaId:2,
+      routeM:.2, coord:{lon:59.615,lat:y(20)}};
+    const layout = JSON.stringify({areas,points:[[201,[59.615,y(20)]]]});
+    const requests = [];
+    let release;
+    let blocked = new Promise(resolve => { release = resolve; });
+    const statuses = preparationStatuses(page);
+    let ready = 0;
+    page.on('console',message => {
+      const line = message.text();
+      if (line.startsWith('[GP-NAV] ') && JSON.parse(line.slice(9)).event === 'geometry.ready') ready++;
+    });
+    try {
+      await setup(page,100,false,true,null,false,false,null,false,null,null,{},false,true,{
+        previewOnly:true, passages:[passage],
+        onRequest:async params => { requests.push(Number(params.get('snapshot').split('-')[0])); await blocked; },
+        access:params => {
+          const issuedAt = Number(params.get('snapshot').split('-')[0]);
+          return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt+offlineSeconds*1000,
+            layoutVersion:'a'.repeat(64),layout,doors:[{...passage,bidirectional:false,offline:true}]};
+        }
+      });
+      const state = page.locator('.routing-page');
+      const confirm = page.locator('.nav-decision[data-kind="start"] .nav-primary');
+      const pause = page.getByRole('button',{name:'توقف موقت',exact:true});
+      const resume = page.getByRole('button',{name:'ادامه مسیر',exact:true});
+      const progress = page.getByTestId('step-diagnostic-progress');
+      await page.locator('.start-routing-button').click();
+      await confirm.click();
+      await walk(page,4);
+      await expect(state).not.toHaveAttribute('data-navigation-mode','live');
+      expect(requests.length).toBeGreaterThan(0);
+      release();
+      await expect.poll(() => statuses.at(-1)).toBe('ready');
+      await confirm.click();
+      await expect(pause).toBeVisible();
+      await walk(page,5);
+      const before = Number(await progress.innerText());
+      expect(before).toBeGreaterThan(0);
+      const requestsBeforePause = requests.length;
+      await pause.click();
+      await page.evaluate(() => {
+        Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+        window.dispatchEvent(new Event('offline'));
+      });
+      if (requests.length > requestsBeforePause) {
+        expect(requests[requestsBeforePause] - requests[requestsBeforePause-1]).toBeGreaterThanOrEqual(15000);
+      }
+      if (!offlineSeconds) {
+        await resume.click();
+        await walk(page,4);
+        await expect(state).toHaveAttribute('data-navigation-mode','paused');
+        expect(Number(await progress.innerText())).toBeCloseTo(before,1);
+        blocked = new Promise(resolve => { release = resolve; });
+        const beforeReconnect = requests.length;
+        const readyBefore = ready;
+        await page.evaluate(() => {
+          delete navigator.onLine;
+          window.dispatchEvent(new Event('online'));
+        });
+        await expect.poll(() => requests.length).toBeGreaterThan(beforeReconnect);
+        await walk(page,4);
+        await expect(state).toHaveAttribute('data-navigation-mode','paused');
+        release();
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        await expect.poll(() => ready).toBeGreaterThan(readyBefore);
+      }
+      const requestsBeforeResume = requests.length;
+      page.once('dialog', dialog => dialog.accept());
+      await resume.or(page.getByRole('button',{name:'تلاش دوباره',exact:true})).click();
+      await expect(state).toHaveAttribute('data-navigation-mode','live');
+      expect(Number(await progress.innerText())).toBeCloseTo(before,1);
+      await walk(page,4);
+      expect(Number(await progress.innerText())-before).toBeCloseTo(2.8,1);
+      if (requests.length > requestsBeforeResume) {
+        expect(requests[requestsBeforeResume] - requests[requestsBeforeResume-1]).toBeGreaterThanOrEqual(15000);
+      }
+    } finally { release(); }
+  });
+}

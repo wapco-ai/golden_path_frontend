@@ -2110,3 +2110,81 @@ test('translated lateral strides keep the ordered leg fixed and require a live c
     if(mode==='live'||mode==='return')close(t.tracker.along,9.1);
   }
 });
+
+test('late geometry restores a drifting straight from a saved GPS walk without repeating distance', () => {
+  const gate = { ...missedDoors[0], routeM: .32, coord: { lon: lng, lat: point(32).lat }, point: line([[32]])[0] };
+  const rooms = [[-5,32],[32,105]].map(([lo,hi],i) => ({
+    type: 'Polygon', areaId: i+1, coordinates: [line([[lo,-10],[lo,10],[hi,10],[hi,-10],[lo,-10]])]
+  }));
+  const areas = normalizeWalkableAreas({floor:0, areas:rooms, doors:[gate]});
+  for (const bias of [-7, 7]) for (const mode of ['start','ready','resume','delayed','three','lease','denied','revoked','expired','wrong floor']) {
+    const t = walk(corridorPolicy, [[0],[100]], route, null, [gate]);
+    const tracker = t.tracker;
+    const angle = bias * Math.PI / 180;
+    const saved = mode === 'start' ? 0 : 8.4;
+    const allowed = ['start','ready','resume','delayed','three','lease'].includes(mode);
+    if (saved) {
+      tracker.reset(saved * Math.cos(angle) / 100, saved, true);
+      tracker.walkEstimated = true;
+      tracker.walkDistance = 0;
+      tracker.walkTrustedPosition = {...point(0), floor:0, accuracy:3, timestamp:90000};
+      tracker.snappedGeo = tracker.drGeometryPosition = point(saved * Math.cos(angle), saved * Math.sin(angle));
+      if (mode === 'ready') t.setAreas(areas);
+      t.wait(200);
+    }
+    const first = ['three','lease','denied'].includes(mode) ? 4 : mode === 'delayed' ? 3 : saved ? 1 : 2;
+    const grants = mode === 'denied' ? withDoorGrants(areas,0,[])
+      : mode === 'lease' ? withDoorGrants(areas,0,[{...gate,offline:true}],true) : areas;
+    let matched = false;
+    for (let i=1; i<=50; i++) {
+      if (mode !== 'ready' && i === first) t.setAreas(grants);
+      if (i === 18 && mode === 'revoked') t.setAreas(withDoorGrants(areas,0,[]));
+      if (i === 18 && mode === 'expired') t.setAreas(localWalkableGeometry(areas,0));
+      if (i === 18 && mode === 'wrong floor') t.setAreas(withDoorGrants(areas,1,[gate]));
+      const distance = saved + .7*i;
+      const before = tracker.along;
+      const result = t.step(distance*Math.cos(angle),distance*Math.sin(angle),(bias+360)%360);
+      assert.ok(!result.arrived && !result.drReroute);
+      if (i < first || mode === 'denied') assert.equal(tracker.routeStride, null);
+      if (i < first && mode === 'three') {
+        assert.equal(tracker.along, before);
+        assert.ok(result.geometryCorrection && result.preserveDr);
+      }
+      assert.equal(tracker.passedDoors, Number(allowed && tracker.along > 32));
+      if (!allowed) assert.ok(tracker.along < 32);
+      if (tracker.routeStride) {
+        assert.ok(tracker.along - before <= .7 + STRIDE_MARGIN_M);
+        assert.ok(tracker.along <= distance + .01);
+      }
+      // The diagonal component is not forward credit. Until the handoff
+      // to normal ordered motion, only the signed projection can be spent.
+      if (tracker.routeStride && !matched) {
+        const projected = distance * Math.cos(angle);
+        assert.ok(tracker.along <= projected + .001);
+        if (!tracker.routeStride.recovering) {
+          close(tracker.along, projected, .01);
+          matched = true;
+        }
+      }
+      if (allowed && i === 30) {
+        assert.ok(matched, mode);
+        assert.ok(tracker.along >= distance * Math.cos(angle) - .01);
+      }
+      const station = tracker.along;
+      t.wait(20);
+      assert.equal(tracker.along, station);
+    }
+    assert.equal(tracker.passedDoors, Number(allowed));
+  }
+});
+
+test('delayed geometry cannot turn a real lateral detour into straight-line credit', () => {
+  const t = walk(corridorPolicy, [[0],[100]], route, null, missedDoors);
+  t.setAreas(missedGround(missedDoors));
+  for (let i=1; i<=5; i++) t.step(0,.7*i,90);
+  for (let i=1; i<=15; i++) {
+    t.step(.7*i,3.5,0);
+    assert.equal(t.tracker.passedDoors,0);
+    assert.equal(t.tracker.routeStride,null);
+  }
+});

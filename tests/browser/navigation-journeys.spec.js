@@ -494,3 +494,94 @@ test('reloading a corrected paused trip ignores its old entrance QR',async({page
   expect(requests).toHaveLength(2);
   expect(errors).toEqual([]);
 });
+
+test('a fresh QR replaces a paused route without old access and waits for new geometry', async ({page}) => {
+  test.setTimeout(120000);
+  const {code,installQrCamera} = await import('./qrCamera.js');
+  const {errors} = await setup(page,'qr-search-off');
+  await installQrCamera(page);
+  const lat = 36.287, lon = 59.615, freshLat = lat+10/111195, end = lat+60/111195;
+  await page.route('**/api/v1/landmark-places?*',r=>r.fulfill({json:{places:{landmarkPlaces:[
+    {id:'333',title:'مکان آزمون',floor:0,coordinates:[end,lon],address:'حرم',subGroupValue:'poi-333'}
+  ]}}}));
+  await page.route('**/api/v1/qrcodes/*?*',r=>{
+    const id = new URL(r.request().url()).pathname.split('/').at(-1);
+    return r.fulfill({json:{id,title:'ورودی باب الرضا (ع)',group:'qrcode',subGroup:'qr-route-origin',
+      coordinates:[id===code ? freshLat : lat,lon],floor:0}});
+  });
+  const posts = [];
+  await page.route('**/api/v1/routing/route',r=>{
+    const data = r.request().postDataJSON();
+    posts.push(data);
+    const result = walkingRoute(data.origin,data.destination);
+    result.geo.geometry.coordinates[1] = [lon,end];
+    result.steps.at(-1).coord = {lat:end,lon};
+    result.geo.properties.doorPassages = [];
+    result.steps.splice(1,0,{type:'stepPassDoor',floor:0,routeM:.5,doorId:1,accessId:1,
+      coord:{lat:(data.origin.lat+end)/2,lon},instruction:'عبور از در'});
+    return r.fulfill({json:result});
+  });
+  let oldUnavailable = false;
+  let rejected = 0, replacementGeometry = 0, valid = 0;
+  let release;
+  const hold = new Promise(resolve=>{ release = resolve; });
+  await page.route('**/api/v1/routing/walkable-areas?*',async r=>{
+    const q = new URL(r.request().url()).searchParams;
+    if (oldUnavailable && posts.length === 1) {
+      rejected++;
+      return r.fulfill({status:403,json:{}});
+    }
+    if (posts.length > 1) {
+      replacementGeometry++;
+      await hold;
+    }
+    await r.fulfill({json:{floor:Number(q.get('floor')),gender:q.get('gender'),snapshot:q.get('snapshot'),
+      areas:[{type:'Polygon',coordinates:[[[59.60,36.27],[59.63,36.27],[59.63,36.30],[59.60,36.30],[59.60,36.27]]]}]}});
+    valid++;
+  });
+  try {
+    await page.goto('/?step-test=1&id=985#/mpr');
+    await expect(page.locator('.map-current-location input')).toHaveValue(/باب الرضا/);
+    await page.locator('.map-destination-input-wrapper').click();
+    await pick(page,'search',false);
+    await page.locator('.navigate-btn').first().click();
+    await expect.poll(()=>valid).toBeGreaterThan(0);
+    await page.locator('.start-routing-button').click();
+    const nav = page.locator('.routing-page'), progress = page.getByTestId('step-diagnostic-progress');
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await walk(page,5);
+    await expect(progress).toHaveText('3.5');
+    await page.getByRole('button',{name:'توقف موقت',exact:true}).click();
+    oldUnavailable = true;
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await expect.poll(()=>rejected).toBeGreaterThan(0);
+    await page.getByRole('button',{name:'اصلاح مسیر با QR'}).click();
+    await expect.poll(() => page.evaluate(() => window.cameraTracks.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => {
+      window.showQrFrame();
+      const video = document.querySelector('.rng-qr-camera video');
+      return Boolean(video?.videoWidth) || !video;
+    }), {timeout:10000}).toBe(true);
+    await expect.poll(()=>posts.length).toBe(2);
+    expect(posts[1].destination).toEqual(posts[0].destination);
+    expect(posts[1].origin.lat).toBeCloseTo(freshLat,7);
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect.poll(()=>replacementGeometry).toBeGreaterThan(0);
+    await page.getByRole('button',{name:'ادامه مسیر',exact:true}).click();
+    await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+    await walk(page,4);
+    const retry = page.getByRole('button',{name:'تلاش دوباره',exact:true});
+    await retry.click();
+    await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+    expect(posts).toHaveLength(2);
+    const previousValid = valid;
+    release();
+    await expect.poll(()=>valid).toBeGreaterThan(previousValid);
+    await retry.click();
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await walk(page,3);
+    await expect(progress).toHaveText('2.1');
+    expect(posts).toHaveLength(2);
+    expect(errors).toEqual([]);
+  } finally { release(); }
+});
