@@ -1,5 +1,6 @@
 import { traceNavigation, navigationTraceEnabled } from './navigationTrace.js';
 import { getNavigationOptions, getNavigationPolicy, POLICY_FIELDS } from '../services/navigationPolicy.js';
+import { sameObservedWalkingAccess } from '../services/walkingAccess.js';
 import {
   liveCrossingGrant, matchesAccessGeometry, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, approachTurnDoor, recoverDoorApproach, hasLiveFloor, isLocalGeometry, hasLeasedAccess,
   legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr,
@@ -19,6 +20,7 @@ import { ambiguousProjection, departureReady, gpsTrend, headingDifference, local
 const freshWalkingFix = (timestamp, now) => isFresh(timestamp, now,
   Math.min(WALK_FIX_INTERVAL_MS, getNavigationPolicy().measurement_max_age_ms));
 const WALK_SPEED_MPS = 3;
+const OBSERVED_BRANCH_DISTANCE_M = 5;
 const gap = (a, b) => haversineMeters([a.lng, a.lat], [b.lng, b.lat]);
 const MAX_CATCH_UP_M = .1;
 const STATIONARY_RADIUS_M = .5;
@@ -424,7 +426,13 @@ export class NavigationProgressTracker {
     this.observationNow = now;
     this.observationFloor = normalizeFloor(floor);
     if (this.departureDoor && this.departureDoor.areas !== walkableAreas) {
-      this.departureDoor = null;
+      const crossing = this.departureDoor;
+      // Keep the observed crossing while collecting evidence only when the
+      // server revalidated the same layout and grants. In-flight reroutes
+      // still lose their old snapshot authority.
+      this.departureDoor = crossing.observedBranch && !this.drDeparture?.viaDoor
+        && sameObservedWalkingAccess(crossing.areas,walkableAreas)
+        ? { ...crossing, areas:walkableAreas } : null;
       if (this.drDeparture?.viaDoor) this.drDeparture = null;
     }
     if (!hasLiveFloor(walkableAreas, this.observationFloor) || steps?.[currentStep]?.type === 'stepChangeFloor') {
@@ -1476,7 +1484,11 @@ export class NavigationProgressTracker {
       const gate = this.pendingDoor;
       this.alternateCrossing = !this.liveDoor || gate?.doorId !== doorId || gate?.accessId !== accessId
         || !crossedDoor(previous, result.geo, gate, areas);
-      this.departureDoor = this.alternateCrossing && this.validStride ? { areas, at:point.timestamp } : null;
+      this.departureDoor = this.alternateCrossing && this.validStride ? {
+        areas, at:point.timestamp,
+        observedBranch: !relative && !this.routeDoors?.some(door=>door.accessId===accessId)
+          && Boolean(liveCrossingGrant(previous,point,areas,budget))
+      } : null;
       this.drEvidence = null;
       traceNavigation('dr.crossing', {doorId, accessId, alternate:this.alternateCrossing});
     }
@@ -1595,11 +1607,14 @@ export class NavigationProgressTracker {
     const reliable = nearest && uncertainty !== null && uncertainty < policy.warning_uncertainty_m;
     const outside = reliable && offset > policy.reroute_distance_m;
     const clear = outside && offset - uncertainty > policy.reroute_distance_m;
-    const evidence = freshStride && reliable && (outside || departing)
+    const observedBranch = this.departureDoor?.observedBranch && this.departureDoor.areas === areas
+      && isFresh(this.departureDoor.at,now,policy.measurement_max_age_ms);
+    const evidence = freshStride && reliable && (outside || departing || observedBranch)
       ? this.confirmDrDeparture(point, nearest, uncertainty, policy, areas, departing) : null;
     if (!evidence) this.drEvidence = null;
     const noLiveAccess = isLocalGeometry(areas) || hasLeasedAccess(areas);
-    if (noLiveAccess || !outside || (!clear && !evidence?.confirmed)) {
+    const earlyBranch = evidence?.reason === 'observed-branch-departure';
+    if (noLiveAccess || (!outside && !earlyBranch) || (!clear && !evidence?.confirmed)) {
       this.drDeparture = null;
       this.reviewDeparture = outside && Boolean(evidence?.review);
       const reason = noLiveAccess ? 'no-live-access' : !nearest ? 'no-route-projection' : uncertainty === null ? 'invalid-uncertainty'
@@ -1620,7 +1635,7 @@ export class NavigationProgressTracker {
     this.estimatedNear = false;
     this.drDeparture ??= { since: point.timestamp };
     this.drDeparture.corroborated = !clear;
-    this.drDeparture.viaDoor = !clear && evidence.reason === 'alternate-door-departure';
+    this.drDeparture.viaDoor = !clear && ['alternate-door-departure','observed-branch-departure'].includes(evidence.reason);
     this.drDeparture.latest = { ...this.snappedGeo, timestamp: point.timestamp, accuracy: uncertainty };
     this.drDeparture.nearest = nearest.geo;
     traceNavigation('dr.departureEligible',{reason:clear?'clear-offset':evidence.reason,origin:this.drDeparture.latest,nearest:nearest.geo,offset:nearest.lateralDistanceM,uncertainty,samples:this.drCourse.samples});
@@ -1635,7 +1650,9 @@ export class NavigationProgressTracker {
     const offset = nearest.lateralDistanceM;
     // Only a continuously connected lateral course may retain the in-room
     // part of the run. A revoked connector or return discards that history.
-    const prior = this.drEvidence?.fromLeg && !departing ? null : this.drEvidence;
+    const branch = this.departureDoor?.observedBranch && this.departureDoor.areas === areas
+      && isFresh(this.departureDoor.at,point.timestamp,policy.measurement_max_age_ms);
+    const prior = this.drEvidence?.fromLeg && !departing && !branch ? null : this.drEvidence;
     const at = point.timestamp;
     const moved = prior ? gap(prior.last, point) : 0;
     const continuous = prior && this.drCourse.samples > 1 && at > prior.last.timestamp
@@ -1648,7 +1665,17 @@ export class NavigationProgressTracker {
     if (continuous) run.distance += moved;
     run.last = point;
     this.drEvidence = run;
-    // Dwell and sample-count gates still start strictly outside the corridor.
+    // Below the ordinary corridor threshold require an independently
+    // observed, non-route public access and outward motion after that access.
+    const gain = offset - run.firstOffset;
+    const drift = Math.max(uncertainty - run.uncertainty, run.distance * policy.drift_per_meter);
+    if (branch && gain >= Math.min(OBSERVED_BRANCH_DISTANCE_M,policy.reroute_distance_m)
+      && gain > drift && gain >= run.distance * Math.cos(Math.min(30,options.heading_stability_deg)*Math.PI/180)
+      && departureReady(this.drCourse.samples,at-this.departureDoor.at,options.heading_recovery_samples)
+      && !ambiguousProjection(nearest,nearest,policy.route_window_m)) {
+      return {confirmed:true,review:false,reason:'observed-branch-departure'};
+    }
+    // Dwell and sample-count gates for uncorroborated motion start outside the corridor.
     if (offset<=policy.reroute_distance_m) {
       run.since=null;
       run.samples=0;
@@ -1663,8 +1690,6 @@ export class NavigationProgressTracker {
     const elapsed = at - run.since;
     const stable = departureReady(run.samples, elapsed, options.heading_recovery_samples);
     const ambiguous = ambiguousProjection(nearest, nearest, policy.route_window_m);
-    const gain = offset - run.firstOffset;
-    const drift = Math.max(uncertainty - run.uncertainty, run.distance * policy.drift_per_meter);
     // The offset test admits a sample. With overlapping uncertainty the
     // independent evidence must still demonstrate sustained outward travel.
     const outward = gain > policy.reroute_distance_m + drift

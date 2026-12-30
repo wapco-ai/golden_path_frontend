@@ -10,6 +10,14 @@ const validXY = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFini
 const check = valid => { if (!valid) throw new InvalidSnapshot('Invalid walking access'); };
 const keyFor = (floor, gender) => JSON.stringify([appConfig.apiBaseUrl, 'walk', gender, floor]);
 
+// An evidence scope survives only an explicit revalidation of both
+// versions. Each response still owns distinct geometry and credentials.
+const observedAccessScopes = new WeakMap();
+export function sameObservedWalkingAccess(previous, current) {
+  const scope = observedAccessScopes.get(previous);
+  return Boolean(scope && scope === observedAccessScopes.get(current));
+}
+
 function decodeLayout(raw, floor) {
   const {areas, points, openings = []} = JSON.parse(raw);
   check(Array.isArray(areas) && areas.every(a=>positive(a?.areaId)) && Array.isArray(points));
@@ -89,8 +97,10 @@ export function createWalkingSession(storage = layoutStorage()) {
       });
       const offline = grants.filter(g=>g.offline);
       const live = withDoorGrants(decoded.polygons, floor, grants);
+      const previousScope = hit && body.doors === null ? observedAccessScopes.get(known.live) : null;
+      observedAccessScopes.set(live, previousScope ?? {});
       const ttl = expiresAt-issuedAt;
-      const record = {version,layout,decoded,accessVersion,doors,at:hit ? known.at : started,last:started,
+      const record = {version,layout,decoded,accessVersion,doors,live,at:hit ? known.at : started,last:started,
         started,monotonic,ttl,offline};
       return {live, count:grants.length, offlineCount:offline.length, commit() {
         if (closed) return;

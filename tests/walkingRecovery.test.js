@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy, getNavigationPolicy } from '../src/services/navigationPolicy.js';
 import { NavigationProgressTracker } from '../src/utils/navigationProgressTracker.js';
 import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../src/utils/walkableDr.js';
-import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin } from '../src/utils/walkingRecovery.js';
+import { stepUncertainty, isCurrentDeparture, walkingRoutePoint, walkingMarker, validWalkingOrigin, walkingDestinationPresence, trackDestinationPresence } from '../src/utils/walkingRecovery.js';
 import { resolveNavigationFrame } from '../src/utils/rngNavigation.js';
 
 const policy = { ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true, manual_accuracy_m: 10,
@@ -187,4 +187,35 @@ test('expired, local, leased, pending review and replaced door evidence never au
   assert.equal(eligible(areas,sample,{requiresReview:true}),false);
   assert.equal(eligible(adjacent(grant),sample,{viaDoor:true},{areas}),false);
   assert.ok(eligible(areas,sample,{viaDoor:true},{areas}));
+});
+
+test('exact public destination evidence is independent of route progress and fails closed', () => {
+  const destination = {coordinates:[36.288,59.615],floor:0};
+  const route = {properties:{}};
+  const square = [[59.614,36.287],[59.616,36.287],[59.616,36.289],[59.614,36.289],[59.614,36.287]];
+  const hole = [[59.61499,36.28799],[59.61501,36.28799],[59.61501,36.28801],[59.61499,36.28801],[59.61499,36.28799]];
+  const geometry = (coordinates,floor=0)=>normalizeWalkableAreas({
+    floor,areas:[{type:'Polygon',areaId:1,coordinates}],doors:[]
+  });
+  const live = geometry([square]);
+  const now = 100000;
+  const fix = {lat:36.288,lng:59.615,accuracy:2,timestamp:now-750,floor:0};
+  const check = (point=fix, goal=destination, areas=live, mode='gps', graph=route) =>
+    walkingDestinationPresence(point,goal,graph,0,areas,{...policy,arrival_radius_m:5},now,mode);
+  assert.equal(check(),true);
+  assert.equal(check({...fix,accuracy:12}),false);
+  assert.equal(check({...fix,floor:1}),false);
+  assert.equal(check(fix,{...destination,floor:1}),false);
+  assert.equal(check(fix,{...destination,privateArea:true}),false);
+  assert.equal(check(fix,destination,geometry([square,hole])),false);
+  assert.equal(check(fix,destination,localWalkableGeometry(live,0)),false);
+  assert.equal(check(fix,destination,live,'gps',{properties:{nearbyDestination:{}}}),false);
+  assert.equal(check({...fix,verified:true,qrCode:'arrival'},{...destination,qrCode:'other'},live,'qr'),false);
+  assert.equal(check({...fix,verified:true,qrCode:'arrival'},{...destination,qrCode:'arrival'},live,'qr'),true);
+  assert.equal(check({...fix,trusted:false},destination,live,'dr'),false);
+  const settings = {...policy,arrival_samples:2,arrival_dwell_ms:500};
+  const first = trackDestinationPresence(null,fix,settings);
+  assert.equal(first.confirmed,false);
+  assert.equal(trackDestinationPresence(first,fix,settings).confirmed,false);
+  assert.equal(trackDestinationPresence(first,{...fix,timestamp:now},settings).confirmed,true);
 });

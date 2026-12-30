@@ -99,10 +99,17 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
     sessionStorage.setItem('haramCurrentFloor', '0');
     sessionStorage.setItem('rngQrCorrectionHintSeen', '1');
     window.gpsCalls = 0;
+    window.activeGpsWatches = 0;
     Object.defineProperty(navigator, 'geolocation', { configurable: true, value: {
       getCurrentPosition() { window.gpsCalls++; },
-      watchPosition(success, error) { window.gpsCalls++; window.onGps = success; window.onGpsError = error; return 1; },
-      clearWatch() { window.onGps = null; }
+      watchPosition(success, error) {
+        window.gpsCalls++;
+        window.activeGpsWatches++;
+        window.onGps = success;
+        window.onGpsError = error;
+        return 1;
+      },
+      clearWatch() { window.activeGpsWatches--; window.onGps = null; }
     } });
     window.sendWalkingGps = (meters, accuracy, east = 0) => window.onGps({
       timestamp: Date.now(),
@@ -3099,4 +3106,175 @@ test('a DR reroute keeps its seed through an intervening render of the old route
   expect(calls[0].destination).toMatchObject({lat:36.287+120/111195,lon:59.615,floor:0});
   expect(calls[0].origin.floor).toBe(0);
   expect(errors).toEqual([]);
+});
+
+test.describe('Android manual walking field checks',()=>{
+  test.use({isMobile:true,hasTouch:true, userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'});
+
+  test('manual walking retains one GPS watch and steps remain usable after denial',async({page})=>{
+    await page.addInitScript(()=>{
+      const status = Object.assign(new EventTarget(),{state:'prompt'});
+      navigator.permissions.query = async ()=>status;
+    });
+    await setup(page,80,false,true,null,false,false,null,true,null,null,{},false,false,{previewOnly:true});
+    const watches = () => page.evaluate(()=>window.activeGpsWatches);
+    await expect.poll(watches).toBe(1);
+    const gpsCalls = await page.evaluate(()=>window.gpsCalls);
+    await page.locator('.start-routing-button').click();
+    await page.evaluate(()=>window.onGpsError({code:1}));
+    await page.clock.fastForward(5100);
+    await page.locator('.nav-decision[data-kind="start"] .nav-primary').click();
+    await walk(page,5);
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+    await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('3.5');
+    expect(await watches()).toBe(1);
+    expect(await page.evaluate(()=>window.gpsCalls)).toBe(gpsCalls);
+  });
+
+  test('fresh GPS at the exact public destination completes a walk from an earlier instruction',async({page})=>{
+    await page.addInitScript(()=>{
+      const status = Object.assign(new EventTarget(),{state:'granted'});
+      navigator.permissions.query = async ()=>status;
+    });
+    const blockedOriginalPassage = {type:'stepPassDoor',doorId:7,accessId:8,fromAreaId:1,toAreaId:2,
+      floor:0,routeM:.25,coord:{lat:36.287+20/111195,lon:59.615}};
+    await setup(page,80,false,true,null,false,false,null,true,null,null,{},false,false,{
+      passages:[blockedOriginalPassage]
+    });
+    const nav = page.locator('.routing-page');
+    const progress = page.getByTestId('step-diagnostic-progress');
+    const ordinaryStep = await nav.getAttribute('data-current-step');
+    const gpsCalls = await page.evaluate(()=>window.gpsCalls);
+    expect(Number(await progress.textContent())).toBeLessThan(5);
+    await page.evaluate(()=>window.sendWalkingGps(80,2));
+    await page.clock.runFor(200);
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await expect(nav).toHaveAttribute('data-current-step',ordinaryStep);
+    await page.clock.runFor(650);
+    await page.evaluate(()=>window.sendWalkingGps(80,2));
+    await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
+    expect(await page.evaluate(()=>window.activeGpsWatches)).toBe(1);
+    expect(await page.evaluate(()=>window.gpsCalls)).toBe(gpsCalls);
+  });
+  test('DR near the exact public destination waits for deliberate arrival confirmation',async({page})=>{
+    const passage = {type:'stepPassDoor',doorId:7,accessId:8,fromAreaId:1,toAreaId:2,
+      floor:0,routeM:1/3,coord:{lat:36.287+8/111195,lon:59.615}};
+    await setup(page,24,false,true,null,false,false,null,false,null,null,{},false,false,{passages:[passage]});
+    const nav = page.locator('.routing-page');
+    const arrival = page.locator('.nav-decision[data-kind="arrival"]');
+    await walk(page,31);
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await expect(arrival).toBeVisible();
+    await page.clock.runFor(2100);
+    await expect(arrival).toBeVisible();
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await arrival.locator('.nav-primary').click();
+    await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
+  });
+
+  for (const revoked of [false,true]) {
+    test(`a measured public branch ${revoked ? 'cannot reroute after revocation' : 'can reroute after unchanged revalidation'}`,async({page})=>{
+      const seam = 1.2;
+      const gate = {doorId:42,accessId:81,floor:0,fromAreaId:1,toAreaId:2,bidirectional:false,offline:false,
+        point:[corridor(-5,seam).coordinates[0][1][0],36.287+8.4/111195]};
+      const areas = [{...corridor(-5,seam),areaId:1},{...corridor(seam,55),areaId:2}];
+      const layout = JSON.stringify({areas,points:[[gate.accessId,gate.point]]});
+      const layoutVersion = 'a'.repeat(64);
+      const accessVersion = 'b'.repeat(64);
+      let revokeAccess = false;
+      const events = [];
+      page.on('console',message=>{
+        const line = message.text();
+        if (line.startsWith('[GP-NAV] ')) events.push(JSON.parse(line.slice(9)));
+      });
+      const freshSnapshots = () => events.filter(event=>event.event==='geometry.source' && event.source==='live').length;
+      const calls = await recoveryTrip(page,{},null,false,true,false,{
+        access:params=>{
+          const currentAccessVersion = revokeAccess ? 'c'.repeat(64) : accessVersion;
+          const knownLayout = params.get('layoutVersion') === layoutVersion;
+          const unchanged = knownLayout && params.get('accessVersion') === currentAccessVersion;
+          const issuedAt = Number(params.get('snapshot').split('-')[0]);
+          return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt,layoutVersion,
+            layout:knownLayout ? null : layout,accessVersion:currentAccessVersion,
+            doors:unchanged ? null : revokeAccess ? [] : [gate]};
+        }
+      });
+      await expect.poll(freshSnapshots).toBeGreaterThan(0);
+      const refreshAccess = async () => {
+        const before = freshSnapshots();
+        await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+        await expect.poll(freshSnapshots).toBeGreaterThan(before);
+      };
+      // Start with a full refresh interval in virtual time; deliberately
+      // revalidate again only after observing the alternate crossing.
+      await refreshAccess();
+      await walk(page,12);
+      await walk(page,6,90);
+      expect(calls).toHaveLength(0);
+      expect(events.some(event=>event.event==='dr.crossing' && event.alternate && event.accessId===gate.accessId)).toBe(true);
+      revokeAccess = revoked;
+      await refreshAccess();
+      const snapshot = events.filter(event=>event.event==='geometry.ready').at(-1);
+      expect(snapshot).toMatchObject({layoutReused:true,accessRevalidated:!revoked,grants:revoked ? 0 : 1});
+      for (let i=0;i<6 && !calls.length;i++) await walk(page,1,90);
+      if (revoked) {
+        expect(calls).toHaveLength(0);
+      } else {
+        await expect.poll(()=>calls.length).toBe(1);
+        const east = (calls[0].origin.lon-59.615)*111195*Math.cos(36.287*Math.PI/180);
+        expect(east).toBeGreaterThan(5);
+        expect(east).toBeLessThan(9);
+        expect(calls[0].destination).toMatchObject({lat:36.287+120/111195,lon:59.615,floor:0});
+        await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
+      }
+      await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+      expect(calls).toHaveLength(revoked ? 0 : 1);
+    });
+  }
+
+  test('seven steps out into one open public area cannot distinguish a departure from a return',async({page})=>{
+    const calls = await recoveryTrip(page,{},null,false,false,false,{
+      areas:()=>[{...corridor(-5,55),areaId:1}],
+      access:()=>({doors:[]})
+    });
+    await walk(page,12);
+    await walk(page,7,90);
+    expect(calls).toHaveLength(0);
+    await walk(page,7,270);
+    await walk(page,3);
+    expect(calls).toHaveLength(0);
+    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+  });
+
+  test('focus restores a background walk after fresh GPS while a manual pause stays put',async({page})=>{
+    await page.addInitScript(()=>{
+      const status = Object.assign(new EventTarget(),{state:'granted'});
+      navigator.permissions.query = async ()=>status;
+    });
+    await setup(page,80,false,true,null,false,false,null,true);
+    const nav = page.locator('.routing-page');
+    const gpsCalls = await page.evaluate(()=>window.gpsCalls);
+    await walk(page,8);
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+    await page.evaluate(()=>{
+      Object.defineProperty(document,'hidden',{value:false,configurable:true});
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(page.locator('.rng-pause-button')).toHaveAttribute('aria-busy','true');
+    for (let i=0;i<3;i++) {
+      await page.clock.runFor(600);
+      await page.evaluate(()=>window.sendWalkingGps(7,2));
+    }
+    await expect(nav).toHaveAttribute('data-navigation-mode','live');
+    await expect(page.getByTestId('step-diagnostic-progress')).toHaveText('7.0');
+    await page.getByRole('button',{name:'توقف موقت',exact:true}).click();
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await expect(nav).toHaveAttribute('data-navigation-mode','paused');
+    expect(await page.evaluate(()=>window.activeGpsWatches)).toBe(1);
+    expect(await page.evaluate(()=>window.gpsCalls)).toBe(gpsCalls);
+  });
 });

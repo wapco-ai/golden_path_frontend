@@ -2,7 +2,7 @@ import { DEFAULT_NAVIGATION_POLICY, setNavigationPolicy } from '../src/services/
 setNavigationPolicy({ ...DEFAULT_NAVIGATION_POLICY, gps_enabled: true });
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getResumePosition, pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt, backgroundResumeStation } from '../src/utils/rngPause.js';
+import { getResumePosition, pauseRouteKey, readPausedNavigation, savePausedNavigation, resumeStepAt, backgroundResumeStation, backgroundEstimatedResume } from '../src/utils/rngPause.js';
 
 import { normalizeWalkableAreas } from '../src/utils/walkableDr.js';
 
@@ -114,4 +114,31 @@ test('automatic continuation needs a fresh same-floor reference connected to the
   ]}};
   assert.equal(verify(fix,snapshot,multi),null);
   assert.ok(Math.abs(verify({...fix,fromQr:true},snapshot,multi) - .5) < .001);
+});
+
+test('estimated unlock widens uncertainty and requires a single legal, access-free interval', () => {
+  const startedAt = 100000;
+  const point = {lat:36.288,lng:59.615};
+  const paused = {reason:'background',startedAt,frame:{floor:0,routeM:.5,markerMatched:true},
+    dr:{geo:point,accuracy:3,distance:25,routeM:.5}};
+  const step = {type:'stepGoStraight',floor:0};
+  const route = {type:'Feature',geometry:{type:'LineString',coordinates},properties:{floor:0}};
+  const geometry = (...rings) => normalizeWalkableAreas({floor:0,
+    areas:[{areaId:1,type:'Polygon',coordinates:rings}]});
+  const ring = (west,east,south,north) => [[west,south],[east,south],[east,north],[west,north],[west,south]];
+  const shell = ring(59.614,59.616,36.286,36.290);
+  const hole = ring(59.6149,59.6151,36.28802,36.28804);
+  const snapshot = {areas:geometry(shell),live:true};
+  const at = startedAt + 2000;
+  const check = (pause=paused, active=step, graph=route, access=snapshot, end=at) =>
+    backgroundEstimatedResume(pause,active,graph,coordinates,access,[active],end);
+  assert.equal(check(),9);
+  assert.equal(check({...paused,reason:'manual'}),null);
+  assert.equal(check(paused,step,route,{areas:snapshot.areas}),null);
+  assert.equal(check(paused,step,route,snapshot,startedAt+6000),null);
+  assert.equal(check(paused,{...step,type:'stepChangeFloor'}),null);
+  assert.equal(check(paused,step,route,{live:true,areas:geometry(shell,hole)}),null);
+  assert.equal(check(paused,step,{...route,properties:{floor:0,doorPassages:[
+    {type:'stepPassDoor',floor:0,routeM:.51}
+  ]}}),null);
 });
