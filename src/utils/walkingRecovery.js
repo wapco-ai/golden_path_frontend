@@ -1,7 +1,7 @@
 import { isNavigationGeo, projectPointOnRoute } from './rngNavigation.js';
 import { ambiguousProjection } from './walkingMotion.js';
 import { getPointFloor, normalizeFloor } from './floors.js';
-import { legalWalkableConnection, legalRouteInterval, legalLiveDoorCrossing, hasLiveFloor, hasLeasedAccess } from './walkableDr.js';
+import { legalWalkableConnection, legalRouteInterval, legalLiveDoorCrossing, ambiguousRejoin, hasLiveFloor, hasLeasedAccess } from './walkableDr.js';
 import { haversineMeters, sliceLineByFraction } from './routeSegments.js';
 import { isFresh } from './locationQuality.js';
 
@@ -167,7 +167,7 @@ export function rerouteProgress(requested, latest, coordinates, steps, policy, c
 // Presence at an exact public destination is separate from route progress.
 // A nearby substitute or private destination needs the existing access flow.
 export function walkingDestinationPresence(fix, destination, route, floor, areas, policy, now, source) {
-  if (!isNavigationGeo(fix) || !isFresh(fix.timestamp,now) || getPointFloor(fix) !== floor
+  if (!destination || !isNavigationGeo(fix) || !isFresh(fix.timestamp,now,policy.measurement_max_age_ms) || getPointFloor(fix) !== floor
     || !Number.isInteger(floor) || getPointFloor(destination) !== floor || destination.privateArea
     || route?.properties?.nearbyDestination || !hasLiveFloor(areas,floor) || hasLeasedAccess(areas)) return false;
   const [lat,lng] = destination.coordinates ?? [];
@@ -181,8 +181,14 @@ export function walkingDestinationPresence(fix, destination, route, floor, areas
   }
   if (source === 'dr') return fix.trusted === true && !fix.bridged && distance <= policy.arrival_radius_m;
   const accuracy = fix.accuracy;
-  if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > policy.gps_arrival_accuracy_m
-    || distance + accuracy > policy.arrival_radius_m) return false;
+  const approach = source === 'gps-approach';
+  if (!Number.isFinite(accuracy) || accuracy < 0
+    || (approach
+      ? accuracy > Math.min(15,policy.gps_max_accuracy_m) || distance > 4 * policy.arrival_radius_m
+      : accuracy > policy.gps_arrival_accuracy_m || distance + accuracy > policy.arrival_radius_m)) return false;
+  const line = !route?.properties?.multifloor ? route?.geometry?.coordinates : null;
+  const projection = line && projectPointOnRoute([fix.lng,fix.lat],line);
+  if (approach && projection && ambiguousRejoin(projection,accuracy)) return false;
   // GPS cannot distinguish an overlapping route on another floor.
   return !route?.properties?.segments?.some(segment => getPointFloor(segment) !== floor
     && segment.kind === 'walk'
@@ -198,4 +204,35 @@ export function trackDestinationPresence(previous, fix, policy) {
   const first = nearby ? previous.first : fix;
   return {first,last:fix,samples,confirmed:samples >= policy.arrival_samples
     && fix.timestamp - first.timestamp >= policy.arrival_dwell_ms};
+}
+
+// A weak GPS cluster may prompt for confirmation only after a measured
+// approach or independently corroborated walking at the destination.
+export function trackNearbyDestination(previous, fix, destination, policy, walkingNear, dismissedAt) {
+  if (previous && fix.timestamp <= previous.last.timestamp) return previous;
+  const [lat,lng] = destination.coordinates;
+  const distance = haversineMeters([fix.lng,fix.lat],[lng,lat]);
+  const elapsed = previous ? (fix.timestamp - previous.last.timestamp) / 1000 : 0;
+  const continuous = previous && elapsed <= 2.5
+    && haversineMeters([fix.lng,fix.lat],[previous.last.lng,previous.last.lat]) <= 1 + 3 * elapsed;
+  const radius = policy.arrival_radius_m;
+  const approaching = distance <= (previous?.distance ?? distance) + 1;
+  const approachSteps = continuous && approaching
+    ? previous.approachSteps + (previous.distance - distance >= .5 ? 1 : 0) : 0;
+  const firstDistance = continuous && approaching ? previous.firstDistance : distance;
+  const approached = approachSteps >= 2 && firstDistance - distance >= radius / 2;
+  // Only a confirmation: the centre can be outside the arrival radius
+  // when its reported uncertainty covers the actual endpoint.
+  const overlaps = distance <= Math.max(radius, Math.min(3 * radius,fix.accuracy));
+  const priorCluster = continuous && previous.cluster;
+  const cluster = overlaps && approaching && (priorCluster
+    && haversineMeters([fix.lng,fix.lat],[priorCluster.first.lng,priorCluster.first.lat]) <= Math.min(2,radius)
+    ? {first:priorCluster.first,samples:priorCluster.samples+1} : {first:fix,samples:1});
+  // A change in reported accuracy alone must not re-arm a rejected prompt.
+  const away = dismissedAt && distance > dismissedAt.distance + radius
+    && haversineMeters([fix.lng,fix.lat],[dismissedAt.last.lng,dismissedAt.last.lat]) > radius;
+  return {last:fix,distance,firstDistance,approachSteps,cluster,
+    away:away ? (continuous ? previous.away : 0) + 1 : 0,
+    confirmed:Boolean(cluster && (approached || walkingNear) && cluster.samples >= Math.max(4,policy.arrival_samples)
+      && fix.timestamp - cluster.first.timestamp >= Math.max(3000,policy.arrival_dwell_ms))};
 }

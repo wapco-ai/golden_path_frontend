@@ -26,7 +26,7 @@ import { recordStartPosition, directAccess, waitForStartFix, isCurrentSelection,
 import { START, accurateLimit, canKeepFirstLeg } from '../utils/startFix';
 import RngTrackingNotice from '../components/map/RngTrackingNotice';
 import { RngCorrectionSheet, RngProgressBar, RngWalkPill, walkLabels } from '../components/map/RngWalkFeedback';
-import { walkingRoutePoint, walkingMarker, validWalkingOrigin, stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress, matchesWalkingDestination, walkingSourcesExpired, reviewRecovery, walkingDestinationPresence, trackDestinationPresence } from '../utils/walkingRecovery';
+import { walkingRoutePoint, walkingMarker, validWalkingOrigin, stepUncertainty, isCurrentDeparture, sameWalkingDeparture, rerouteProgress, matchesWalkingDestination, walkingSourcesExpired, reviewRecovery, walkingDestinationPresence, trackDestinationPresence, trackNearbyDestination } from '../utils/walkingRecovery';
 import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnostics.jsx';
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
@@ -150,7 +150,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const resumeTrackingGraceUntil = useRef(0);
   const isPaused = Boolean(pausedNavigation);
   const updatePause = useCallback(value => {
-    destinationPresence.current = null;
+    const presence = destinationPresence.current;
+    destinationPresence.current = presence?.dismissed ? {...presence, exact:null, nearby:null} : null;
     estimatedDestinationPresence.current = null;
     setResumeError(null);
     pauseEvidence.current = walkingResumeEvidence(value?.startedAt ?? Infinity);
@@ -248,6 +249,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const destinationPresence = useRef(null);
   const estimatedDestinationPresence = useRef(null);
   const dismissArrival = () => {
+    const evidence = destinationPresence.current;
+    if (evidence) {
+      evidence.dismissed = true;
+      evidence.dismissedGps = evidence.nearby?.confirmed
+        ? {last:evidence.nearby.last,distance:evidence.nearby.distance} : null;
+    }
     progressTracker.current.dismissArrival();
     setConfirmArrival(false);
   };
@@ -263,7 +270,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const resetProgress = useCallback((routeM = null, distance = 0, displayGeo = null, discrepancy = null, resume = false) => {
     const tracker = progressTracker.current;
     setConfirmArrival(false);
-    destinationPresence.current = null;
+    const presence = destinationPresence.current;
+    destinationPresence.current = presence?.dismissed ? {...presence, exact:null, nearby:null} : null;
     estimatedDestinationPresence.current = null;
     setConfirmStart(false);
     walkingStart.current = null;
@@ -407,6 +415,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const nearbyDestination = routeGeo?.properties?.nearbyDestination;
   const nearbyName = nearbyDestination ? formatEndpointLabel(intl, nearbyDestination.label) : null;
   const destinationName = destination?.name;
+  const arrivalAnnouncement = nearbyDestination
+    ? intl.formatMessage({id:'nearbyDestinationEndpoint'},{name:nearbyName
+      || intl.formatMessage({id:'nearbyEndpointName'},{name:destinationName ?? ''}).trim()})
+    : rngText.arrived;
   const finalStepContext = useCallback((step, previousStep, liveM) => {
     const meters = step?.type === 'stepArriveDestination'
       ? Math.round(finalStepDistanceMeters(routeGeo, step, previousStep, liveM)) : 0;
@@ -698,7 +710,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }
 
     const segments = [];
-    const currentInstruction = hasArrived ? rngText.arrived
+    const currentInstruction = hasArrived ? arrivalAnnouncement
       : liveStepInstruction(current, rngText, finalStepContext(current, steps[currentStep - 1],
         progressTracker.current.display?.matched === false && progressTracker.current.display?.reason !== 'outside' ? null : progressTracker.current.display?.routeM));
     if (currentInstruction) segments.push(currentInstruction);
@@ -745,7 +757,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       isCancelled = true;
       audioEl.pause();
     };
-  }, [currentStep, finalStepContext, hasArrived, intl, isRoutingActive, isPaused, language, rngText, routeData?.steps, selectedSoundOption]);
+  }, [arrivalAnnouncement, currentStep, finalStepContext, hasArrived, intl, isRoutingActive, isPaused, language, rngText, routeData?.steps, selectedSoundOption]);
 
   useEffect(() => {
     if (isDrActive) {
@@ -790,7 +802,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const publicDestinationQr = ['walk','walking'].includes(transportMode) && snapshot?.live
       && walkingDestinationPresence({...newOrigin,lat:qrLat,lng:qrLng},destination,routeGeo,floor,snapshot.areas,policy,Date.now(),'qr');
     if (!pauseRef.current && !routeGeo?.properties?.nearbyDestination
-      && (publicDestinationQr || matchesDestinationQr(newOrigin, destination, routeData?.steps, currentStep, floor, policy.arrival_radius_m))) {
+      && (publicDestinationQr || (!destination?.privateArea && matchesDestinationQr(newOrigin, destination, routeData?.steps, currentStep, floor, policy.arrival_radius_m)))) {
       if (!routeRequests.commit(ticket)) return 'noRoute';
       setCurrentStep(routeData.steps.length - 1);
       finishNavigation();
@@ -1844,43 +1856,67 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const { lat, lng, timestamp, correction, expected } = progress.geometryCorrection;
       dr.applyWalkableCorrection({ lat, lng }, timestamp, correction, expected);
     }
-    const offOriginal = tracker.pendingDoor || !step || step.segmentId !== routeData.steps.at(-1)?.segmentId
-      || (1 - (tracker.routeM ?? 0)) * getLineDistanceMeters(activeCoordinates) > 2 * policy.arrival_radius_m;
-    if (gpsWalking && offOriginal && liveAccess
-      && walkingDestinationPresence(fix,destination,routeGeo,sessionFloor,walkableAreas,policy,now,'gps')) {
+    let awaitingArrival = false;
+    if (gpsWalking || blindWalking) {
       const prior = destinationPresence.current;
-      const run = trackDestinationPresence(prior?.context === progressContext
-        && prior.session === userSessionGeneration ? prior : null,fix,policy);
-      destinationPresence.current = {...run,context:progressContext,session:userSessionGeneration};
-      if (run.confirmed) {
-        setUserLocation([fix.lat,fix.lng]);
+      const arrival = prior?.route === routeGeo && prior.destination === destination
+        && prior.session === userSessionGeneration && prior.floor === sessionFloor
+        ? prior : {route:routeGeo,destination,session:userSessionGeneration,floor:sessionFloor};
+      destinationPresence.current = arrival;
+      const eligible = step && step.type !== 'stepChangeFloor' && liveAccess && !document.hidden;
+      const estimate = walkingDr ?? measurement;
+      const walkingEstimate = {...estimate,floor:sessionFloor};
+      const directedStride = tracker.validStride && !tracker.geometryCorrection
+        && tracker.displayCourse?.samples >= getNavigationOptions().heading_recovery_samples;
+      if (eligible && directedStride && walkingDestinationPresence(walkingEstimate,destination,
+        routeGeo,sessionFloor,walkableAreas,policy,now,'dr')) {
+        estimatedDestinationPresence.current = {...walkingEstimate,context:progressContext,
+          session:userSessionGeneration,route:routeGeo};
+      } else if (!eligible || progress.walkingFix || progress.lateralFix
+        || estimate?.timestamp > (estimatedDestinationPresence.current?.timestamp ?? Infinity)) {
+        estimatedDestinationPresence.current = null;
+      }
+      const candidate = estimatedDestinationPresence.current;
+      const publicEstimate = eligible && candidate?.context === progressContext
+        && candidate.session === userSessionGeneration && candidate.route === routeGeo
+        && walkingDestinationPresence(candidate,destination,routeGeo,sessionFloor,walkableAreas,policy,now,'dr');
+      const arrivalFix = gpsWalking && eligible && fix?.timestamp >= (anchor?.timestamp ?? 0) ? fix : null;
+      const previousGps = arrival.jumpAnchor ?? gpsFixRef.current;
+      const elapsed = previousGps && arrivalFix ? (arrivalFix.timestamp - previousGps.timestamp) / 1000 : null;
+      const gpsJump = elapsed > 0 && (arrival.jumpAnchor || elapsed * 1000 <= policy.measurement_max_age_ms)
+        && haversineMeters([previousGps.lng,previousGps.lat],[arrivalFix.lng,arrivalFix.lat])
+          > 3 * elapsed + previousGps.accuracy + arrivalFix.accuracy;
+      if (arrivalFix) arrival.jumpAnchor = gpsJump ? previousGps : null;
+      const exact = !gpsJump
+        && walkingDestinationPresence(arrivalFix,destination,routeGeo,sessionFloor,walkableAreas,policy,now,'gps');
+      arrival.exact = exact ? trackDestinationPresence(arrival.exact,arrivalFix,policy) : null;
+      if (arrival.exact?.confirmed && !arrival.dismissed) {
+        gpsFixRef.current = {...arrivalFix,floor:sessionFloor};
+        arrival.finalGps = gpsFixRef.current;
+        setGpsTimestamp(arrivalFix.timestamp);
+        setUserLocation([arrivalFix.lat,arrivalFix.lng]);
         setCurrentStep(routeData.steps.length - 1);
         finishNavigation();
         return;
       }
-    } else destinationPresence.current = null;
-    let atPublicDestination = false;
-    if ((gpsWalking || blindWalking) && step && step.type !== 'stepChangeFloor') {
-      const estimate = walkingDr ?? measurement;
-      const previousEstimate = estimatedDestinationPresence.current;
-      const directedStride = tracker.validStride && !tracker.geometryCorrection
-        && tracker.displayCourse?.samples >= getNavigationOptions().heading_recovery_samples;
-      if (offOriginal && directedStride && !tracker.nearDismissed
-        && walkingDestinationPresence({...estimate,floor:sessionFloor},destination,routeGeo,
-          sessionFloor,walkableAreas,policy,now,'dr')) {
-        estimatedDestinationPresence.current = {...estimate,floor:sessionFloor,context:progressContext,
-          session:userSessionGeneration,route:routeGeo};
-      } else if (!offOriginal || tracker.nearDismissed || progress.walkingFix || progress.lateralFix
-        || estimate?.timestamp > (previousEstimate?.timestamp ?? Infinity)) {
-        estimatedDestinationPresence.current = null;
+      const approach = !gpsJump && walkingDestinationPresence(arrivalFix,destination,routeGeo,sessionFloor,walkableAreas,policy,now,'gps-approach');
+      arrival.nearby = approach ? trackNearbyDestination(arrival.nearby,arrivalFix,destination,policy,publicEstimate,arrival.dismissedGps) : null;
+      // Only a new, physically separated observation re-arms a dismissed prompt.
+      if (arrival.nearby?.away >= 2 || (!arrival.dismissedGps && eligible && directedStride && estimate?.trusted && validGeo(estimate)
+        && destination?.coordinates && getPointFloor(destination) === sessionFloor
+        && haversineMeters([estimate.lng,estimate.lat],[...destination.coordinates].reverse()) > policy.arrival_radius_m + 1)) {
+        arrival.dismissed = false;
+        arrival.dismissedGps = null;
+        tracker.nearDismissed = false;
       }
-      const candidate = estimatedDestinationPresence.current;
-      atPublicDestination = candidate?.context === progressContext && candidate.session === userSessionGeneration
-        && candidate.route === routeGeo && walkingDestinationPresence(candidate,destination,routeGeo,sessionFloor,walkableAreas,policy,now,'dr');
-      const source = tracker.walkingPositionSource(now, Number.isFinite(dr.getHeading(now)));
+      const source = tracker.walkingPositionSource(now,Number.isFinite(dr.getHeading(now)));
       setWalkingTrackingSource(source);
-      setConfirmArrival(Boolean((progress.askArrival || atPublicDestination) && getPointFloor(destination) === sessionFloor
-        && Number.isFinite(dr.getHeading(now)) && isFresh(dr.anchorTimestamp, now, DR_MAX_ANCHOR_AGE)));
+      const directedArrival = (progress.askArrival || publicEstimate)
+        && Number.isFinite(dr.getHeading(now)) && isFresh(dr.anchorTimestamp,now,DR_MAX_ANCHOR_AGE);
+      awaitingArrival = Boolean(!arrival.dismissed && getPointFloor(destination) === sessionFloor
+        && (publicEstimate || arrival.nearby?.confirmed));
+      setConfirmArrival(Boolean(awaitingArrival || (!arrival.dismissed && directedArrival
+        && getPointFloor(destination) === sessionFloor)));
     }
     const { context, confirmedRouteM: routeM, display } = tracker;
     const requiresReview = Boolean(tracker.drDeparture?.requiresReview);
@@ -1911,12 +1947,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     if (gpsWalking && !confirmedFix && (progress.estimate || (fix && fix.timestamp > (reviewFixes.current?.timestamp ?? Infinity)))) {
       reviewFixes.current = null;
     }
-    if (progress.arrived && (!gpsWalking || getPointFloor(destination, step?.floor) === sessionFloor)) {
+    const nearbyEnd = nearbyDestination && activeCoordinates.at(-1);
+    const preciseNearby = gpsWalking && progress.arrived && nearbyEnd && walkingDestinationPresence(fix,
+      {coordinates:[...nearbyEnd].reverse(),floor:getPointFloor(nearbyDestination,getPointFloor(destination,step?.floor))},
+      null,sessionFloor,walkableAreas,policy,now,'gps');
+    if (progress.arrived && (!gpsWalking || (preciseNearby && !destinationPresence.current?.dismissed))) {
       finishNavigation();
       return;
     }
 
-    if (atPublicDestination) {
+    if (awaitingArrival) {
       if (walkingRerouteRequest.current) cancelReroute();
       return;
     }
@@ -2676,7 +2716,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       && dr.positionAccuracy <= DR_MAX_UNCERTAINTY && (!fix || dr.anchorTimestamp > fix.timestamp)
       ? { ...dr.geoPosition, floor: getSessionFloor(), timestamp: dr.anchorTimestamp, accuracy: dr.positionAccuracy }
       : null;
-    const position = confirmedAnchor || fix;
+    const finalGps = hasArrived && destinationPresence.current?.finalGps;
+    const position = finalGps || confirmedAnchor || fix;
     const finishedPosition = position ? {
       coordinates: [position.lat, position.lng], floor: getPointFloor(position), accuracy: position.accuracy,
       lastKnown: Boolean(paused) || !isFresh(position.timestamp)
@@ -2971,7 +3012,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     : (navigationFrame.markerMatched === false && navigationFrame.markerReason !== 'outside') || rerouting || reviewMode
       || (navigationFrame.routeM > 0 && ['waiting', 'direction', 'reverse'].includes(walkingTrackingSource))
       ? null : navigationFrame.routeM;
-  const guideInstruction = hasArrived ? rngText.arrived
+  const guideInstruction = hasArrived ? arrivalAnnouncement
     : liveRouting ? liveStepInstruction(displayedStep, rngText, finalStepContext(displayedStep, routeData?.steps?.[displayedIndex - 1], remainingM)) : displayedStep?.instruction;
   const finalApproach = liveRouting && !hasArrived && displayedStep?.type === 'stepArriveDestination';
   const stepPreview = browsingPause || previewingStep;
@@ -3291,8 +3332,21 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
             const publicEstimate = candidate?.context === progressContext && candidate.session === userSessionGeneration
               && candidate.route === routeGeo && snapshot?.live
               && walkingDestinationPresence(candidate,destination,routeGeo,floor,snapshot.areas,getNavigationPolicy(),Date.now(),'dr');
-            if ((!progressTracker.current.estimatedNear && !publicEstimate) || pauseRef.current
-              || floor !== getPointFloor(destination)) return;
+            const evidence = destinationPresence.current;
+            const nearbyFix = evidence?.nearby?.last;
+            const publicGps = evidence?.route === routeGeo && evidence.destination === destination
+              && evidence.session === userSessionGeneration && evidence.floor === floor
+              && evidence.nearby?.confirmed && snapshot?.live
+              && walkingDestinationPresence(nearbyFix,destination,routeGeo,floor,snapshot.areas,getNavigationPolicy(),Date.now(),'gps-approach');
+            if ((!progressTracker.current.estimatedNear && !publicEstimate && !publicGps)
+              || evidence?.dismissed || pauseRef.current || document.hidden || floor !== getPointFloor(destination)) return;
+            if (publicGps) {
+              // Retain the observed final fix for end-of-trip history.
+              gpsFixRef.current = {...nearbyFix,floor};
+              evidence.finalGps = gpsFixRef.current;
+              setGpsTimestamp(nearbyFix.timestamp);
+              setUserLocation([nearbyFix.lat,nearbyFix.lng]);
+            }
             setCurrentStep(routeData.steps.length - 1);
             finishNavigation();
           }}
