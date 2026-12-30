@@ -1,5 +1,6 @@
 import { traceNavigation, navigationTraceEnabled } from './navigationTrace.js';
 import { getNavigationOptions, getNavigationPolicy, POLICY_FIELDS } from '../services/navigationPolicy.js';
+import { sameObservedWalkingAccess } from '../services/walkingAccess.js';
 import {
   liveCrossingGrant, matchesAccessGeometry, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, approachTurnDoor, recoverDoorApproach, hasLiveFloor, isLocalGeometry, hasLeasedAccess,
   legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr,
@@ -425,7 +426,13 @@ export class NavigationProgressTracker {
     this.observationNow = now;
     this.observationFloor = normalizeFloor(floor);
     if (this.departureDoor && this.departureDoor.areas !== walkableAreas) {
-      this.departureDoor = null;
+      const crossing = this.departureDoor;
+      // Keep the observed crossing while collecting evidence only when the
+      // server revalidated the same layout and grants. In-flight reroutes
+      // still lose their old snapshot authority.
+      this.departureDoor = crossing.observedBranch && !this.drDeparture?.viaDoor
+        && sameObservedWalkingAccess(crossing.areas,walkableAreas)
+        ? { ...crossing, areas:walkableAreas } : null;
       if (this.drDeparture?.viaDoor) this.drDeparture = null;
     }
     if (!hasLiveFloor(walkableAreas, this.observationFloor) || steps?.[currentStep]?.type === 'stepChangeFloor') {

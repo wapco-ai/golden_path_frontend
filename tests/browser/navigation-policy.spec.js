@@ -3172,26 +3172,65 @@ test.describe('Android manual walking field checks',()=>{
     await expect(nav).toHaveAttribute('data-navigation-mode','arrived');
   });
 
-  test('a measured public branch can reroute before the ordinary corridor threshold',async({page})=>{
-    const seam = 1.2;
-    const gate = {doorId:42,accessId:81,floor:0,fromAreaId:1,toAreaId:2,
-      point:[corridor(-5,seam).coordinates[0][1][0],36.287+8.4/111195]};
-    const calls = await recoveryTrip(page,{},null,false,false,false,{
-      areas:()=>[{...corridor(-5,seam),areaId:1},{...corridor(seam,55),areaId:2}],
-      access:()=>({doors:[gate]})
+  for (const revoked of [false,true]) {
+    test(`a measured public branch ${revoked ? 'cannot reroute after revocation' : 'can reroute after unchanged revalidation'}`,async({page})=>{
+      const seam = 1.2;
+      const gate = {doorId:42,accessId:81,floor:0,fromAreaId:1,toAreaId:2,bidirectional:false,offline:false,
+        point:[corridor(-5,seam).coordinates[0][1][0],36.287+8.4/111195]};
+      const areas = [{...corridor(-5,seam),areaId:1},{...corridor(seam,55),areaId:2}];
+      const layout = JSON.stringify({areas,points:[[gate.accessId,gate.point]]});
+      const layoutVersion = 'a'.repeat(64);
+      const accessVersion = 'b'.repeat(64);
+      let revokeAccess = false;
+      const events = [];
+      page.on('console',message=>{
+        const line = message.text();
+        if (line.startsWith('[GP-NAV] ')) events.push(JSON.parse(line.slice(9)));
+      });
+      const freshSnapshots = () => events.filter(event=>event.event==='geometry.source' && event.source==='live').length;
+      const calls = await recoveryTrip(page,{},null,false,true,false,{
+        access:params=>{
+          const currentAccessVersion = revokeAccess ? 'c'.repeat(64) : accessVersion;
+          const knownLayout = params.get('layoutVersion') === layoutVersion;
+          const unchanged = knownLayout && params.get('accessVersion') === currentAccessVersion;
+          const issuedAt = Number(params.get('snapshot').split('-')[0]);
+          return {mode:'walk',protocol:'walk-v1',issuedAt,expiresAt:issuedAt,layoutVersion,
+            layout:knownLayout ? null : layout,accessVersion:currentAccessVersion,
+            doors:unchanged ? null : revokeAccess ? [] : [gate]};
+        }
+      });
+      await expect.poll(freshSnapshots).toBeGreaterThan(0);
+      const refreshAccess = async () => {
+        const before = freshSnapshots();
+        await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+        await expect.poll(freshSnapshots).toBeGreaterThan(before);
+      };
+      // Start with a full refresh interval in virtual time; deliberately
+      // revalidate again only after observing the alternate crossing.
+      await refreshAccess();
+      await walk(page,12);
+      await walk(page,6,90);
+      expect(calls).toHaveLength(0);
+      expect(events.some(event=>event.event==='dr.crossing' && event.alternate && event.accessId===gate.accessId)).toBe(true);
+      revokeAccess = revoked;
+      await refreshAccess();
+      const snapshot = events.filter(event=>event.event==='geometry.ready').at(-1);
+      expect(snapshot).toMatchObject({layoutReused:true,accessRevalidated:!revoked,grants:revoked ? 0 : 1});
+      for (let i=0;i<6 && !calls.length;i++) await walk(page,1,90);
+      if (revoked) {
+        expect(calls).toHaveLength(0);
+      } else {
+        await expect.poll(()=>calls.length).toBe(1);
+        const east = (calls[0].origin.lon-59.615)*111195*Math.cos(36.287*Math.PI/180);
+        expect(east).toBeGreaterThan(5);
+        expect(east).toBeLessThan(9);
+        expect(calls[0].destination).toMatchObject({lat:36.287+120/111195,lon:59.615,floor:0});
+        await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
+      }
+      await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
+      expect(calls).toHaveLength(revoked ? 0 : 1);
     });
-    await walk(page,12);
-    await walk(page,6,90);
-    expect(calls).toHaveLength(0);
-    for (let i=0;i<6 && !calls.length;i++) await walk(page,1,90);
-    await expect.poll(()=>calls.length).toBe(1);
-    const east = (calls[0].origin.lon-59.615)*111195*Math.cos(36.287*Math.PI/180);
-    expect(east).toBeGreaterThan(5);
-    expect(east).toBeLessThan(9);
-    expect(calls[0].destination).toMatchObject({lat:36.287+120/111195,lon:59.615,floor:0});
-    await expect.poll(()=>page.evaluate(()=>JSON.parse(sessionStorage.origin).source)).toBe('dead_reckoning');
-    await expect(page.locator('.routing-page')).toHaveAttribute('data-navigation-mode','live');
-  });
+  }
 
   test('seven steps out into one open public area cannot distinguish a departure from a return',async({page})=>{
     const calls = await recoveryTrip(page,{},null,false,false,false,{
