@@ -31,6 +31,7 @@ import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnosti
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
 import '../styles/Routing.css';
+import '../styles/RoutingStartButton.css';
 import { buildRngTurnGuide, remainingGuideTurns, internalTurnCue, reserveTurnCue } from '../utils/rngVisualDirections';
 import { stepActionLabel, StepArrow, StepList, turnName } from '../components/map/RngStepGuide';
 import { useRouteStore } from '../store/routeStore';
@@ -243,6 +244,15 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
   const [startSheetHeight, setStartSheetHeight] = useState(0);
   const [confirmStart, setConfirmStart] = useState(false);
   const starting = useRef(null);
+  const [navigationStarting, setNavigationStarting] = useState(false);
+  const startClickedAt = useRef(null);
+  const stopAvailableAt = useRef(0);
+  const traceStart = useCallback(stage => {
+    traceNavigation('navigation.start', {stage, elapsedMs:Math.round(performance.now() - startClickedAt.current)});
+  }, []);
+  useEffect(() => {
+    if (navigationStarting) traceStart('feedback');
+  }, [navigationStarting, traceStart]);
   const pendingWalkingStart = useRef(null);
   const acceptedOrigin = useRef(null);
   const [confirmArrival, setConfirmArrival] = useState(false);
@@ -2767,7 +2777,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     };
     const cancelHiddenStart = () => {
       pendingWalkingStart.current = null;
+      acceptedOrigin.current = null;
       cancel();
+      setNavigationStarting(false);
     };
     const visibility = () => { if (document.hidden) cancelHiddenStart(); };
     document.addEventListener('visibilitychange', visibility);
@@ -2778,13 +2790,16 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       cancel();
       acceptedOrigin.current = null;
     };
-  }, [origin, destination, routeGeo, routeSteps, gender, transportMode]);
+  }, [origin, destination, routeGeo, routeSteps, gender, transportMode,
+    sessionFloor, userSessionGeneration, user?.id, location.key]);
 
   const startRouting = async (confirmed = false) => {
-    const deadline = performance.now() + START.waitMs;
     const walking = gpsWalking || blindWalking;
-    if (isRoutingActive || document.hidden || pendingWalkingStart.current || starting.current || routeRequests.current
-      || !routeData?.steps?.length || !routeGeo) return;
+    if (isRoutingActive || (!confirmed && confirmStart) || document.hidden || pendingWalkingStart.current
+      || starting.current || routeRequests.current || !routeData?.steps?.length || !routeGeo) return;
+    startClickedAt.current = performance.now();
+    const deadline = startClickedAt.current + START.waitMs;
+    traceStart('intent');
     if (!walking) return activateRoute(null);
     const reselect = () => navigate('/mpr', { state: { chooseOriginFor: destination } });
     if (!validPoint(startPoint) || getPointFloor(startPoint) === null || (accessPoint && !validPoint(accessPoint))) return reselect();
@@ -2809,14 +2824,20 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const ticket = routeRequests.begin('start', { controller: request });
     if (!ticket) return;
     starting.current = request;
+    setNavigationStarting(true);
     const { signal } = request;
+    const startFloor = getSessionFloor();
     const stillCurrent = () => {
       const current = useRouteStore.getState();
-      return starting.current === request && routeRequests.valid(ticket) && !document.hidden && current.origin === origin && current.destination === destination
+      return starting.current === request && routeRequests.valid(ticket) && !document.hidden
+        && getSessionFloor() === startFloor && current.origin === origin && current.destination === destination
         && current.routeGeo === routeGeo && current.transportMode === transportMode && current.gender === gender;
     };
     const fallback = () => {
-      if (stillCurrent()) setConfirmStart(true);
+      if (stillCurrent()) {
+        traceStart('manual-confirmation');
+        setConfirmStart(true);
+      }
       request.abort();
     };
     // One deadline for sensors, spatial proof and routing. Leave 100 ms for React
@@ -2825,7 +2846,10 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const release = () => {
       clearTimeout(timer);
       routeRequests.release(ticket);
-      if (starting.current === request) starting.current = null;
+      if (starting.current === request) {
+        starting.current = null;
+        if (!pendingWalkingStart.current) setNavigationStarting(false);
+      }
     };
     signal.addEventListener('abort', release, {once:true});
     const pending = () => stillCurrent() && performance.now() < deadline;
@@ -2834,7 +2858,11 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       const fix = await waitForStartFix(signal);
       const base = { lat: origin.coordinates[0], lng: origin.coordinates[1] };
       const candidate = () => originAnchor(origin, null, checkedFix(fix, base), policy);
-      if (!pending() || !candidate() || !(await directAccess(origin, fix, transportMode, gender, signal))) return fallback();
+      if (!pending() || !candidate()) return fallback();
+      traceStart('gps-ready');
+      const allowed = await directAccess(origin, fix, transportMode, gender, signal);
+      if (!allowed || !pending()) return fallback();
+      traceStart('access-ready');
       const start = candidate();
       if (!pending() || getSessionFloor() !== fix.floor || !start) return fallback();
       // Door identity is part of the routing request, even with nearby GPS evidence.
@@ -2854,6 +2882,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
           || !getRouteCoordinates(result.geo).length || result.geo.properties?.nearbyOrigin
           || (result.geo.properties?.nearbyDestination && !routeGeo.properties?.nearbyDestination)) return fallback();
         if (!routeRequests.commit(ticket)) return;
+        traceStart('replacement-ready');
         previousRoute.current = result.geo;
         persistRouteData(result.geo, result.steps, result.alternatives, result.sahns,
           { ...point, timestamp: verified.timestamp, accuracy: verified.accuracy });
@@ -2866,6 +2895,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
   const requestWalkingStart = (start, permissions = advancedDeadReckoningService.requestStartPermissions()) => {
     if (!start) {
+      setNavigationStarting(false);
       setConfirmStart(true);
       return;
     }
@@ -2875,6 +2905,8 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     traceNavigation('geometry.start',{status:ready ? 'ready' : 'waiting',limited:!ready,
       replacedRoute:current.routeGeo !== routeGeo});
     if (ready) return activateRoute(start, permissions);
+    setNavigationStarting(true);
+    traceStart('geometry-wait');
 
     // Keep the permission request from the original click, including when
     // a verified origin installed a new route. The clock polls the existing
@@ -2889,6 +2921,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
   const activateRoute = (start, permissions) => {
     const walking = gpsWalking || blindWalking;
+    setNavigationStarting(false);
     setConfirmStart(false);
     setIsInfoModalOpen(false);
     gpsResumeAnchor.current = null;
@@ -2932,6 +2965,9 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     setSessionFloor(start ? start.floor : trustedQr ? anchor.floor ?? routeOriginFloor : routeOriginFloor);
     setUserLocation([lat, lng]);
     setDrPosition({ lat, lng });
+    // A burst of clicks on Start must not become an End trip action.
+    stopAvailableAt.current = performance.now() + 500;
+    traceStart('active');
     setIsRoutingActive(true);
     const fix = !walking && policy.gps_enabled && isFresh(gpsFixRef.current?.timestamp) ? gpsFixRef.current : null;
     const manualAnchor = !policy.gps_enabled && origin?.source !== 'gps' && origin?.source !== 'qr' && origin?.coordinates?.length === 2;
@@ -2962,10 +2998,13 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       || getSessionFloor() !== pending.floor || userSessionGeneration !== pending.userSessionGeneration
       || user?.id !== pending.userId || location.key !== pending.locationKey) {
       pendingWalkingStart.current = null;
+      setNavigationStarting(false);
       return;
     }
     if (performance.now() >= pending.deadline) {
       pendingWalkingStart.current = null;
+      setNavigationStarting(false);
+      traceStart('geometry-timeout');
       toast.info(qrText.retry, {toastId:'rng-geometry-retry', autoClose:4000});
       return;
     }
@@ -3334,7 +3373,12 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       data-walk-ui={walkActive || undefined} data-estimated={estimatedPosition || undefined}
       data-walk-sheet={reviewMode || undefined} data-navigation-mode={isPaused ? 'paused' : navigationFrame.mode} data-current-step={currentStep}>
       {confirmStart && !liveRouting && <NavigationDecision kind="start" onHeight={setStartSheetHeight} point={startPoint} language={language}
-        onDismiss={() => { pendingWalkingStart.current = null; setConfirmStart(false); }} onPrimary={() => startRouting(true)}
+        onDismiss={() => {
+          pendingWalkingStart.current = null;
+          acceptedOrigin.current = null;
+          setNavigationStarting(false);
+          setConfirmStart(false);
+        }} onPrimary={() => startRouting(true)}
         onSecondary={() => {
           navigate('/mpr', { state: { chooseOriginFor: destination } });
         }} />}
@@ -3933,18 +3977,35 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
               <div className="bottom-controls">
                 <button
                   className={`start-routing-button ${isRoutingActive || hasArrived ? 'stop-routing' : ''}`}
-                  onClick={() => {
-                    if (isRoutingActive || hasArrived) return endTrip();
+                  type="button"
+                  disabled={navigationStarting}
+                  aria-busy={navigationStarting || undefined}
+                  onKeyDown={event => {
+                    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
+                  }}
+                  onClick={event => {
+                    if (isRoutingActive || hasArrived) {
+                      if (event.detail <= 1 && performance.now() >= stopAvailableAt.current) endTrip();
+                      return;
+                    }
                     startRouting();
                   }}
                 >
-                  {isRoutingActive || hasArrived ? (
+                  {navigationStarting ? (
+                    <>
+                      <span className="start-routing-spinner" aria-hidden="true" />
+                      <FormattedMessage id="startingNavigation" />
+                    </>
+                  ) : isRoutingActive || hasArrived ? (
                     <FormattedMessage id="stopRouting" />
                   ) : (
                     <FormattedMessage id="startRouting" />
                   )}
                 </button>
 
+                <span className="start-routing-announcement" role="status">
+                  {navigationStarting && <FormattedMessage id="startingNavigation" />}
+                </span>
                 <div className="pc-container">
                   <button className="emergency-button" onClick={toggleEmergencyModal}>
                     <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" className="icon icon-tabler icons-tabler-filled icon-tabler-alert-triangle"><path stroke="none" d="M0 0h24v24H0z" fill="none" /><path d="M12 1.67c.955 0 1.845 .467 2.39 1.247l.105 .16l8.114 13.548a2.914 2.914 0 0 1 -2.307 4.363l-.195 .008h-16.225a2.914 2.914 0 0 1 -2.582 -4.2l.099 -.185l8.11 -13.538a2.914 2.914 0 0 1 2.491 -1.403zm.01 13.33l-.127 .007a1 1 0 0 0 0 1.986l.117 .007l.127 -.007a1 1 0 0 0 0 -1.986l-.117 -.007zm-.01 -7a1 1 0 0 0 -.993 .883l-.007 .117v4l.007 .117a1 1 0 0 0 1.986 0l.007 -.117v-4l-.007 -.117a1 1 0 0 0 -.993 -.883z" /></svg>
