@@ -2368,3 +2368,38 @@ test('only a unique moving turn corrects a 5.5 m display offset without changing
     }
   }
 });
+
+test('a post-turn gate continuation spends one stride with its current ordered grant only', () => {
+  const coordinates = line([[0],[100]]);
+  const gate = {type:'stepPassDoor',segmentId:1,floor:0,doorId:40,accessId:70,fromAreaId:1,toAreaId:2,
+    routeM:.1,coord:{lon:lng,lat:point(10).lat}};
+  const boxes = [[-5,10],[10,120]].map(([start,end],i)=>({
+    type:'Polygon',areaId:i+1,coordinates:[line([[start,-5],[start,5],[end,5],[end,-5],[start,-5]])]
+  }));
+  const snapshot = normalizeWalkableAreas({floor:0,areas:boxes,doors:[{...gate,point:line([[10]])[0]}]});
+  const stop = 9.999;
+  const key = JSON.stringify([1,0,40,70,1,2,.1,lng,point(10).lat]);
+  const sample = (n, timestamp) => ({...point(n,3),timestamp,heading:0,accuracy:30,trusted:true,floor:0});
+  const acceptedAt = 101000;
+  for (const mode of ['live','revoked','replaced','wrong-floor','immature']) {
+    setNavigationPolicy(v19);
+    const t = new NavigationProgressTracker();
+    const ground = mode==='revoked' ? withDoorGrants(snapshot,0,[])
+      : mode==='replaced' ? withDoorGrants(snapshot,0,[{...gate,point:line([[10]])[0]}]) : snapshot;
+    const points = [7.4,8.1,8.8,9.5,10.2].map((n,i)=>sample(n,acceptedAt+i*600));
+    const raw = mode==='wrong-floor' ? {...points[4],floor:1} : points[4];
+    Object.assign(t,{context:'leg',observationFloor:0,observationNow:raw.timestamp,
+      along:stop,routeM:stop/100,pendingDoor:gate,liveDoor:mode!=='revoked',routeDoors:[gate],displayBoundaries:[],
+      routeSequence:{point:points[3],distance:2.1,steps:points.slice(1,mode==='immature'?3:4)
+        .map((p,i)=>({from:points[i],point:p,length:.7,direction:0})),
+      landmark:{along:12,end:30,gate:{key,from:stop,areas:snapshot,timestamp:acceptedAt}}}});
+    const input = {coordinates,steps:route,currentStep:0,walkableAreas:ground,floor:0,mode:'walk',
+      gpsWalk:{dr:raw,distance:2.8}};
+    const output = t.alignRouteSequence(input,{arrived:false},stop,points[3].timestamp,raw.timestamp,true,false,100,0);
+    assert.equal(t.passedDoors,mode==='live'?1:0,mode);
+    if (mode==='live') {
+      assert.ok(t.along > 10 && t.along-stop <= .7+STRIDE_MARGIN_M);
+      assert.ok(output);
+    } else assert.equal(output,null,mode);
+  }
+});

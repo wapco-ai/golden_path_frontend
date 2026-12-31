@@ -1965,7 +1965,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     const nearbyEnd = nearbyDestination && activeCoordinates.at(-1);
     const preciseNearby = gpsWalking && progress.arrived && nearbyEnd && walkingDestinationPresence(fix,
       {coordinates:[...nearbyEnd].reverse(),floor:getPointFloor(nearbyDestination,getPointFloor(destination,step?.floor))},
-      null,sessionFloor,walkableAreas,policy,now,'gps');
+      routeGeo,sessionFloor,walkableAreas,policy,now,'gps-nearby-finish');
     if (progress.arrived && (!gpsWalking || (preciseNearby && !destinationPresence.current?.dismissed))) {
       finishNavigation();
       return;

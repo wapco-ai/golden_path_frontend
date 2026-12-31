@@ -169,7 +169,7 @@ export function rerouteProgress(requested, latest, coordinates, steps, policy, c
 export function walkingDestinationPresence(fix, destination, route, floor, areas, policy, now, source) {
   if (!destination || !isNavigationGeo(fix) || !isFresh(fix.timestamp,now,policy.measurement_max_age_ms) || getPointFloor(fix) !== floor
     || !Number.isInteger(floor) || getPointFloor(destination) !== floor || destination.privateArea
-    || route?.properties?.nearbyDestination || !hasLiveFloor(areas,floor) || hasLeasedAccess(areas)) return false;
+    || (route?.properties?.nearbyDestination && source !== 'gps-nearby-finish') || !hasLiveFloor(areas,floor) || hasLeasedAccess(areas)) return false;
   const [lat,lng] = destination.coordinates ?? [];
   const endpoint = {lat,lng};
   if (!isNavigationGeo(endpoint) || !legalWalkableConnection(fix,endpoint,areas)) return false;
