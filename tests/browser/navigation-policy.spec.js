@@ -2649,7 +2649,7 @@ test('weak GPS restores the existing start confirmation and feedback is localize
   const messages = {
     en:['Starting…','Starting navigation…'],
     ar:['جارٍ البدء…','جارٍ بدء الملاحة…'],
-    ur:['شروع ہو رہا ہے…','نیویگیشن شروع ہو رہی ہے…'],
+    ur:['آغاز…','نیویگیشن شروع ہو رہی ہے…'],
     fa:['در حال شروع…','در حال شروع مسیریابی…']
   };
   for (const [language, [label, announcement]] of Object.entries(messages)) {
@@ -2678,7 +2678,7 @@ test('weak GPS restores the existing start confirmation and feedback is localize
 for (const [language, idle, waiting] of [
   ['fa','شروع مسیریابی','در حال شروع…'],
   ['ar','بدء المسار','جارٍ البدء…'],
-  ['ur','روٹنگ شروع کریں','شروع ہو رہا ہے…'],
+  ['ur','روٹنگ شروع کریں','آغاز…'],
   ['en','Start navigation','Starting…']
 ]) {
   test(`single-line start button keeps the controls in place (${language})`, async ({page}, testInfo) => {
@@ -2741,9 +2741,10 @@ for (const [language, idle, waiting] of [
     await expect(start).toHaveText(waiting);
     await expect(start.locator('.start-routing-spinner')).toBeVisible();
     for (const width of widths) {
-      for (const state of [before[width],after[width]]) {
-        expect(state.lines,`${language} at ${width}px`).toBe(1);
-        expect(state.fits,`${language} at ${width}px`).toBe(true);
+      for (const [name, state] of [['idle',before[width]],['pending',after[width]]]) {
+        const context = `${language} ${name} at ${width}px`;
+        expect(state.lines,context).toBe(1);
+        expect(state.fits,context).toBe(true);
       }
       before[width].boxes.forEach((box,i) => box.forEach((value,j) => {
         expect(Math.abs(after[width].boxes[i][j] - value),`${language} at ${width}px, box ${i}, axis ${j}`)
