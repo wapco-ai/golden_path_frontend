@@ -2564,11 +2564,15 @@ for (const replaceRoute of [false, true]) {
         routeCount++;
         const {origin,destination} = route.request().postDataJSON();
         const coordinates = [origin,destination].map(point => [point.lon,point.lat]);
+        const [from, to] = coordinates;
+        const passage = {type:'stepPassDoor', floor:0, doorId:101, accessId:201, fromAreaId:1, toAreaId:2,
+          routeM:.5, coord:{lon:from[0],lat:(from[1]+to[1])/2}};
         await replacement;
         return route.fulfill({json:{
-          geo:{type:'Feature',geometry:{type:'LineString',coordinates},properties:{floor:0}},
-          steps:coordinates.map(([lon,lat],i) => ({type:i ? 'stepArriveDestination' : 'stepStart',
-            floor:0,routeM:i,coord:{lat,lon}}))
+          geo:{type:'Feature',geometry:{type:'LineString',coordinates},
+            properties:{floor:0,doorPassages:[passage]}},
+          steps:[{type:'stepStart',floor:0,routeM:0,coord:{lon:from[0],lat:from[1]}},
+            passage,{type:'stepArriveDestination',floor:0,routeM:1,coord:{lon:to[0],lat:to[1]}}]
         }});
       });
       const start = page.locator('.start-routing-button');
