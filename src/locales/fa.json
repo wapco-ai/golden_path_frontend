@@ -162,6 +162,7 @@
   "allRoutes": "همه مسیر",
   "otherRoutes": "سایر مسیرها",
   "startRouting": "شروع مسیریابی",
+  "startingNavigation": "در حال شروع مسیریابی…",
   "stopRouting": "پایان و بستن سفر",
   "tripEnded": "مسیریابی پایان یافت",
   "lastKnownTripPosition": "آخرین موقعیت ثبت‌شده",

@@ -2531,6 +2531,141 @@ test('a slow geometry request neither changes the start button nor blocks a vali
   } finally { release(); }
 });
 
+for (const replaceRoute of [false, true]) {
+  test(`start feedback stays visible through ${replaceRoute ? 'GPS route replacement' : 'warm route access'}`, async ({page}, testInfo) => {
+    const stages = [];
+    page.on('console', message => {
+      if (!message.text().startsWith('[GP-NAV] ')) return;
+      const entry = JSON.parse(message.text().slice(9));
+      if (entry.event === 'navigation.start') stages.push([entry.stage, entry.elapsedMs]);
+    });
+    let accessCount = 0, routeCount = 0, geometryCount = 0, releaseAccess, releaseRoute, releaseGeometry;
+    const access = new Promise(resolve => { releaseAccess = resolve; });
+    const replacement = new Promise(resolve => { releaseRoute = resolve; });
+    const newGeometry = new Promise(resolve => { releaseGeometry = resolve; });
+    await page.addInitScript(() => {
+      navigator.permissions.query = async () => Object.assign(new EventTarget(), {state:'granted'});
+    });
+    try {
+      const statuses = preparationStatuses(page);
+      await setup(page, 80, false, true, null, false, false, null, true, null, null, {route_window_m:6}, false, true, {
+        previewOnly:true, onRequest:async () => {
+          geometryCount++;
+          if (replaceRoute && geometryCount === 2) await newGeometry;
+        }
+      });
+      await expect.poll(() => statuses.at(-1)).toBe('ready');
+      await page.route('**/api/v1/routing/start-access?*', async route => {
+        accessCount++;
+        await access;
+        return route.fulfill({json:{direct:true}});
+      });
+      await page.route('**/api/v1/routing/route', async route => {
+        routeCount++;
+        const {origin,destination} = route.request().postDataJSON();
+        const coordinates = [origin,destination].map(point => [point.lon,point.lat]);
+        await replacement;
+        return route.fulfill({json:{
+          geo:{type:'Feature',geometry:{type:'LineString',coordinates},properties:{floor:0}},
+          steps:coordinates.map(([lon,lat],i) => ({type:i ? 'stepArriveDestination' : 'stepStart',
+            floor:0,routeM:i,coord:{lat,lon}}))
+        }});
+      });
+      const start = page.locator('.start-routing-button');
+      const nav = page.locator('.routing-page');
+      await start.press('Enter');
+      await expect(start).toBeDisabled();
+      await expect(start).toHaveAttribute('aria-busy','true');
+      await expect(start).toHaveText('در حال شروع مسیریابی…');
+      await expect(start.locator('.start-routing-spinner')).toBeVisible();
+      await expect(nav).toHaveAttribute('data-navigation-mode','preview');
+      await start.evaluate(button => { button.click(); button.click(); });
+      for (let i=0; i<3; i++) {
+        await page.clock.runFor(50);
+        await page.evaluate(meters => window.sendWalkingGps(meters,3), replaceRoute ? 4 : .2);
+      }
+      await expect.poll(() => accessCount).toBe(1);
+      await expect(start).toBeDisabled();
+      // Send repeat clicks at the moment the control changes from Start to End.
+      await page.evaluate(() => {
+        const button = document.querySelector('.start-routing-button');
+        window.startRepeatClicks = 0;
+        const observer = new MutationObserver(() => {
+          if (button.disabled || !button.classList.contains('stop-routing')) return;
+          observer.disconnect();
+          button.click();
+          button.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:2}));
+          window.startRepeatClicks = 2;
+        });
+        observer.observe(button,{attributes:true});
+      });
+      releaseAccess();
+      if (replaceRoute) {
+        await expect.poll(() => routeCount).toBe(1);
+        await expect(start).toBeDisabled();
+        releaseRoute();
+        await expect.poll(() => geometryCount).toBe(2);
+        await expect(start).toBeDisabled();
+        await expect(nav).toHaveAttribute('data-navigation-mode','preview');
+        releaseGeometry();
+      }
+      await expect(nav).toHaveAttribute('data-navigation-mode','live');
+      expect(await page.evaluate(() => window.startRepeatClicks)).toBe(2);
+      await expect(start).toBeEnabled();
+      await expect(start).not.toHaveAttribute('aria-busy','true');
+      await expect.poll(() => stages.map(([stage]) => stage)).toContain('active');
+      expect(stages.filter(([stage]) => stage === 'active')).toHaveLength(1);
+      expect(stages.map(([stage]) => stage)).toEqual(replaceRoute
+        ? ['intent','feedback','gps-ready','access-ready','replacement-ready','geometry-wait','active']
+        : ['intent','feedback','gps-ready','access-ready','active']);
+      expect(geometryCount).toBe(replaceRoute ? 2 : 1);
+      expect(routeCount).toBe(replaceRoute ? 1 : 0);
+      expect(accessCount).toBe(1);
+      expect(await page.evaluate(() => window.motionPermissionRequests)).toBe(1);
+      await testInfo.attach('start-timing.json',{body:JSON.stringify(stages),contentType:'application/json'});
+      await page.clock.fastForward(600);
+      if (!(await start.isVisible())) await page.locator('.modal-toggle3').click();
+      await start.click();
+      await expect(page).toHaveURL(/#\/mpb$/);
+    } finally {
+      releaseAccess();
+      releaseRoute();
+      releaseGeometry();
+    }
+  });
+}
+
+test('weak GPS restores the existing start confirmation and feedback is localized', async ({page}) => {
+  await page.addInitScript(() => {
+    navigator.permissions.query = async () => Object.assign(new EventTarget(), {state:'granted'});
+  });
+  await setup(page, 80, false, true, null, false, false, null, true, null, null, {}, false, true, {previewOnly:true});
+  const start = page.locator('.start-routing-button');
+  await start.press('Enter');
+  const messages = {en:'Starting navigation…', ar:'جارٍ بدء الملاحة…',
+    ur:'نیویگیشن شروع ہو رہی ہے…', fa:'در حال شروع مسیریابی…'};
+  for (const [language, message] of Object.entries(messages)) {
+    await page.evaluate(async lang => {
+      const {useLangStore} = await import('/src/store/langStore.js');
+      useLangStore.getState().setLanguage(lang);
+    }, language);
+    await expect(start).toHaveText(message);
+    await expect(start).toBeDisabled();
+  }
+  for (let i=0; i<3; i++) {
+    await page.clock.runFor(50);
+    await page.evaluate(() => window.sendWalkingGps(0,15));
+  }
+  await page.clock.fastForward(5000);
+  const dialog = page.locator('.nav-decision[data-kind="start"]');
+  await expect(dialog).toBeVisible();
+  await expect(start).toBeEnabled();
+  await expect(start).not.toHaveAttribute('aria-busy','true');
+  await dialog.locator('.nav-extra').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(start).toHaveText('شروع مسیریابی');
+});
+
 test('changing the selected gender discards the old preview readiness without changing the layout', async ({page}) => {
   const requested = [];
   const statuses = preparationStatuses(page);
@@ -2924,8 +3059,8 @@ test('eight-second conditional walk-v1 refresh stays live and cancelled response
   expect(requests).toHaveLength(3);
 });
 
-for (const variant of [0, 60, "cancel"]) {
-  const offlineSeconds = variant === "cancel" ? 0 : variant;
+for (const variant of [0, 60, "cancel", "hidden", "timeout"]) {
+  const offlineSeconds = variant === 60 ? 60 : 0;
   test(`ordered walking waits for scoped geometry and resumes with a valid lease (${variant})`, async ({page}) => {
     const y = n => 36.287 + n/111195;
     const areas = [[-5,20],[20,120]].map(([lo,hi],i) => ({
@@ -2986,8 +3121,11 @@ for (const variant of [0, 60, "cancel"]) {
         await expect.poll(() => requests.length).toBeGreaterThan(beforeRecreation);
         await expect.poll(() => statuses.slice(beforePreparation)).toContain('preparing');
       }
-      await page.locator('.start-routing-button').click();
+      const start = page.locator('.start-routing-button');
+      await start.click();
       await confirm.click();
+      await expect(start).toBeDisabled();
+      await expect(start).toHaveAttribute('aria-busy','true');
       expect(await page.evaluate(() => window.startPermissionGestures)).toEqual([true]);
       await walk(page,4);
       await expect(state).not.toHaveAttribute('data-navigation-mode','live');
@@ -2996,6 +3134,29 @@ for (const variant of [0, 60, "cancel"]) {
         await page.evaluate(async () => {
           const {useRouteStore} = await import('/src/store/routeStore.js');
           useRouteStore.setState({gender:'male'});
+        });
+        release();
+        await expect.poll(() => statuses.at(-1)).toBe('ready');
+        await walk(page,4);
+        await expect(state).not.toHaveAttribute('data-navigation-mode','live');
+        await expect(start).toBeEnabled();
+        expect(routePosts).toHaveLength(0);
+        return;
+      }
+      if (variant === 'hidden' || variant === 'timeout') {
+        if (variant === 'hidden') {
+          await page.evaluate(() => {
+            Object.defineProperty(document,'hidden',{configurable:true,value:true});
+            document.dispatchEvent(new Event('visibilitychange'));
+          });
+        } else {
+          await page.clock.fastForward(26000);
+        }
+        await expect(start).toBeEnabled();
+        await expect(start).not.toHaveAttribute('aria-busy','true');
+        if (variant === 'hidden') await page.evaluate(() => {
+          delete document.hidden;
+          document.dispatchEvent(new Event('visibilitychange'));
         });
         release();
         await expect.poll(() => statuses.at(-1)).toBe('ready');
