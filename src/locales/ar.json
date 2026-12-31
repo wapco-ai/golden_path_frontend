@@ -162,6 +162,8 @@
   "allRoutes": "كل المسارات",
   "otherRoutes": "مسارات أخرى",
   "startRouting": "بدء المسار",
+  "startingNavigation": "جارٍ بدء الملاحة…",
+  "startingNavigationShort": "جارٍ البدء…",
   "stopRouting": "إنهاء الرحلة",
   "tripEnded": "انتهت الملاحة",
   "lastKnownTripPosition": "آخر موقع معروف",
