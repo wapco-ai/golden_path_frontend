@@ -542,37 +542,6 @@
   transition: all 0.3s ease;
 }
 
-/* Keep the button's existing placement while its action is pending. */
-.start-routing-announcement {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.start-routing-spinner {
-  display: inline-block;
-  width: 0.85em;
-  height: 0.85em;
-  margin-inline-end: 0.45em;
-  border: 2px solid currentColor;
-  border-inline-end-color: transparent;
-  border-radius: 50%;
-  vertical-align: -0.07em;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .start-routing-spinner {
-    animation: start-routing-spin 0.8s linear infinite;
-  }
-}
-
-@keyframes start-routing-spin {
-  to { transform: rotate(360deg); }
-}
-
 .start-routing-button.stop-routing {
   background-color: #e74c3c;
   padding: 15px;

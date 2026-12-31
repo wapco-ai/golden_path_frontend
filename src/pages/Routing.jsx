@@ -31,6 +31,7 @@ import NavigationStepDiagnostics from '../components/map/NavigationStepDiagnosti
 import advancedDeadReckoningService, { DR_MAX_ANCHOR_AGE, DR_MAX_DISTANCE, DR_MAX_UNCERTAINTY } from '../services/AdvancedDeadReckoningService';
 import { NavigationProgressTracker } from '../utils/navigationProgressTracker.js';
 import '../styles/Routing.css';
+import '../styles/RoutingStartButton.css';
 import { buildRngTurnGuide, remainingGuideTurns, internalTurnCue, reserveTurnCue } from '../utils/rngVisualDirections';
 import { stepActionLabel, StepArrow, StepList, turnName } from '../components/map/RngStepGuide';
 import { useRouteStore } from '../store/routeStore';
