@@ -3991,15 +3991,13 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
                     startRouting();
                   }}
                 >
-                  {navigationStarting ? (
-                    <>
-                      <span className="start-routing-spinner" aria-hidden="true" />
-                      <FormattedMessage id="startingNavigation" />
-                    </>
-                  ) : isRoutingActive || hasArrived ? (
+                  {!navigationStarting && (isRoutingActive || hasArrived) ? (
                     <FormattedMessage id="stopRouting" />
                   ) : (
-                    <FormattedMessage id="startRouting" />
+                    <span className="start-routing-label">
+                      {navigationStarting && <span className="start-routing-spinner" aria-hidden="true" />}
+                      <FormattedMessage id={navigationStarting ? 'startingNavigationShort' : 'startRouting'} />
+                    </span>
                   )}
                 </button>
 

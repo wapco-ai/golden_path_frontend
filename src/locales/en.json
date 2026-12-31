@@ -164,6 +164,7 @@
   "otherRoutes": "Other routes",
   "startRouting": "Start navigation",
   "startingNavigation": "Starting navigation…",
+  "startingNavigationShort": "Starting…",
   "stopRouting": "End trip",
   "tripEnded": "Navigation ended",
   "lastKnownTripPosition": "Last known location",
