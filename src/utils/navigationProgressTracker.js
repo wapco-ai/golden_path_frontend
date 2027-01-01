@@ -1270,9 +1270,24 @@ export class NavigationProgressTracker {
     // Landmark alignment can relocate the guide but cannot observe a door.
     // Ordinary recovery may spend a physically observed crossing once.
     const observed = run.passage;
-    const crossing = !proof.landmark && gate && this.liveDoor && observed?.key === doorIdentity(gate)
+    const carried = run.landmark?.gate;
+    // At a turn immediately after an authorized gate, the raw track may
+    // still project onto the approach. A verified turn can leave a bounded
+    // continuation from the exact stopped station. Spend only the current
+    // trusted stride, with the same live geometry and exact ordered door.
+    const cornerCandidate = !proof.landmark && aligned && carried?.areas === areas && carried.from === from
+      && gate && this.liveDoor && carried.key === doorIdentity(gate) && next <= run.landmark.along
+      && isFresh(carried.timestamp,this.observationNow,policy.heading_max_age_ms)
+      // Establish a full post-turn course independently of the stride we spend.
+      && run.steps.filter(step=>step.from.timestamp >= carried.timestamp).length
+        > getNavigationOptions().heading_recovery_samples;
+    const [station] = cornerCandidate ? sliceLineByDistance(coordinates,from,from) : [];
+    const cornerStride = station && gap(raw,{lng:station[0],lat:station[1]}) <= localRecoveryRadius(policy)
+      && legalRouteInterval(coordinates,from,next,areas,
+        certifiedRouteDoors([gate],coordinates,gate.segmentId,this.observationFloor,areas,this.context),true);
+    const crossing = !proof.landmark && gate && this.liveDoor && (cornerStride || (observed?.key === doorIdentity(gate)
       && isFresh(observed.point.timestamp,this.observationNow,policy.heading_max_age_ms)
-      && matchesAccessGeometry(observed.from,observed.point,gate,areas);
+      && matchesAccessGeometry(observed.from,observed.point,gate,areas)));
     const door = crossing ? certifiedRouteDoors([gate],coordinates,gate.segmentId,this.observationFloor,areas,this.context) : [];
     let target = !crossing && gate && gateM >= from ? Math.min(next,gateM - .001) : next;
     if (target < (proof.landmark ? from : this.along) || this.displayBoundaries.some((m,i)=>i>=this.routeDoors.length && m>=from && m<=target)) return null;
@@ -1303,7 +1318,15 @@ export class NavigationProgressTracker {
       this.stall = null;
       if (!proof.landmark) run.agreementAt = sampleAt;
     }
-    if (proof.landmark) run.landmark = proof.landmark;
+    if (proof.landmark) {
+      run.landmark = proof.landmark;
+      if (gate && this.liveDoor && target === gateM - .001) {
+        const boundary = certifiedRouteDoors([gate],coordinates,gate.segmentId,this.observationFloor,areas,this.context);
+        if (boundary.length === 1 && legalRouteInterval(coordinates,target,next,areas,boundary,true)) {
+          run.landmark.gate = {key:doorIdentity(gate),from:target,areas,timestamp:sampleAt};
+        }
+      }
+    }
     if (consume) {
       run.passage = null;
       this.passedDoors++;

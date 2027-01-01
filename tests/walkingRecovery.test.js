@@ -226,6 +226,11 @@ test('exact public destination evidence is independent of route progress and fai
   assert.equal(check(fix,destination,geometry([square,hole])),false);
   assert.equal(check(fix,destination,localWalkableGeometry(live,0)),false);
   assert.equal(check(fix,destination,live,'gps',{properties:{nearbyDestination:{}}}),false);
+  const nearby = {properties:{nearbyDestination:{}}};
+  assert.equal(check(fix,destination,live,'gps-nearby-finish',nearby),true);
+  assert.equal(check(fix,destination,live,'gps-nearby-finish',
+    {properties:{...nearby.properties,...overlapping.properties}}),false);
+  assert.equal(check(fix,destination,geometry([square,hole]),'gps-nearby-finish',nearby),false);
   assert.equal(check({...fix,verified:true,qrCode:'arrival'},{...destination,qrCode:'other'},live,'qr'),false);
   assert.equal(check({...fix,verified:true,qrCode:'arrival'},{...destination,qrCode:'arrival'},live,'qr'),true);
   assert.equal(check({...fix,trusted:false},destination,live,'dr'),false);

@@ -379,11 +379,32 @@ test('resuming away from the route recalculates to the same door and retains tra
 });
 
 test('failed recalculation retains the route and a delayed GPS response cannot restart an ended trip', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.repeatStartClicks = 0;
+    // A burst on Start can land on the same button just as it becomes Stop.
+    const observer = new MutationObserver(() => {
+      const stop = document.querySelector('.start-routing-button.stop-routing:not(:disabled)');
+      if (!stop) return;
+      observer.disconnect();
+      for (const detail of [1, 2]) {
+        stop.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+        window.repeatStartClicks++;
+      }
+    });
+    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'disabled'] });
+  });
   await setup(page);
+  expect(await page.evaluate(() => window.repeatStartClicks)).toBe(2);
+  await expect(state(page)).toHaveAttribute('data-navigation-mode', 'live');
   await pause(page).click();
+  await expect(state(page)).toHaveAttribute('data-navigation-mode', 'paused');
   await page.evaluate(() => { window.gpsFix = { lat: 36.2875, lng: 59.617 }; });
   await page.route('**/api/v1/routing/route', route => route.fulfill({ status: 422, json: {} }));
+  const failedRoute = page.waitForResponse(response =>
+    new URL(response.url()).pathname === '/api/v1/routing/route' && response.request().method() === 'POST');
   await resume(page).click();
+  expect((await failedRoute).status()).toBe(422);
   await expect(resume(page)).toBeEnabled();
   await expect(state(page)).toHaveAttribute('data-navigation-mode', 'paused');
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('routeGeo')))).toEqual(routeGeo);
@@ -393,10 +414,13 @@ test('failed recalculation retains the route and a delayed GPS response cannot r
   });
   await resume(page).click();
   await expect(resume(page)).toBeDisabled();
-  await page.waitForFunction(() => typeof window.resumeGps === 'function');
+  await expect.poll(() => page.evaluate(() => typeof window.resumeGps)).toBe('function');
   const pendingGps = await page.evaluateHandle(() => window.resumeGps);
   await page.locator('.info-toggle').click();
-  await page.locator('.start-routing-button').click();
+  // The next click is deliberate, while the second GPS request is still held.
+  await page.clock.fastForward(500);
+  await expect(resume(page)).toBeDisabled();
+  await page.locator('.start-routing-button.stop-routing').click();
   await expect(page).toHaveURL(/#\/mpb$/);
   await pendingGps.evaluate(deliver => deliver({ timestamp: Date.now(), coords: {
     latitude: 36.288, longitude: 59.615, accuracy: 5 } }));
