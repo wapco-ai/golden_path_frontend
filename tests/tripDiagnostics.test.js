@@ -132,11 +132,13 @@ test('prolonged rejection cannot perpetually extend detailed capture or grow the
 
 test('late response after purge cannot restore pending rows or start another upload', async()=>{
   let rows=[], release, calls=0;
+  let notify;
+  const started=new Promise(resolve=>{ notify=resolve; });
   const box=outbox({tester:'a',frontend:'93b2ad9',change:async fn=>rows=fn(rows),
-    send:()=>{ calls++; return new Promise(resolve=>{ release=resolve; }); }});
+    send:()=>{ calls++; notify(); return new Promise(resolve=>{ release=resolve; }); }});
   for(let i=1;i<=90;i++) box.push('trip',{seq:i,at:Date.now(),kind:'marker.frame'});
   const flight=box.flush();
-  await new Promise(resolve=>setTimeout(resolve,1));
+  await started;
   await box.close(true);
   release({ok:true});
   await flight;
@@ -189,4 +191,33 @@ test('silent hold complaint recovers the first constraint after delayed delivery
   assert.equal(report().reason,'geometry-constraint');
   assert.equal(report().step,12);
   assert.equal(received.some(e=>e.kind==='error'),false);
+});
+
+test('immediate flush defers plan and gate geometry, preserving the original revision and sample',async()=>{
+  let reads=0, rows=[];
+  const line=Array.from({length:4096},(_,i)=>[50+i*.00001,30]);
+  const route={geometry:{get coordinates(){reads++; return line;}}};
+  const steps=[{type:'stepPassDoor',floor:1,doorId:21,routeM:.5}];
+  const box=outbox({tester:'a',frontend:'93b2ad9',change:async fn=>rows=fn(rows)});
+  const log=recorder(e=>box.push('trip',e),()=>1234);
+  log('route',[route,steps,1,'c84dc62']);
+  log('trip.step',{route,steps,step:0,floor:1});
+  const geo={lat:30,lng:50};
+  log('marker.frame',{geo});
+  geo.lng=0;
+  log('door.rejected',{reason:'direction'});
+  log('route',[{geometry:{coordinates:[]}},[],2]);
+  const flush=box.flush(false);
+  // Only the selection of the original segment may read the line so far.
+  assert.equal(reads,1);
+  await Promise.resolve();
+  assert.equal(reads,1);
+  await flush;
+  const [plan,marker,gate,next]=rows[0].body.events;
+  assert.equal(plan.segments[0].points.length,512);
+  assert.equal(plan.routeBuild,'c84dc62');
+  assert.equal(gate.window.points.length,12);
+  assert.equal(gate.window.door,21);
+  assert.deepEqual(marker.marker,[50,30]);
+  assert.deepEqual([gate.revision,gate.mono,next.revision],[1,1234,2]);
 });

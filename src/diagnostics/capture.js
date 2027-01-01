@@ -97,7 +97,7 @@ export function snapshot(route, routeSteps, currentFloor, routeBuild = 'unknown'
 }
 
 // routeM measures distance on the original walk segment, not vertex count.
-// Keep synchronous work bounded. For oversized or unknown geometry preserve
+// Keep distance computation bounded. For oversized or unknown geometry preserve
 // the authoritative step point without inventing a surrounding polyline.
 function neighboringVertices(line, fraction) {
   if (!line.length || line.length > 4096 || number(fraction,0,1) == null) return { points:[] };
@@ -125,9 +125,31 @@ function routeWindow(ctx, event) {
   const line = part?.kind && part.kind !== 'walk' ? [] : part?.geometry?.coordinates ?? [];
   const sameSegment = id == null || s.segmentId == null || s.segmentId === id;
   const fraction = event.routeM ?? (sameSegment ? s.routeM : undefined);
-  const window = neighboringVertices(line, fraction);
-  return { ...identifiers(s), segment:number(id), routeM:number(fraction), type:type(s),
-    toFloor:floor(s.toFloor), index:number(index), point:geo(s.coord), ...window };
+  const details = { ...identifiers(s), segment:number(id), routeM:number(fraction), type:type(s),
+    toFloor:floor(s.toFloor), index:number(index), point:geo(s.coord) };
+  if (line.length > 4096) return {...details, points:[]};
+  return deferredFields(details, ['offset','points'], () => neighboringVertices(line, fraction));
+}
+
+// Plan arrays belong to an immutable route revision. Only retain references
+// until the deferred pack reads the projected fields. Never retain sensor data.
+function deferredFields(event, fields, compute) {
+  let value;
+  for (const field of fields) Object.defineProperty(event,field,{
+    enumerable:true,
+    get() {
+      if (compute) {
+        try { value = compute(); } catch { value = {}; }
+        compute = undefined;
+      }
+      return value[field];
+    },
+  });
+  return event;
+}
+
+function deferredPlan(plan) {
+  return deferredFields({kind:'route'}, ['routeBuild','segments','truncated','steps'], () => snapshot(...plan));
 }
 
 const sparse = new Set(['gps.sample','marker.frame','sensor.event','walking.decision','geometry.step','geometryCorrection']);
@@ -168,27 +190,38 @@ export function recorder(push, clock = () => performance.now(), drop = () => {})
   }
   let seq = 0, revision = 0, until = -1, second = -1, rate = 0;
   let ring = [];
-  const recent = new Map(), sent = new Map();
+  const streams = Object.create(null);
   return function record(kind, data) {
     if (kind === 'trip.step') { context = data; return; }
-    if (!kinds.has(kind)) return;
+    if (typeof kind !== 'string') return;
+    let stream = streams[kind];
+    if (!stream) {
+      if (!kinds.has(kind)) return;
+      stream = streams[kind] = {
+        sparse:sparse.has(kind), failure:failure.test(kind),
+        limited:!lifecycle.has(kind) && kind !== 'navigation.start',
+        recent:-Infinity, sent:-Infinity,
+      };
+    }
     const mono = Math.trunc(clock());
-    if (second !== Math.floor(mono / 1000)) { second = Math.floor(mono / 1000); rate = 0; }
-    if (!lifecycle.has(kind) && kind !== 'navigation.start') {
-      if (rate >= 12 || mono - (recent.get(kind) ?? -Infinity) < (sparse.has(kind) ? 1000 : 250)) {
+    const bucket = Math.floor(mono / 1000);
+    if (second !== bucket) { second = bucket; rate = 0; }
+    if (stream.limited) {
+      if (rate >= 12 || mono - stream.recent < (stream.sparse ? 1000 : 250)) {
         drop();
         return;
       }
       rate++;
-      recent.set(kind, mono);
+      stream.recent = mono;
     }
-    const event = kind === 'route' ? snapshot(...data) : project(kind, data);
+    const event = kind === 'route' ? deferredPlan(data) : project(kind, data);
     if (kind === 'route') revision++;
     event.seq = ++seq;
     event.at = Date.now();
     event.mono = mono;
     event.revision = revision;
-    if (persistentHold(event) || failure.test(kind) || event.reason === 'geometry-timeout' || (kind === 'geometry.step' && !data.result)) {
+    const held = (kind === 'walking.decision' || kind === 'route' || kind === 'pause') && persistentHold(event);
+    if (held || stream.failure || event.reason === 'geometry-timeout' || (kind === 'geometry.step' && !data.result)) {
       if (context && mono - lastWindow >= 10000) {
         event.window = routeWindow(context,event);
         lastWindow = mono;
@@ -200,12 +233,12 @@ export function recorder(push, clock = () => performance.now(), drop = () => {})
         ring = [];
       }
     }
-    if (sparse.has(kind) && mono > until && mono - (sent.get(kind) ?? -Infinity) < 4000) {
+    if (stream.sparse && mono > until && mono - stream.sent < 4000) {
       if (ring.length === 360) ring.shift();
       ring.push(event);
       return;
     }
-    sent.set(kind, mono);
+    stream.sent = mono;
     push(event);
   };
 }
