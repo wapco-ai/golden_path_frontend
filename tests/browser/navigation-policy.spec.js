@@ -12,7 +12,7 @@ const arrivalMessage = 'شما به مقصد رسیدید.';
 async function setup(page, length = 40, observeMap = false, stepTest = false, nearby = null, multifloor = false, gpsOrigin = false, destinationPoiId = null, gpsEnabled = false, entrance = null, visualRoute = null, limits = {}, failFirstAreas = false, navDebug = false, preparation = {}) {
   await page.clock.install();
   await page.setViewportSize({ width: 360, height: 780 });
-  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages }) => {
+  await page.addInitScript(({ length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages, routeShape }) => {
     const [lat, lng] = entrance?.coordinates ?? [36.287, 59.615];
     const middle = stepTest ? 0.15 : 0.5;
     const coordinates = [[lng, lat], [lng, lat + length * middle / 111195], [lng, lat + length / 111195]];
@@ -34,6 +34,13 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         instruction: i === 2 && nearby ? nearby.instruction : `مرحله ${i + 1}` })),
       alternativeRoutes: [], transportMode: 'walk', gender: 'female' };
     if (passages) state.routeGeo.properties.doorPassages = passages;
+    if (routeShape) {
+      const points = routeShape.map(([north,east])=>[lng + meters(east) / Math.cos(lat * Math.PI / 180),lat + meters(north)]);
+      state.routeGeo.geometry.coordinates = points;
+      state.destination.coordinates = [...points.at(-1)].reverse();
+      state.routeSteps = [state.routeSteps[0], {...state.routeSteps.at(-1),
+        coord:{lon:points.at(-1)[0],lat:points.at(-1)[1]}}];
+    }
     if (visualRoute) {
       const north = meters(20);
       const east = north / Math.cos(lat * Math.PI / 180);
@@ -145,7 +152,7 @@ async function setup(page, length = 40, observeMap = false, stepTest = false, ne
         else emitMotion(acceleration);
       });
     };
-  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages:preparation.passages });
+  }, { length, stepTest, nearby, multifloor, gpsOrigin, destinationPoiId, entrance, visualRoute, passages:preparation.passages, routeShape:preparation.routeShape });
   await page.route('**/api/v1/**', route => route.fulfill({ json: { status: 'NO_MATCH', data: [], features: [] } }));
   // These synthetic routes model an open walkable courtyard. Echo the
   // requested floor/gender/snapshot so the real geometry client is exercised.
@@ -1129,6 +1136,37 @@ test('parallel walking at 11m advances and the first confirmed crossing of 15m r
   await page.clock.runFor(900);
   expect(calls).toHaveLength(1);
   expect(calls[0].maxAlternatives).toBe(0);
+});
+
+test('competing walking legs keep the existing review visible until independent GPS can reroute', async ({page})=>{
+  const calls = await recoveryTrip(page, {}, null, false, false, false,
+    {routeShape:[[0,0],[200,0],[200,44.26],[0,44.26]]});
+  const nav = page.locator('.routing-page');
+  await walk(page,6);
+  await walk(page,32,90);
+  await page.clock.runFor(1500);
+  await expect(nav).toHaveAttribute('data-walk-sheet','confirm');
+  expect(calls).toHaveLength(0);
+  await page.clock.runFor(4000);
+  await expect(nav).toHaveAttribute('data-walk-sheet','confirm');
+  expect(calls).toHaveLength(0);
+
+  const send = async (n)=>{
+    await page.clock.runFor(1600);
+    await page.evaluate(n=>window.sendWalkingGps(n,1.5,22.4),n);
+  };
+  await send(4.2);
+  expect(calls).toHaveLength(0);
+  for (const n of [5.6,7,8.4]) await send(n);
+  await expect.poll(()=>calls.length).toBe(1);
+  const expectedLon = 59.615 + 22.4 / (111195 * Math.cos(36.287 * Math.PI / 180));
+  expect(calls[0].origin.lon).toBeCloseTo(expectedLon,7);
+  expect(calls[0].origin.floor).toBe(0);
+  expect(calls[0].destination).toMatchObject({lat:36.287,
+    lon:59.615 + 44.26 / (111195 * Math.cos(36.287 * Math.PI / 180)),floor:0});
+  await page.clock.runFor(1500);
+  await expect(nav).toHaveAttribute('data-navigation-mode','live');
+  expect(calls).toHaveLength(1);
 });
 
 test('S9 A5: a single plausible off-route GPS must not move the rendered marker', async ({ page }) => {

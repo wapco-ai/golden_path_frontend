@@ -41,9 +41,9 @@ function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas, 
   }
   update();
   return { tracker, source: () => tracker.walkingPositionSource(now, true), index: () => index,
-    gps(n, e = 0, accuracy = 3, dt = 1600) {
+    gps(n, e = 0, accuracy = 3, dt = 1600, floor) {
       now += dt;
-      fix = { ...point(n, e), timestamp: now, accuracy };
+      fix = { ...point(n, e), timestamp: now, accuracy, floor };
       return update();
     },
     step(n, e = 0, heading = 0, gps = null, dt = 600, processingDelay = 0) {
@@ -924,6 +924,63 @@ test('ambiguous parallel legs request review without a speculative route',()=>{
   for(let i=1;i<=29;i++) assert.equal(t.step(28,20.3-i*.7,270).drReroute,undefined);
   assert.equal(t.tracker.drEvidence,null);
   assert.equal(t.tracker.reviewDeparture,false);
+});
+
+test('a short sustained departure between two equally plausible legs keeps position review available', () => {
+  const snapshot = liveGround();
+  const t = walk(corridorPolicy, [[0], [200], [200, 44.26], [0, 44.26]], route, snapshot);
+  const check = result => {
+    assert.equal(result.drReroute, undefined);
+    assert.equal(result.rerouteFix, undefined);
+    assert.equal(result.arrived, false);
+  };
+  for (let i = 1; i <= 6; i++) check(t.step(i * .7));
+  for (let i = 1; i <= 32; i++) check(t.step(4.2, i * .7, 90));
+  check(t.wait(1500));
+  assert.equal(t.tracker.needsWalkingReview, true);
+  check(t.wait(4000));
+  assert.equal(t.tracker.needsWalkingReview, true);
+  for (let i = 1; i <= 32; i++) check(t.step(4.2, 22.4 - i * .7, 270));
+  assert.equal(t.tracker.needsWalkingReview, false);
+});
+
+test('departure review cannot survive lost access or authorize a wrong-floor GPS request', () => {
+  const snapshot = liveGround();
+  for (const invalidate of [
+    t=>t.setAreas(null),
+    t=>t.setAreas(withDoorGrants(snapshot, 0, [], true)),
+    t=>t.gps(4.2,22.4,1.5,1600,1)
+  ]) {
+    const t = walk(corridorPolicy, [[0], [200], [200, 44.26], [0, 44.26]], route, snapshot);
+    for (let i = 1; i <= 6; i++) t.step(i * .7);
+    for (let i = 1; i <= 32; i++) t.step(4.2, i * .7, 90);
+    assert.equal(t.tracker.needsWalkingReview, true);
+    const result = invalidate(t);
+    assert.equal(t.tracker.needsWalkingReview, false);
+    assert.equal(result.rerouteFix, undefined);
+    assert.equal(result.drReroute, undefined);
+  }
+});
+
+test('late accurate GPS cannot replace the missing trusted connection across a wall', () => {
+  const elbow = normalizeWalkableAreas({floor:0,doors:[],areas:[{
+    type:'Polygon',areaId:1,
+    coordinates:[line([[-5,-4],[-5,4],[6,4],[6,27],[12,27],[12,-4],[-5,-4]])]
+  }]});
+  const t = walk(corridorPolicy, [[0], [100]], route, elbow, []);
+  t.gps(0,0,1.5);
+  for (let i = 1; i <= 12; i++) t.step(i * .7);
+  for (let i = 1; i <= 32; i++) t.step(8.4,i * .7,90);
+  const fix = point(8.4,22.4);
+  assert.equal(legalWalkableConnection(fix,fix,elbow),true);
+  assert.equal(legalWalkableConnection(t.tracker.drGeometryPosition,fix,elbow),true);
+  assert.equal(legalWalkableConnection(t.tracker.walkTrustedPosition,fix,elbow),false);
+  for (let i = 0; i < 4; i++) {
+    const result = t.gps(8.4,22.4,1.5);
+    assert.equal(result.rerouteFix,undefined);
+    assert.equal(result.arrived,false);
+  }
+  assert.equal(t.tracker.walkDeparture,null);
 });
 
 test('alternate access to the same pair does not consume the planned door',()=>{
@@ -2401,5 +2458,95 @@ test('a post-turn gate continuation spends one stride with its current ordered g
       assert.ok(t.along > 10 && t.along-stop <= .7+STRIDE_MARGIN_M);
       assert.ok(output);
     } else assert.equal(output,null,mode);
+  }
+});
+
+test('a legacy walking update holds safely when a fresh step lacks a DR point', () => {
+  assert.ok(setNavigationPolicy(v19));
+  const tracker = new NavigationProgressTracker();
+  const now = 100000;
+  const anchor = {...point(0),accuracy:3,timestamp:now};
+  const input = {coordinates:line([[0],[100]]),steps:route,currentStep:0,
+    context:'legacy-no-geometry',mode:'walking',floor:0};
+  tracker.update({...input,now,gpsWalk:{anchor,trustedAnchor:anchor,distance:0}});
+  const later = now+20000;
+  const result = tracker.update({...input,now:later,
+    gpsWalk:{anchor,trustedAnchor:anchor,distance:.7,stepTimestamp:later}});
+  assert.equal(result.nextStep,0);
+  assert.equal(result.arrived,false);
+  assert.equal(result.drReroute,undefined);
+  assert.equal(tracker.along,0);
+  assert.equal(tracker.passedDoors,0);
+});
+
+test('a measured ordered opening advances the guide in the same update as the door', () => {
+  const seam = 10.15;
+  const shape = [[0,.24],[40,.24]];
+  const gate = {type:'stepPassDoor',segmentId:1,floor:0,doorId:40,accessId:70,fromAreaId:1,toAreaId:2,
+    routeM:seam/40,coord:{lon:lng,lat:point(seam).lat}};
+  const rooms = [[-3,seam],[seam,45]].map(([lo,hi],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]}));
+  const grant = {...gate,point:line([[seam,0]])[0],
+    opening:{accessId:70,provenance:'measured_verified',endpoints:line([[seam,-.13],[seam,.13]])}};
+  for (const mode of ['open','revoked','reverse','wrong-floor','outside-opening','separate-hole','adjacent-gates']) {
+    const grants = mode==='revoked' ? [] : mode==='reverse' ? [{...grant,fromAreaId:2,toAreaId:1}] : [grant];
+    const hole = line([[10.24,.19],[10.24,.29],[10.34,.29],[10.34,.19],[10.24,.19]]);
+    const second = {...gate,accessId:71,doorId:41,fromAreaId:2,toAreaId:3,
+      routeM:10.38/40,coord:{lon:lng,lat:point(10.65).lat}};
+    const testRooms = mode==='separate-hole'
+      ? [rooms[0],{...rooms[1],coordinates:[...rooms[1].coordinates,hole]}]
+      : mode==='adjacent-gates' ? [rooms[0],...[[seam,10.65],[10.65,45]].map(([lo,hi],i)=>({
+        type:'Polygon',areaId:i+2,coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]
+      }))] : rooms;
+    if (mode==='adjacent-gates') grants.push({...second,point:line([[10.65,0]])[0]});
+    const ground = normalizeWalkableAreas({floor:mode==='wrong-floor'?1:0,areas:testRooms,doors:grants});
+    const t = walk(v19,shape,route,ground,mode==='adjacent-gates'?[gate,second]:[gate]);
+    const offset = mode==='outside-opening' ? .24 : 0;
+    for (let i=1;i<=14;i++) t.step(i*.7,offset);
+    const prior = t.tracker.along;
+    const result = t.step(10.5,offset);
+    assert.equal(t.tracker.passedDoors,['open','separate-hole','adjacent-gates'].includes(mode)?1:0,mode);
+    assert.equal(result.drReroute,undefined,mode);
+    assert.equal(result.arrived,false,mode);
+    if (mode==='open') {
+      assert.ok(t.tracker.along > seam && t.tracker.along-prior <= .7+STRIDE_MARGIN_M,mode);
+      assert.ok(north(t.tracker.display.geo)>seam,mode);
+      t.wait(0);
+      assert.equal(t.tracker.passedDoors,1);
+    } else if (mode==='separate-hole' || mode==='adjacent-gates') {
+      assert.ok(t.tracker.along < (mode==='separate-hole'?10.24:10.38),mode);
+      const stopped = t.tracker.along;
+      t.wait(0);
+      assert.equal(t.tracker.passedDoors,1,mode);
+      assert.equal(t.tracker.along,stopped,mode);
+    } else assert.ok(t.tracker.along<seam,mode);
+  }
+});
+
+test('guarded post-turn continuation requires fresh raw corroboration and the same live opening', () => {
+  const seam = 10.1;
+  const gate = {type:'stepPassDoor',segmentId:1,floor:0,doorId:40,accessId:70,fromAreaId:1,toAreaId:2,
+    routeM:seam/40,coord:{lon:lng,lat:point(seam).lat}};
+  const rooms = [[-3,seam],[seam,45]].map(([lo,hi],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]}));
+  const grant = {...gate,point:line([[seam]])[0]};
+  const snapshot = normalizeWalkableAreas({floor:0,areas:rooms,doors:[grant]});
+  const key = JSON.stringify([1,0,40,70,1,2,gate.routeM,lng,point(seam).lat]);
+  for (const mode of ['verified','translation-only','new-snapshot','stale','different-course']) {
+    const t = walk(v19,[[0],[40]],route,snapshot,[gate]);
+    for(let i=1;i<=14;i++) t.step(i*.7);
+    const raw = {...point(10.5,.48),timestamp:108400,heading:0,accuracy:13,trusted:true};
+    Object.assign(t.tracker,{unmatchedDr:raw,turnDoorGuard:key,stall:{turnDoor:true,
+      turnEntry:mode==='translation-only'?null:{areas:mode==='new-snapshot'?withDoorGrants(snapshot,0,[grant]):snapshot,point:raw}}});
+    const result = t.step(11.2,.48,mode==='different-course'?90:0,null,mode==='stale'?6000:600);
+    assert.equal(t.tracker.passedDoors,mode==='verified'?1:0,mode);
+    assert.equal(result.drReroute,undefined,mode);
+    assert.equal(result.arrived,false,mode);
+    if (mode==='verified') {
+      assert.ok(t.tracker.along > seam && t.tracker.along-9.8 <= .7+STRIDE_MARGIN_M);
+      assert.equal(result.preserveDr,true);
+      t.wait(0);
+      assert.equal(t.tracker.passedDoors,1);
+    }
   }
 });
