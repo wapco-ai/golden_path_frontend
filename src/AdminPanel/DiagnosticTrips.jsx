@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { FiCalendar, FiCheck, FiCopy, FiPause, FiPlay, FiSearch } from 'react-icons/fi';
 import DatePicker from 'react-multi-date-picker';
 import persian from 'react-date-object/calendars/persian';
 import persianFa from 'react-date-object/locales/persian_fa';
@@ -35,14 +36,14 @@ function Trace({events,index}) {
   const xy=([lon,lat])=>[300+(lon-x)*scale*factor,110-(lat-y)*scale];
   const visible=dots.filter(d=>d.seq<=current.seq);
   return <div>
-    <svg viewBox="0 0 600 220" role="img" aria-label="مسیر برنامه‌ریزی شده و شواهد موقعیت">
+    <svg className="dt-map" viewBox="0 0 600 220" role="img" aria-label="مسیر برنامه‌ریزی شده و شواهد موقعیت">
       {lines.map((s,i)=>plan.truncated ? s.points.map((p,j)=><circle key={i+'-'+j} cx={xy(p)[0]} cy={xy(p)[1]} r="2" fill="#8495aa"/>) :
         <polyline key={i} points={s.points.map(xy).join(' ')} fill="none" stroke="#aab9cd" strokeWidth="6"/>)}
       {visible.map(({p,k,seq})=><circle key={seq+k} cx={xy(p)[0]} cy={xy(p)[1]} r={seq===current.seq?7:4} fill={colors[k]} stroke="white"/>)}
     </svg>
-    <div className="dt-row">طرح مسیر {plan?.truncated?'نمونه‌برداری شده':!plan?'ناموجود':''}
-      {Object.keys(colors).map(k=><strong key={k} style={{color:colors[k]}}>{labels[k]}</strong>)}</div>
-    <small>طبقه {floor??'نامشخص'} · نسخهٔ مسیر {current.revision} · نمونه‌های بدون طبقه، از جمله GPS، تعیین طبقه نمی‌کنند.</small>
+    <div className="dt-legend"><span>طرح مسیر {plan?.truncated?'نمونه‌برداری شده':!plan?'ناموجود':''}</span>
+      {Object.keys(colors).map(k=><strong key={k} style={{color:colors[k]}}>{labels[k]}</strong>)}
+    <small>طبقه {floor??'نامشخص'} · نسخهٔ مسیر {current.revision} · نمونه‌های بدون طبقه، از جمله GPS، تعیین طبقه نمی‌کنند.</small></div>
   </div>;
 }
 
@@ -64,19 +65,20 @@ function Replay({rows,at,more,load}) {
     return ()=>clearInterval(timer);
   },[play,events.length]);
   useEffect(()=>{if(index===events.length-1)setPlay(false);},[index,events.length]);
-  return <div className="dt-replay">
-    <h3>بازپخش سفر · <bdi>{rows[0].trip}</bdi></h3>
-    <div className="dt-row">اولویت بررسی بر اساس تعداد رخدادهای بارگیری‌شده
-      {[...counts].sort((a,b)=>b[1]-a[1]).map(([r,n])=><button key={r} onClick={()=>{setPlay(false);setIndex(events.findIndex(v=>(v.reason||v.kind)===r));}}>{reasonTitle[r]||r} × {n}</button>)}
+  return <div className="dt-card dt-replay">
+    <h3>بازپخش سفر <bdi>{rows[0].trip}</bdi></h3>
+    <div className="dt-priority"><strong>اولویت بررسی بر اساس تعداد رخدادهای بارگیری‌شده</strong>
+      {[...counts].sort((a,b)=>b[1]-a[1]).map(([r,n])=><button className={r==='floor-mismatch'?'dt-danger':''} key={r} onClick={()=>{setPlay(false);setIndex(events.findIndex(v=>(v.reason||v.kind)===r));}}>{reasonTitle[r]||r} × {n}</button>)}
     </div>
     <Trace events={events} index={index}/>
-    <div className="dt-row">
-      <button onClick={()=>{if(index===events.length-1)setIndex(0);setPlay(!play);}}>{play?'مکث':'پخش گام‌به‌گام'}</button>
+    <div className="dt-player">
+      <button className="dt-primary" onClick={()=>{if(index===events.length-1)setIndex(0);setPlay(!play);}}>{play?<FiPause aria-hidden/>:<FiPlay aria-hidden/>}{play?'مکث':'پخش گام‌به‌گام'}</button>
       <input aria-label="رخداد" type="range" min="0" max={events.length-1} value={index} onChange={v=>{setPlay(false);setIndex(+v.target.value);}}/>
       <span>{time(e.at)} · {index+1} از {events.length}</span>
     </div>
-    <p>{reasonTitle[e.reason]||e.reason||e.kind} · گام {e.step??e.window?.index??'—'} · درگاه {e.door??e.window?.door??'—'} · دقت {e.accuracy??'—'} متر · حذف‌شده {rows[index].dropped}</p>
+    <p className="dt-current">{reasonTitle[e.reason]||e.reason||e.kind} · گام {e.step??e.window?.index??'—'} · درگاه {e.door??e.window?.door??'—'} · دقت {e.accuracy??'—'} متر · حذف‌شده {rows[index].dropped}</p>
     <details><summary>جزئیات ثبت‌شده</summary><pre dir="ltr">{JSON.stringify(e,null,2)}</pre></details>
+    <div className="dt-event-head"><span>زمان رخداد</span><span>نوع رخداد</span><span>علت</span></div>
     <div ref={list} className="dt-list">{events.map((item,i)=><button key={item.seq} aria-current={i===index} onClick={()=>{setPlay(false);setIndex(i);}}>
       <span>{time(item.at)}</span><bdi>{item.kind}</bdi><bdi>{item.reason||'—'}</bdi>
     </button>)}</div>
@@ -92,11 +94,12 @@ function recent(now = Date.now()) {
 function TehranField({label, value, change}) {
   const {year,month,day}=value.date;
   return <div className="dt-date">
-    <span>{label}</span>
-    <DatePicker calendar={persian} locale={persianFa} format="YYYY/MM/DD" editable={false}
+    <div className="dt-calendar"><label htmlFor={'date-'+label}>{label} تاریخ</label><FiCalendar aria-hidden/>
+    <DatePicker id={'date-'+label} calendar={persian} locale={persianFa} format="YYYY/MM/DD" editable={false}
       value={[year,month,day].map(n=>String(n).padStart(2,'0')).join('/')}
       onChange={d=>d && change({...value,date:{year:d.year,month:d.month.number,day:d.day}})} />
-    <input aria-label={'ساعت '+label} type="time" value={value.time} onChange={e=>change({...value,time:e.target.value})}/>
+    </div>
+    <label>ساعت<input aria-label={'ساعت '+label} type="time" value={value.time} onChange={e=>change({...value,time:e.target.value})}/></label>
   </div>;
 }
 
@@ -144,14 +147,13 @@ export default function DiagnosticTrips(){
   }
   useEffect(()=>{search({},range);return ()=>request.current?.abort();},[]);
   return <div className="dt" dir="rtl">
-    <h2>بررسی سفرهای آزمایشی</h2>
-    <p>سفرهای اخیر به وقت تهران · برای جست‌وجوی مستقیم، کد سفر را بدون محدودیت بازه وارد کنید.</p>
-    <form className="dt-row" onSubmit={ev=>{
+    <form className="dt-card" onSubmit={ev=>{
       ev.preventDefault();
       const params=Object.fromEntries([...new FormData(ev.currentTarget)].filter(([k,v])=>k && v));
       search(params,range);
     }}>
-      <div className="dt-row dt-period">
+      <div className="dt-head"><h2>فیلترهای گزارش</h2><small>زمان به وقت تهران</small></div>
+      <div className="dt-period">
         <TehranField label="از" value={range.from} change={from=>setRange({...range,from})}/>
         <TehranField label="تا" value={range.until} change={until=>setRange({...range,until})}/>
         <button type="button" onClick={e=>{
@@ -160,32 +162,59 @@ export default function DiagnosticTrips(){
           setRange(dates);
           search({},dates);
         }}>۲۴ ساعت اخیر</button>
+        <small>برای کد سفر، بازهٔ زمانی محدودکننده نیست.</small>
       </div>
-      <input name="trip" placeholder="کد سفر" dir="ltr"/>
-      <input name="tester" placeholder="شناسه مستعار تستر" dir="ltr"/>
-      <input name="version" placeholder="نسخه FE یا BE" dir="ltr"/>
-      <select name="status" aria-label="وضعیت"><option value="">همهٔ وضعیت‌ها</option><option value="incident">نیازمند بررسی</option><option value="arrived">رسیدن تأیید شد</option><option value="ended">پایان بدون تأیید</option><option value="open">بدون پایان ثبت‌شده</option></select>
-      <button disabled={busy}>جست‌وجو</button>
+      <div className="dt-fields">
+      <label>کد سفر<input name="trip" placeholder="کد سفر" dir="ltr"/></label>
+      <label>شناسه مستعار تستر<input name="tester" placeholder="شناسه مستعار تستر" dir="ltr"/></label>
+      <label>نسخه فرانت یا بک‌اند<input name="version" placeholder="نسخه FE یا BE" dir="ltr"/></label>
+      <label>وضعیت<select name="status" aria-label="وضعیت"><option value="">همهٔ وضعیت‌ها</option><option value="incident">نیازمند بررسی</option><option value="arrived">رسیدن تأیید شد</option><option value="ended">پایان بدون تأیید</option><option value="open">بدون پایان ثبت‌شده</option></select></label>
+      <button className="dt-primary" disabled={busy}><FiSearch aria-hidden/>جست‌وجو</button>
+      </div>
     </form>
-    {error && <p role="alert">{error}</p>}
-    {busy && <p>در حال دریافت…</p>}
-    {!busy&&!error&&!trips.length&&<p>سفری یافت نشد.</p>}
-    {(!!trips.length || query.page>0) && <>
-      <div className="dt-row dt-pages">
-        <span>صفحهٔ {(query.page+1).toLocaleString('fa-IR')}</span>
-        <button disabled={busy || !query.page} onClick={()=>lookup({...query,page:query.page-1})}>قبلی</button>
+    <section className="dt-card" aria-busy={busy}>
+      <div className="dt-head"><h2>سفرهای اخیر</h2><small>صفحهٔ {(query.page+1).toLocaleString('fa-IR')}</small></div>
+      {error && <p role="alert">{error}</p>}
+      <div className="dt-results"><table className="dt-list">
+        <thead><tr>
+          <th>کد سفر و شناسه تستر</th><th>زمان شروع سفر</th><th>نسخه‌ها</th>
+          <th>وضعیت سفر</th><th>رخداد و آخرین علت</th><th>عملیات</th>
+        </tr></thead>
+        <tbody>{trips.slice(0,25).map(t=>{
+          const selected=rows[0]?.trip===t.trip && rows[0]?.tester===t.tester;
+          const open=()=>lookup({trip:t.trip,tester:t.tester});
+          const copyLabel=copied===t.trip?'کپی شد':'کپی کد سفر';
+          return <tr key={[t.tester,t.trip,t.frontend,t.capture_backend].join(':')} className={selected?'dt-selected':''}
+            onClick={open}>
+            <td><bdi>{t.trip}</bdi><small><bdi>{t.tester}</bdi></small></td>
+            <td>{time(t.first_ms)}</td>
+            <td><bdi>FE {t.frontend.slice(0,7)}</bdi><small><bdi>BE {t.capture_backend.slice(0,7)}</bdi></small></td>
+            <td><span className={'dt-badge '+(t.arrived?'dt-arrived':t.ended?'dt-ended':'')}>
+              {t.arrived?'رسیدن تأیید شد':t.ended?'پایان بدون تأیید':'بدون پایان ثبت‌شده'}
+            </span></td>
+            <td><strong className={t.incidents?'dt-incident':''}>{(t.incidents??0).toLocaleString('fa-IR')} رخداد</strong>
+              <small>{t.incidents ? reasonTitle[t.last_reason]||t.last_reason||'نیازمند بررسی':'ندارد'}</small></td>
+            <td><div className="dt-actions">
+              <button className="dt-open" aria-current={selected} aria-label={'نمایش سفر '+t.trip}
+                onClick={ev=>{ev.stopPropagation();open();}}>نمایش سفر</button>
+              <button className="dt-copy" aria-label={copyLabel+' '+t.trip} title={copyLabel}
+                onClick={ev=>{ev.stopPropagation();copy(t.trip);}}>
+                {copied===t.trip?<FiCheck aria-hidden/>:<FiCopy aria-hidden/>}
+              </button>
+            </div></td>
+          </tr>;
+        })}</tbody>
+      </table></div>
+      {busy && <p role="status">در حال دریافت…</p>}
+      {!busy&&!error&&!trips.length&&<div className="dt-empty" role="status">
+        <FiSearch aria-hidden/><strong>سفری یافت نشد.</strong><small>بازهٔ زمانی یا فیلترهای جست‌وجو را بررسی کنید.</small>
+      </div>}
+      {(!!trips.length || query.page>0) && <div className="dt-pages">
         <button disabled={busy || trips.length<=25 || query.page>=999} onClick={()=>lookup({...query,page:query.page+1})}>بعدی</button>
-      </div>
-      <div className="dt-list">{trips.slice(0,25).map(t=><div className="dt-entry" key={[t.tester,t.trip,t.frontend,t.capture_backend].join(':')}>
-        <button aria-current={rows[0]?.trip===t.trip && rows[0]?.tester===t.tester} onClick={()=>lookup({trip:t.trip,tester:t.tester})}>
-          <span>سفر <bdi>{t.trip}</bdi><br/><small>تستر <bdi>{t.tester}</bdi></small></span>
-          <span>{time(t.first_ms)}<br/><bdi>FE {t.frontend.slice(0,7)} · BE {t.capture_backend.slice(0,7)}</bdi></span>
-          <span>{t.arrived?'رسیدن تأیید شد':t.ended?'پایان بدون تأیید':'بدون پایان ثبت‌شده'}<br/>
-            {t.incidents>0 && <strong>{reasonTitle[t.last_reason]||t.last_reason||'نیازمند بررسی'} · {t.incidents}</strong>}</span>
-        </button>
-        <button className="dt-copy" onClick={()=>copy(t.trip)}>{copied===t.trip?'کپی شد':'کپی کد سفر'}</button>
-      </div>)}</div>
-    </>}
+        <span>{(query.page+1).toLocaleString('fa-IR')}</span>
+        <button disabled={busy || !query.page} onClick={()=>lookup({...query,page:query.page-1})}>قبلی</button>
+      </div>}
+    </section>
     {!!rows.length&&<Replay rows={rows} at={at} more={more} load={()=>lookup({trip:rows[0].trip,tester:rows[0].tester,after:rows.at(-1).seq},true)}/>}
   </div>;
 }
