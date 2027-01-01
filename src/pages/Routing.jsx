@@ -1,4 +1,4 @@
-import { beginWalkingTrace, navigationTraceEnabled, traceNavigation } from '../utils/navigationTrace.js';
+import { beginWalkingTrace, navigationTraceEnabled, signalNavigation, traceNavigation } from '../utils/navigationTrace.js';
 import { walkingSessionFor } from '../services/walkingAccess.js';
 import { createWalkableTrip } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
@@ -327,6 +327,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     cancelResume();
     clearReview();
     setConfirmArrival(false);
+    signalNavigation('arrival');
     setHasArrived(true);
     setIsRoutingActive(false);
     setIs3DView(false);
@@ -796,6 +797,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     try {
       const newOrigin = await resolveScannedQrPoint(value, language, ticket.controller.signal);
       if (!routeRequests.valid(ticket) || document.hidden) return 'noRoute';
+      signalNavigation('qr', { floor:newOrigin?.floor, reason:newOrigin ? 'qr' : 'unavailable' });
       if (!newOrigin) return 'invalid';
       if (newOrigin.floor === null) return 'floor';
       const [lat,lng] = newOrigin.coordinates;
@@ -1655,6 +1657,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         foregroundAcquisition.current?.receive(position);
         return;
       }
+      signalNavigation('gps.sample', position.coords);
       setGpsPermission('granted');
       if (['walk', 'walking'].includes(useRouteStore.getState().transportMode)) {
         if (!walkingStart.current) recordStartPosition(position);
@@ -1696,6 +1699,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
       if (Number.isFinite(position.coords.heading)) setUserHeading(position.coords.heading);
     }, (error) => {
       if (!active) return;
+      signalNavigation('gps.unavailable', { reason:error?.code === 1 ? 'denied' : 'unavailable' });
       if (error?.code === 1) setGpsPermission('denied');
       if (pauseRef.current?.reason === 'background') {
         if (error?.code === 1) foregroundAcquisition.current?.fail();
@@ -1709,6 +1713,26 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
     }, GPS_OPTIONS);
     return () => { active = false; navigator.geolocation.clearWatch(watchId); };
   }, []);
+
+  useEffect(() => {
+    if (import.meta.env.VITE_TRIP_DIAGNOSTICS !== 'true') return;
+    let mounted = true;
+    const publish = () => {
+      if (mounted) signalNavigation('trip.context', {
+        active:isRoutingActive && !isDemoMode && !hasArrived && Boolean(routeGeo),
+        route:routeGeo, steps:routeSteps, paused:isPaused, floor:sessionFloor,
+        gpsEnabled:policy.gps_enabled, qr:origin?.source === 'qr',
+      });
+    };
+    if (window.gpTripDiagnostics) publish();
+    else import('../diagnostics/session.js').then(({ install }) => {
+      if (!mounted) return;
+      if (!window.gpTripDiagnostics) install(import.meta.env.VITE_DIAGNOSTICS_REVISION);
+      publish();
+    }).catch(() => {});
+    return () => { mounted = false; };
+  }, [isRoutingActive,isDemoMode,hasArrived,routeGeo,routeSteps,isPaused,sessionFloor,policy.gps_enabled,origin?.source]);
+  useEffect(() => () => signalNavigation('trip.context', null), []);
 
   const walkingTripRequired = !hasArrived && Boolean(routeGeo && routeSteps.length)
     && ['walk', 'walking'].includes(transportMode);
@@ -3407,6 +3431,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
               setUserLocation([nearbyFix.lat,nearbyFix.lng]);
             }
             setCurrentStep(routeData.steps.length - 1);
+            signalNavigation('arrival.confirmed', { floor });
             finishNavigation();
           }}
           onExtra={() => { dismissArrival(); qrButton.current?.click(); }} />}

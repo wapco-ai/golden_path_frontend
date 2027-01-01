@@ -1,0 +1,121 @@
+const ttl = 86400000;
+const maximum = 64;
+const memory = 640;
+
+export function compact(rows, now) {
+  const valid = rows.filter(row => row.expires > now).sort((a,b) => a.created - b.created);
+  return valid.slice(-maximum);
+}
+
+// Each read/modify/write is a single transaction, including across tabs.
+export function storage() {
+  const db = new Promise((resolve, reject) => {
+    const open = indexedDB.open('gp-trip-evidence', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('pending', { keyPath: 'id' });
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = open.onblocked = () => reject(new Error('storage unavailable'));
+  });
+  return async change => {
+    const conn = await db;
+    return new Promise((resolve,reject) => {
+      const tx = conn.transaction('pending','readwrite');
+      const store = tx.objectStore('pending');
+      const read = store.getAll();
+      let result;
+      read.onsuccess = () => {
+        const before = read.result;
+        const after = change(before);
+        for (const row of before) if (!after.some(r => r.id === row.id)) store.delete(row.id);
+        for (const row of after) if (!before.includes(row)) store.put(row);
+        result = after;
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(tx.error);
+    });
+  };
+}
+
+export function outbox({ tester, frontend, send, stop, change = storage(), now = Date.now }) {
+  let pending = [], dropped = 0, busy = false, closed = false, requested = false;
+  let attempt = 0, retryAt = 0;
+
+  function push(trip, event) {
+    if (closed) return;
+    if (pending.length >= memory) { pending.shift(); dropped++; }
+    pending.push({ trip, event });
+  }
+
+  function pack(items) {
+    const rows = [];
+    // The projected schema contains only ASCII enums, UUIDs, numbers and booleans.
+    for (let i = 0; i < items.length;) {
+      const { trip } = items[i];
+      const events = [];
+      let size = 0;
+      while (i < items.length && items[i].trip === trip && events.length < 80) {
+        const event = items[i].event;
+        const bytes = JSON.stringify(event).length + 1;
+        if (bytes > 62000 || event.at <= now() - ttl) { dropped++; i++; continue; }
+        if (size + bytes > 62000) break;
+        events.push(event);
+        size += bytes;
+        i++;
+      }
+      if (!events.length) continue;
+      events.sort((a,b) => a.seq - b.seq);
+      const id = crypto.randomUUID();
+      rows.push({ id, tester, created: now(), expires: Math.min(...events.map(e => e.at)) + ttl,
+        body: { tester, frontend, trip, events, batch:id, dropped } });
+    }
+    return rows;
+  }
+
+  async function flush(upload = true) {
+    if (closed) return;
+    if (busy) { requested ||= upload; return; }
+    busy = true;
+    try {
+      // Defer serialization even on immediate lifecycle flushes.
+      await Promise.resolve();
+      if (closed) return;
+      const items = pending;
+      pending = [];
+      let rows;
+      try {
+        const added = pack(items);
+        rows = await change(current => {
+          if (closed) return current;
+          const all = current.concat(added);
+          const kept = compact(all, now());
+          for (const row of all) if (row.tester === tester && !kept.includes(row)) dropped += row.body.events.length;
+          return kept;
+        });
+      } catch {
+        dropped += items.length;
+        return;
+      }
+      if (!upload || now() < retryAt) return;
+      for (const row of rows.filter(r => r.tester === tester).slice(0, 5)) {
+        if (closed) break;
+        const response = await send('batch', row.body);
+        if ([401,403,404,423].includes(response.status)) { stop(); break; }
+        if (!response.ok && ![413,422].includes(response.status)) throw new Error('retry');
+        if (!response.ok) dropped += row.body.events.length;
+        await change(current => current.filter(r => r.id !== row.id));
+        attempt = retryAt = 0;
+      }
+    } catch {
+      retryAt = now() + Math.min(300000, 5000 * 2 ** Math.min(attempt++, 6)) * (1 + Math.random() / 4);
+    } finally {
+      busy = false;
+      if (requested) { requested = false; void flush(); }
+    }
+  }
+
+  function close(purge = false) {
+    closed = true;
+    pending = [];
+    if (purge) return change(rows => rows.filter(row => row.tester !== tester));
+  }
+  return { push, flush, close };
+}

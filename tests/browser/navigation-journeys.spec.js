@@ -834,3 +834,43 @@ test.describe('foreground walking recovery', () => {
     expect(errors).toEqual([]);
   });
 });
+
+test('tester opts in on RNG, records a live walk through an upload failure and withdraws', async ({page}) => {
+  test.skip(process.env.VITE_TRIP_DIAGNOSTICS !== 'true', 'Internal tester build only');
+  const {errors} = await setup(page,'history-repeat');
+  const calls = [];
+  const tester = '9b7cdea6-70b9-4be7-94eb-a02143d02e3a';
+  await page.route('**/api/v1/diagnostics/**', async route => {
+    const req = route.request();
+    const action = req.url().split('/').pop();
+    calls.push({action, body:req.postDataJSON()});
+    if (action === 'batch' && calls.length === 2) return route.abort();
+    await route.fulfill({ json:action === 'enroll' ? {tester} : {} });
+  });
+  await page.goto('/#/proutes');
+  await page.locator('.repeat-route-btn').first().click();
+  await page.locator('.start-routing-btn').click();
+  await expect(page.locator('.start-routing-button')).toBeVisible();
+  await page.waitForFunction(() => window.gpTripDiagnostics);
+  expect(calls).toEqual([]);
+  expect(await page.evaluate(async () => (await indexedDB.databases()).some(x=>x.name==='gp-trip-evidence'))).toBe(false);
+  expect(await page.evaluate(() => window.gpTripDiagnostics.optIn())).toBe(true);
+  await page.locator('.start-routing-button').click();
+  await page.clock.runFor(5000);
+  await page.locator('.nav-primary').click();
+  const live = page.locator('.routing-page');
+  await expect(live).toHaveAttribute('data-navigation-mode','live');
+  await page.evaluate(() => { window.sample(5); window.dispatchEvent(new Event('online')); });
+  await expect.poll(()=>calls.length).toBeGreaterThan(1);
+  await expect(live).toHaveAttribute('data-navigation-mode','live');
+  await page.clock.runFor(8000);
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(()=>calls.length).toBeGreaterThan(2);
+  expect(calls[2].body.batch).toBe(calls[1].body.batch);
+  expect(calls[1].body.trip).toBe(await page.evaluate(()=>window.gpTripDiagnostics.reference()));
+  expect(calls[1].body.events.map(e=>e.kind)).toEqual(expect.arrayContaining(['route','start','gps.sample']));
+  expect(JSON.stringify(calls)).not.toMatch(/test-token|qrCode|آزمون/);
+  expect(await page.evaluate(()=>window.gpTripDiagnostics.withdraw())).toBe(true);
+  expect(calls.at(-1)).toEqual({action:'withdraw',body:{tester}});
+  expect(errors).toEqual([]);
+});
