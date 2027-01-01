@@ -23,6 +23,22 @@ export function project(kind, d = {}) {
     kind, seq:0, at:0, mono:0, revision:0, floor:floor(d.floor), reason:code, routeM:number(d.routeM),
     marker:geo(d.geo), markerM:number(d.markerRouteM), matched:bool(d.matched),
   };
+  if (kind === 'gps.sample') return {
+    kind, seq:0, at:0, mono:0, revision:0, gps:point(d.longitude,d.latitude), accuracy:number(d.accuracy),
+  };
+  if (kind === 'sensor.event') return {
+    kind, seq:0, at:0, mono:0, revision:0, raw:geo(d.geoPosition), count:number(d.stepCount),
+    accuracy:number(d.positionAccuracy), heading:number(d.heading),
+  };
+  if (kind === 'walking.decision') return {
+    kind, seq:0, at:0, mono:0, revision:0, floor:floor(d.floor), reason:code, routeM:number(d.routeM),
+    segment:number(d.segment), step:number(d.step), nextStep:number(d.nextStep), along:number(d.along),
+    heading:number(d.heading), routeDistance:number(d.routeDistance), uncertainty:number(d.uncertainty),
+    accuracy:number(d.accuracy), enabled:bool(d.gpsEnabled), policyVersion:number(d.policyVersion),
+    geometrySource:sources.has(d.geometrySource) ? d.geometrySource : 'unavailable',
+    decision:decisions.has(d.decision) ? d.decision : undefined, snapshotAge:number(d.snapshotAge),
+    layoutVersion:version(d.layoutVersion), accessVersion:version(d.accessVersion),
+  };
   const event = {
     kind, seq:0, at:0, mono:0, revision:0,
     floor: floor(d.floor), segment: number(d.segmentId ?? d.segment),
@@ -34,26 +50,10 @@ export function project(kind, d = {}) {
     estimated: bool(d.estimated), enabled: bool(d.gpsEnabled), elapsed: number(d.elapsedMs),
   };
   event.policyVersion = number(d.policyVersion);
-  if (kind === 'walking.decision') {
-    event.decision = decisions.has(d.decision) ? d.decision : undefined;
-    event.nextStep = number(d.nextStep);
-    event.along = number(d.along);
-    event.routeDistance = number(d.routeDistance);
-    event.uncertainty = number(d.uncertainty);
-    event.accuracy = number(d.accuracy);
-    event.geometrySource = sources.has(d.geometrySource) ? d.geometrySource : 'unavailable';
-    event.snapshotAge = number(d.snapshotAge);
-    event.layoutVersion = version(d.layoutVersion);
-    event.accessVersion = version(d.accessVersion);
-  }
   if (kind === 'reroute.failed') {
     event.status = number(d.status,100,599);
     event.aborted = bool(d.aborted);
     event.reason = d.aborted ? 'aborted' : event.status ? 'http' : 'network';
-  }
-  if (kind === 'gps.sample') {
-    event.gps = point(d.longitude, d.latitude);
-    event.accuracy = number(d.accuracy);
   }
   if (kind === 'reroute.request') {
     const [lat, lon] = d.origin.coordinates;
@@ -64,7 +64,6 @@ export function project(kind, d = {}) {
     event.raw = geo(d.raw);
     event.corrected = geo(d.result?.geo);
   }
-  if (kind === 'sensor.event') event.raw = geo(d.geoPosition);
   if (kind === 'geometryCorrection') event.corrected = geo(d);
   return event;
 }
