@@ -1,33 +1,117 @@
-.dt{max-height:78vh;overflow:auto;color:#203849;background:white;border:1px solid #d6e3e6;border-radius:16px;padding:22px;text-align:right;font-size:14px}
-.dt h2,.dt h3{color:#065c55;margin:8px 0 14px}
-.dt p,.dt summary{margin:12px 0;line-height:1.9}
-.dt-row,.dt-list button{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-.dt input,.dt select,.dt button{font:inherit;border:1px solid #cadbdf;border-radius:8px;padding:9px;background:white;color:inherit;max-width:100%}
-.dt input{width:165px}
-.dt button,.dt summary{cursor:pointer}
-.dt button{background:#07665a;color:white}
-.dt-list{position:relative;overflow:auto;max-height:205px}
-.dt-list button{width:100%;justify-content:space-between;text-align:right;background:#f5f9fa;color:#233b50;margin:3px 0}
-.dt-list button:hover,.dt-list button[aria-current=true]{border-color:#158878;background:#daf5ec}
-.dt strong{color:#a8481e}
-.dt svg{display:block;width:100%;height:220px;background:#f4f7fa;border-radius:12px;margin:12px 0}
-.dt pre{max-height:180px;overflow:auto;text-align:left}
-.dt .dt-replay{margin-top:18px;border-top:1px solid #dae6e8;padding-top:8px}
-.dt input[type=range]{flex:1;accent-color:#007665}
-.dt bdi{overflow-wrap:anywhere}
-
-.dt{width:100%;box-sizing:border-box}
-.dt-period{width:100%}
-.dt-date,.dt-entry,.dt-pages{display:flex;align-items:center;gap:8px}
-.dt-date input{width:108px;text-align:center}
-.dt-pages{margin:12px 0}
-.dt button:disabled{opacity:.55;cursor:default}
-.dt-entry{line-height:1.8}
-.dt-entry small{color:#506272}
-.dt-list .dt-copy{width:auto;white-space:nowrap;color:#065c55}
-.dt-list:only-child,.dt-list:not(:has([aria-current=true])){max-height:42vh}
-.dt-date .rmdp-wrapper button{background:inherit;color:inherit;padding:0;border:0}
-.dt-date .rmdp-wrapper svg{width:auto;height:auto;margin:0;background:none}
-@media(max-width:700px){.dt-entry{display:block}.dt-date{flex-wrap:wrap}.dt{padding:12px}}
-.dt-date input[type=time]{width:135px;direction:ltr}
-.dt-row input[name=trip],.dt-row input[name=tester]{width:clamp(185px,19vw,310px)}
+.dt {
+  --accent: #0f71ef;
+  --border: #d9d9d9;
+  width: 100%;
+  min-width: 0;
+  color: #344054;
+  font: 14px/1.6 Vazir, sans-serif;
+  text-align: right;
+  container-type: inline-size;
+}
+.dt *, .dt *::before, .dt *::after {box-sizing:border-box}
+.dt-card {background:white;border:1px solid #eee;border-radius:10px;padding:12px 16px;margin:0 0 12px}
+.dt-head,.dt-period,.dt-date,.dt-pages,.dt-actions,.dt-legend,.dt-player,.dt-priority {display:flex;align-items:center;gap:10px}
+.dt-head {justify-content:space-between;margin-bottom:8px}
+.dt h2,.dt h3 {color:#16181b;font-size:18px;font-weight:700;margin:0}
+.dt small {font-size:12px;color:#667085}
+.dt button:where(:not(.rmdp-wrapper button)),.dt input:not([type=range]),.dt select {
+  font:inherit;border:1px solid var(--border);background:#fff;border-radius:8px;height:36px;padding:0 10px
+}
+.dt button:where(:not(.rmdp-wrapper button)) {display:inline-flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;color:#0864d4;white-space:nowrap}
+.dt button:where(:not(.rmdp-wrapper button)):not(:disabled):hover {background:#eef6ff;border-color:var(--accent)}
+.dt button:disabled {cursor:default;background:#f8f9fa;color:#858585}
+.dt :is(button,input,select,summary):focus-visible {outline:3px solid #084da2;outline-offset:2px}
+.dt button.dt-primary,.dt .dt-selected button.dt-open,.dt-pages span {background:var(--accent);border-color:var(--accent);color:white}
+.dt button.dt-primary:hover:not(:disabled),.dt .dt-selected .dt-open:hover {background:#095fc9}
+.dt :is(input,select) {display:block;width:100%;min-width:0;font-weight:400;color:#222}
+.dt input::placeholder {text-align:right;color:#798394}
+.dt label {display:block;font-size:13px;font-weight:600;min-width:0}
+.dt label input,.dt label select,.dt-calendar .rmdp-container {margin-top:5px}
+.dt .dt-date input {font-weight:400;text-align:center}
+.dt-period {align-items:flex-end;margin-bottom:7px}
+.dt-period>small {margin-inline-start:auto;align-self:center}
+.dt-period>button {min-width:130px}
+.dt-date {align-items:flex-end}
+.dt-date>label {width:132px}
+.dt-calendar {width:148px;position:relative}
+.dt-calendar .rmdp-container {width:100%}
+.dt-calendar>svg {position:absolute;left:9px;bottom:10px;color:#777;pointer-events:none;z-index:1}
+.dt .dt-calendar input {padding-left:25px;cursor:pointer}
+.dt-fields {display:grid;gap:10px;grid-template-columns:2fr 2fr 1.4fr 1.45fr 1fr;align-items:end}
+.dt-fields button svg {font-size:18px}
+.dt-list {width:100%;border-collapse:collapse;text-align:right;font-size:13px}
+.dt-list th,.dt-event-head {text-align:right;color:#475467;background:#f8f9fa;padding:11px 12px;font-weight:600;white-space:nowrap}
+.dt-list td {padding:9px 12px;border-bottom:1px solid #eee}
+.dt-list tbody tr {cursor:pointer}
+.dt-list tbody tr:hover,.dt-list .dt-selected,.dt .dt-replay .dt-list button[aria-current=true] {background:#f1f7ff}
+.dt-list .dt-selected {box-shadow:inset -3px 0 var(--accent)}
+.dt-list small {display:block;margin-top:2px}
+.dt-list bdi {overflow-wrap:anywhere;direction:ltr;unicode-bidi:isolate}
+.dt-list td>bdi {font-weight:600}
+.dt-badge,.dt-priority button {background:#edf2f7;color:#42536a;border-radius:6px;padding:3px 10px;display:inline-block;text-align:center;white-space:nowrap}
+.dt-badge {min-width:135px}
+.dt-arrived {background:#def8f1;color:#006f59}
+.dt-ended,.dt .dt-priority button {color:#914600;background:#fff1da}
+.dt-incident {color:#ab5000}
+.dt-actions {gap:6px}
+.dt .dt-copy {width:36px;padding:0;font-size:18px}
+.dt-pages {justify-content:center;margin-top:10px;gap:6px}
+.dt-pages span,.dt-pages button {padding:0 16px;border-radius:6px;height:31px;line-height:31px}
+.dt-pages button {min-width:80px}
+.dt-empty,.dt-card p[role] {display:grid;justify-items:center;align-content:center;gap:8px;min-height:190px;text-align:center}
+.dt-empty svg {width:54px;height:54px;padding:17px;color:#677c97;background:#f3f6fa;border-radius:50%}
+.dt-empty strong {font-size:17px;color:#15191d}
+.dt [role=alert],.dt .dt-priority .dt-danger {background:#fce9e7;color:#a2261f}
+.dt-replay h3 bdi {font-size:14px;margin-inline-start:15px;color:#475467;overflow-wrap:anywhere}
+.dt-priority,.dt-legend,.dt-player {flex-wrap:wrap;margin-block:9px}
+.dt-priority strong {width:100%}
+.dt .dt-priority button {height:auto;white-space:normal;overflow-wrap:anywhere;padding:4px 18px;border:0}
+.dt-map {width:100%;height:190px;display:block;background:#f8f9fa;border:1px solid #eee;border-radius:10px}
+.dt-legend {font-size:12px;gap:18px}
+.dt-legend strong::before {content:'●';margin-inline-end:5px}
+.dt-legend small {margin-inline-start:auto}
+.dt-player input {flex:1 1 160px;accent-color:var(--accent);cursor:pointer}
+.dt-player span {order:0}
+.dt-player input {order:1}
+.dt-current {margin:8px 0;overflow-wrap:anywhere}
+.dt summary {color:#0864d4;cursor:pointer;margin-bottom:10px}
+.dt pre {text-align:left;max-height:180px !important;overflow:auto}
+.dt-event-head,.dt .dt-list button[aria-current]:not(.dt-open) {display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;padding:8px 12px}
+.dt-replay .dt-list {position:relative;max-height:195px !important;overflow:auto;margin-bottom:10px}
+.dt .dt-replay .dt-list button {width:100%;text-align:right;color:#344054;border:0;border-radius:0;border-bottom:1px solid #eee;white-space:normal;height:auto}
+@container (max-width:1150px) {
+  .dt-list td,.dt-list th {padding:9px 6px}
+  .dt-list td:first-child {max-width:190px}
+  .dt-calendar {width:138px}
+  .dt-badge {min-width:auto}
+}
+@container (max-width:910px) {
+  .dt-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .dt-period {flex-wrap:wrap}
+  .dt-period>small {margin:0}
+  .dt table,.dt tbody,.dt tr,.dt td {display:block}
+  .dt thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .dt-list tr {display:flex;gap:8px 20px;flex-wrap:wrap;align-items:center;padding:10px;border-bottom:1px solid #eee}
+  .dt-list td,.dt-list td:first-child {padding:0;max-width:100%;border:0}
+  .dt-list td:first-child,.dt-list td:last-child {width:100%}
+  .dt-date {flex:1 1 310px}
+  .dt-date>* {flex:1;min-width:0}
+  .dt-event-head,.dt .dt-list button[aria-current]:not(.dt-open) {font-size:12px;overflow-wrap:anywhere}
+}
+@container (max-width:480px) {
+  .dt-card {padding:10px}
+  .dt-fields {grid-template-columns:1fr}
+  .dt-head,.dt-actions {flex-wrap:wrap}
+  .dt .dt-date input {font-size:12px;padding:0 3px}
+  .dt-calendar>svg {display:none}
+  .dt button {min-height:36px}
+  .dt-pages button {min-width:60px}
+  .dt-event-head,.dt .dt-list button[aria-current]:not(.dt-open) {padding:8px 2px;gap:4px}
+}
+/* The admin shell resets descendant max-height with !important. Keep long pages scrollable. */
+.dt .dt-results {max-height: min(460px,55vh) !important;overflow:auto}
+.dt-results th {position:sticky;top:0;z-index:1}
+.dt .dt-replay .dt-list button:focus-visible {outline-offset:-3px}
+.dt .dt-priority button:not(:disabled):hover {background:#ffdfad;color:#613300}
+.dt .dt-actions .dt-open[aria-current=true]:hover {background:#095fc9}
+.dt button.dt-primary:disabled {background:#e7edf5;border-color:#d9d9d9;color:#475467}
