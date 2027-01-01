@@ -1,3 +1,4 @@
+import { watchPreviousDevice } from './diagnostics/session.js';
 import { loadNavigationPolicy } from './services/navigationPolicy.js';
 // main.jsx  
 import React from 'react';
@@ -31,6 +32,7 @@ function ensureRtlOnce() {
 }
 
 
+watchPreviousDevice();
 registerLegacyMapStyles(maplibregl);
 initializeSessionFloor(DEFAULT_TILE_FLOOR);
 

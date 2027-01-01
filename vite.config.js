@@ -63,8 +63,16 @@ export default defineConfig({
       },  
       workbox: {  
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json,wasm}'],
+        // Internal capture modules must load only after explicit enrollment.
+        globIgnores: ['assets/capture-*.js', 'assets/outbox-*.js'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // Set to 5 MiB for example
         runtimeCaching: [
+          {
+            // Cache only versioned code after first use for offline queue cleanup.
+            urlPattern: ({ sameOrigin, url }) => sameOrigin && /^\/assets\/(capture|outbox)-[\w-]+\.js$/.test(url.pathname),
+            handler: 'CacheFirst',
+            options: { cacheName: 'gp-trip-code', expiration: { maxEntries: 4 } }
+          },
           {
             // Never cache admin or other authenticated API responses under a
             // shared URL: a later session must not receive another user's data.

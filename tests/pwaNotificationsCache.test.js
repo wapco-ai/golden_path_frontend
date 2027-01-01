@@ -52,8 +52,10 @@ test('production service worker never replays cached auth profiles or admin noti
     const notificationRequests = [];
     const profileRequests = [];
     let genericRequestCount = 0;
+    const diagnosticRequests = [];
     const server = createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
+      if (/^\/assets\/(capture|outbox)-/.test(url.pathname)) diagnosticRequests.push(url.pathname);
       if (request.method !== 'GET') {
         response.writeHead(405).end();
         return;
@@ -140,6 +142,7 @@ test('production service worker never replays cached auth profiles or admin noti
     });
     assert.equal(await page.evaluate(() => Boolean(navigator.serviceWorker.controller)), true,
       'The test must run through the generated production service worker.');
+    assert.deepEqual(diagnosticRequests, [], 'Installing the PWA must not fetch tester capture or queue code.');
 
     await page.evaluate(async ({ url, stale }) => {
       const cache = await caches.open('api-cache');

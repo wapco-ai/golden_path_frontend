@@ -71,10 +71,10 @@ function walkingRoute({lat,lon,floor},dest) {
     {type:'stepArriveDestination',coord:{lat:end,lon},floor:dest.floor,routeM:1,instruction:'رسیدن به'}];
   return {geo,steps,distanceMeters:60,durationSeconds:50,alternatives:[]};
 }
-async function setup(page,scenario){
+async function setup(page,scenario,realClock=false){
   const requests=[],errors=[];
   const enabled=!scenario.endsWith('-off');
-  await page.clock.install();
+  if (!realClock) await page.clock.install();
   await page.addInitScript(init,{signed:/share|history/.test(scenario),scenario});
   page.on('pageerror',err=>errors.push(err.message));
   await page.route('**/api/v1/**',async route=>{
@@ -833,4 +833,217 @@ test.describe('foreground walking recovery', () => {
     expect(requests).toHaveLength(1);
     expect(errors).toEqual([]);
   });
+});
+
+test('tester opts in on RNG, records a live walk through an upload failure and withdraws', async ({page}) => {
+  test.skip(process.env.VITE_TRIP_DIAGNOSTICS !== 'true', 'Internal tester build only');
+  const {errors} = await setup(page,'history-repeat');
+  const calls = [];
+  const tester = '9b7cdea6-70b9-4be7-94eb-a02143d02e3a';
+  await page.route('**/api/v1/diagnostics/**', async route => {
+    const req = route.request();
+    const action = req.url().split('/').pop();
+    calls.push({action, body:req.postDataJSON()});
+    if (action === 'batch' && calls.length === 2) return route.abort();
+    await route.fulfill({ json:action === 'enroll' ? {tester,grant:'a'.repeat(64),backend:'c686805',expires:Date.now()+1800000} : {} });
+  });
+  await page.goto('/#/proutes');
+  await page.locator('.repeat-route-btn').first().click();
+  await page.locator('.start-routing-btn').click();
+  await expect(page.locator('.start-routing-button')).toBeVisible();
+  await page.waitForFunction(() => window.gpTripDiagnostics);
+  expect(calls).toEqual([]);
+  expect(await page.evaluate(async () => (await indexedDB.databases()).some(x=>x.name==='gp-trip-evidence'))).toBe(false);
+  expect(await page.evaluate(() => window.gpTripDiagnostics.optIn())).toBe(true);
+  await page.locator('.start-routing-button').click();
+  await page.clock.runFor(5000);
+  await page.locator('.nav-primary').click();
+  const live = page.locator('.routing-page');
+  await expect(live).toHaveAttribute('data-navigation-mode','live');
+  await page.evaluate(() => { window.sample(5); window.dispatchEvent(new Event('pageshow')); });
+  await expect.poll(()=>calls.length).toBeGreaterThan(1);
+  await expect(live).toHaveAttribute('data-navigation-mode','live');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.clock.fastForward(41000);
+  await expect.poll(()=>calls.length).toBeGreaterThan(2);
+  expect(calls[2].body.batch).toBe(calls[1].body.batch);
+  expect(calls[1].body.trip).toBe(await page.evaluate(()=>window.gpTripDiagnostics.reference()));
+  expect(calls[1].body.events.map(e=>e.kind)).toEqual(expect.arrayContaining(['route','start','gps.sample']));
+  expect(JSON.stringify(calls)).not.toMatch(/test-token|qrCode|آزمون/);
+  expect(await page.evaluate(()=>window.gpTripDiagnostics.withdraw())).toBe(true);
+  expect(calls.at(-1)).toEqual({action:'withdraw',body:{tester}});
+  expect(errors).toEqual([]);
+});
+
+test('tester offline withdrawal survives reload and never retries under another account', async ({page}) => {
+  test.skip(process.env.VITE_TRIP_DIAGNOSTICS !== 'true', 'Internal tester build only');
+  test.setTimeout(90000);
+  await setup(page,'history-repeat',true);
+  const fixture = process.env.GP_LOCAL_TRIP_TOKEN;
+  const calls = [], chunks = [];
+  let offline=false, slow=false;
+  page.on('request', req => {
+    if (/diagnostics\/(capture|outbox|schema)\.js/.test(req.url())) chunks.push(req.url());
+  });
+  await page.route('**/api/v1/diagnostics/**',async route=>{
+    const req=route.request(), action=req.url().split('/').pop();
+    const call={action,body:req.postDataJSON()};
+    calls.push(call);
+    if (offline) return route.abort();
+    if (slow && action==='batch') await new Promise(resolve=>setTimeout(resolve,750));
+    if (fixture) {
+      // Optional disposable loopback Laravel fixture. Never contact an external service.
+      const res=await route.fetch({url:'http://127.0.0.1:5312/api/v1/diagnostics/'+action,
+        maxRedirects:0, headers:{...req.headers(),authorization:'Bearer '+fixture}});
+      call.status=res.status();
+      return route.fulfill({response:res});
+    }
+    call.status=200;
+    return route.fulfill({json:action==='enroll'?{tester:'fixture',grant:'a'.repeat(64),backend:'8ea5203',expires:Date.now()+1800000}:{}});
+  });
+  await page.goto('/#/proutes');
+  await page.locator('.repeat-route-btn').first().click();
+  await page.locator('.start-routing-btn').click();
+  await page.locator('.start-routing-button').click();
+  await page.locator('.nav-primary').click();
+  const live=page.locator('.routing-page');
+  await expect(live).toHaveAttribute('data-navigation-mode','live');
+  const measure=()=>page.evaluate(async()=>{
+    const {resolveNavigationFrame}=await import('/src/utils/rngNavigation.js');
+    const {signalNavigation}=await import('/src/utils/navigationTrace.js');
+    const routeCoordinates=Array.from({length:64},(_,i)=>[50,30+i*.00001]);
+    const now=()=>performance.now();
+    const values=[],long=[];
+    const observer=new PerformanceObserver(list=>long.push(...list.getEntries().map(e=>e.duration)));
+    observer.observe({entryTypes:['longtask']});
+    for(let i=0;i<30;i++){
+      const start=now();
+      for(let j=0;j<20;j++){
+        const frame=resolveNavigationFrame({step:{type:'stepStart',floor:0,routeM:0},routeCoordinates,
+          isRoutingActive:true,walking:true,userLocation:[30,50],gpsTimestamp:Date.now()});
+        signalNavigation('marker.frame',{geo:frame.geo,routeM:frame.routeM,floor:0});
+      }
+      values.push((now()-start)/20);
+      if (i===10) signalNavigation('door.rejected',{reason:'missing-directional-grant',doorId:21});
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+    }
+    observer.disconnect();
+    return {p95msPerFrameGroupMean:values.sort((a,b)=>a-b)[28],long};
+  });
+  const control=await measure();
+  expect(calls).toEqual([]);
+  expect(chunks).toEqual([]);
+  slow=true;
+  expect(await page.evaluate(()=>window.gpTripDiagnostics.optIn())).toBe(true);
+  await expect.poll(()=>calls.length).toBeGreaterThan(1);
+  const measured=await measure();
+  console.log('Synthetic RNG, 30 groups of 20, page long tasks',JSON.stringify({control,measured}));
+  await expect.poll(()=>calls[1].status).toBe(200);
+  expect(calls[1].body.captureBackend).toMatch(/^[a-f0-9]{7,40}$/);
+  expect(calls[1].body.events.map(e=>e.kind)).toContain('route');
+  await expect(live).toHaveAttribute('data-navigation-mode','live');
+  offline=true;
+  await page.evaluate(()=>{window.sample(5); window.dispatchEvent(new Event('pageshow'));});
+  await expect.poll(()=>calls.length,{timeout:15000}).toBeGreaterThan(2);
+  const count=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open('gp-trip-evidence',1);
+    req.onerror=reject;
+    req.onsuccess=()=>{
+      const check=req.result.transaction('pending').objectStore('pending').count();
+      check.onsuccess=()=>{req.result.close(); resolve(check.result);};
+    };
+  }));
+  expect(await count()).toBeGreaterThan(0);
+  await page.reload();
+  await page.waitForFunction(()=>window.gpTripDiagnostics);
+  expect(await page.evaluate(()=>window.gpTripDiagnostics.withdraw())).toBe(false);
+  expect(await count()).toBe(0);
+  const before=calls.length;
+  const change=id=>page.evaluate(async id=>{
+    const {useUserAuthStore}=await import('/src/auth/user/userAuthStore.js');
+    useUserAuthStore.getState().setSession({user:{id},accessToken:'test-token-'+id});
+    window.dispatchEvent(new Event('online'));
+  },id);
+  await change(43);
+  offline=false;
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  expect(calls.length).toBe(before);
+  await change(42);
+  await expect.poll(()=>calls.at(-1)?.status).toBe(200);
+  expect(calls.at(-1).action).toBe('withdraw');
+  await expect.poll(()=>page.evaluate(()=>localStorage.getItem('gp-trip-membership-42'))).toBe(null);
+});
+
+test('previous tester device purges expired evidence signed out and removes only the departing account on logout',async({page})=>{
+  const requests=[];
+  page.on('request',req=>{
+    if (/\/diagnostics\/(capture|outbox|schema)\.js|\/api\/v1\/diagnostics\//.test(req.url())) requests.push(req.url());
+  });
+  await setup(page,'map-map',true);
+  await page.goto('/#/');
+  const read=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open('gp-trip-evidence',1);
+    req.onerror=reject;
+    req.onsuccess=()=>{
+      const check=req.result.transaction('pending').objectStore('pending').getAllKeys();
+      check.onsuccess=()=>{req.result.close(); resolve(check.result);};
+    };
+  }));
+  expect(await page.evaluate(async()=> (await indexedDB.databases()).some(x=>x.name==='gp-trip-evidence'))).toBe(false);
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    localStorage.setItem('gp-trip-device','1');
+    localStorage.setItem('gp-trip-membership-42',JSON.stringify({tester:'first'}));
+    const req=indexedDB.open('gp-trip-evidence',1);
+    req.onerror=reject;
+    req.onupgradeneeded=()=>req.result.createObjectStore('pending',{keyPath:'id'});
+    req.onsuccess=()=>{
+      const tx=req.result.transaction('pending','readwrite');
+      const store=tx.objectStore('pending');
+      store.put({tester:'first',id:'expired',expires:Date.now()-1});
+      store.put({tester:'first',id:'fresh',expires:Date.now()+600000});
+      store.put({tester:'other',id:'other',expires:Date.now()+600000});
+      tx.oncomplete=()=>{req.result.close(); resolve();};
+    };
+  }));
+  await page.reload();
+  await expect.poll(read).toEqual(['fresh','other']);
+  await page.evaluate(async()=>{
+    const {useUserAuthStore}=await import('/src/auth/user/userAuthStore.js');
+    useUserAuthStore.getState().setSession({user:{id:42},accessToken:'synthetic'});
+    useUserAuthStore.getState().clearSession();
+  });
+  await expect.poll(read).toEqual(['other']);
+  expect(requests).toEqual([]);
+});
+
+test('tester can report a start attempt before live guidance without a location trail', async ({page})=>{
+  test.skip(process.env.VITE_TRIP_DIAGNOSTICS !== 'true','Internal tester build only');
+  await setup(page,'history-repeat');
+  const batches=[];
+  await page.route('**/api/v1/diagnostics/**',async route=>{
+    const action=route.request().url().split('/').pop();
+    if(action==='batch') batches.push(route.request().postDataJSON());
+    await route.fulfill({json:action==='enroll'
+      ? {tester:'fixture',grant:'a'.repeat(64),backend:'c84dc62',expires:Date.now()+1800000} : {}});
+  });
+  await page.goto('/#/proutes');
+  await page.locator('.repeat-route-btn').first().click();
+  await page.locator('.start-routing-btn').click();
+  await page.waitForFunction(()=>window.gpTripDiagnostics);
+  expect(await page.evaluate(()=>window.gpTripDiagnostics.optIn())).toBe(true);
+  await page.locator('.start-routing-button').click();
+  await page.clock.runFor(5000);
+  await expect(page.locator('.nav-decision')).toHaveAttribute('data-kind','start');
+  const reference=await page.evaluate(()=>{
+    window.sample(5);
+    window.dispatchEvent(new Event('pageshow'));
+    return window.gpTripDiagnostics.reference();
+  });
+  expect(reference).toBeTruthy();
+  await expect.poll(()=>batches.length).toBeGreaterThan(0);
+  expect(batches[0].trip).toBe(reference);
+  const events=batches.flatMap(b=>b.events);
+  expect(events[0]).toMatchObject({kind:'navigation.start',reason:'intent',revision:0});
+  expect(events.every(e=>['navigation.start','geometry.start'].includes(e.kind))).toBe(true);
+  expect(JSON.stringify(events)).not.toMatch(/"gps"|"raw"|"marker"|"segments"/);
 });

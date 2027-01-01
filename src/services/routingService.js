@@ -270,11 +270,21 @@ const mapRoute = (route = {}, originName = '', destinationName = '') => {
   };
 };
 
+const routeBuilds = new WeakMap();
+export const getRouteBuild = geo => routeBuilds.get(geo) ?? 'unknown';
+
 export const normalizeRouteSnapshot = (data = {}, origin = null, destination = null, fallbackMode = 'walk', fallbackGender = 'both') => {
   const mainRoute = mapRoute(data, origin?.name || '', destination?.name || '');
   const alternatives = Array.isArray(data.alternatives)
     ? data.alternatives.map(alt => mapRoute(alt, origin?.name || '', destination?.name || ''))
     : [];
+
+  if (import.meta.env?.VITE_TRIP_DIAGNOSTICS === 'true' && typeof data.routeBuild === 'string'
+    && /^[a-f0-9]{7,40}$/.test(data.routeBuild)) {
+    for (const route of [mainRoute, ...alternatives]) {
+      if (route.geo && typeof route.geo === 'object') routeBuilds.set(route.geo, data.routeBuild);
+    }
+  }
 
   return {
     ...mainRoute,
