@@ -3,21 +3,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { toast } from 'react-toastify';
 import '../AdminPanel/Amain.css';
 import { exportAdminUserLogs, fetchAdminUserLogs } from '../services/adminUserLogsService';
-const DiagnosticTrips = import.meta.env.VITE_TRIP_DIAGNOSTICS === "true" ? React.lazy(() => import("./DiagnosticTrips")) : null;
 
 function Userlogs() {
-  const [review, setReview] = useState(false);
-  if (!DiagnosticTrips) return <ExistingLogs />;
-  return <div style={{width:"100%"}}>
-    <button type="button" style={{margin:12, color:"#075d53",fontWeight:700}} onClick={()=>setReview(!review)}>
-      {review ? "بازگشت به لاگ کاربران" : "بررسی سفرهای آزمایشی"}
-    </button>
-    {review ? <React.Suspense fallback="در حال دریافت…"><DiagnosticTrips /></React.Suspense> : <ExistingLogs />}
-  </div>;
-}
-
-
-function ExistingLogs() {
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(6);
