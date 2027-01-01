@@ -17,22 +17,22 @@ const identifiers = d => ({
 });
 
 // GeoJSON is lon/lat. Navigation request origins are lat/lon.
-export function project(kind, d = {}) {
+export function project(kind, d = {}, seq = 0, at = 0, mono = 0, revision = 0) {
   const reason = d.reason ?? d.issue ?? d.decision ?? d.status ?? d.stage;
   const code = reason == null ? undefined : reasons.has(reason) ? reason : 'unknown';
   if (kind === 'marker.frame') return {
-    kind, seq:0, at:0, mono:0, revision:0, floor:floor(d.floor), reason:code, routeM:number(d.routeM),
+    kind, seq, at, mono, revision, floor:floor(d.floor), reason:code, routeM:number(d.routeM),
     marker:geo(d.geo), markerM:number(d.markerRouteM), matched:bool(d.matched),
   };
   if (kind === 'gps.sample') return {
-    kind, seq:0, at:0, mono:0, revision:0, gps:point(d.longitude,d.latitude), accuracy:number(d.accuracy),
+    kind, seq, at, mono, revision, gps:point(d.longitude,d.latitude), accuracy:number(d.accuracy),
   };
   if (kind === 'sensor.event') return {
-    kind, seq:0, at:0, mono:0, revision:0, raw:geo(d.geoPosition), count:number(d.stepCount),
+    kind, seq, at, mono, revision, raw:geo(d.geoPosition), count:number(d.stepCount),
     accuracy:number(d.positionAccuracy), heading:number(d.heading),
   };
   if (kind === 'walking.decision') return {
-    kind, seq:0, at:0, mono:0, revision:0, floor:floor(d.floor), reason:code, routeM:number(d.routeM),
+    kind, seq, at, mono, revision, floor:floor(d.floor), reason:code, routeM:number(d.routeM),
     segment:number(d.segment), step:number(d.step), nextStep:number(d.nextStep), along:number(d.along),
     heading:number(d.heading), routeDistance:number(d.routeDistance), uncertainty:number(d.uncertainty),
     accuracy:number(d.accuracy), enabled:bool(d.gpsEnabled), policyVersion:number(d.policyVersion),
@@ -41,7 +41,7 @@ export function project(kind, d = {}) {
     layoutVersion:version(d.layoutVersion), accessVersion:version(d.accessVersion),
   };
   const event = {
-    kind, seq:0, at:0, mono:0, revision:0,
+    kind, seq, at, mono, revision,
     floor: floor(d.floor), segment: number(d.segmentId ?? d.segment),
     door: number(d.doorId), access: number(d.accessId), routeM: number(d.routeM),
     reason: code,
@@ -148,8 +148,8 @@ function deferredFields(event, fields, compute) {
   return event;
 }
 
-function deferredPlan(plan) {
-  return deferredFields({kind:'route'}, ['routeBuild','segments','truncated','steps'], () => snapshot(...plan));
+function deferredPlan(plan, seq, at, mono, revision) {
+  return deferredFields({kind:'route', seq, at, mono, revision}, ['routeBuild','segments','truncated','steps'], () => snapshot(...plan));
 }
 
 const sparse = new Set(['gps.sample','marker.frame','sensor.event','walking.decision','geometry.step','geometryCorrection']);
@@ -214,12 +214,9 @@ export function recorder(push, clock = () => performance.now(), drop = () => {})
       rate++;
       stream.recent = mono;
     }
-    const event = kind === 'route' ? deferredPlan(data) : project(kind, data);
-    if (kind === 'route') revision++;
-    event.seq = ++seq;
-    event.at = Date.now();
-    event.mono = mono;
-    event.revision = revision;
+    const event = kind === 'route'
+      ? deferredPlan(data, ++seq, Date.now(), mono, ++revision)
+      : project(kind, data, ++seq, Date.now(), mono, revision);
     const held = (kind === 'walking.decision' || kind === 'route' || kind === 'pause') && persistentHold(event);
     if (held || stream.failure || event.reason === 'geometry-timeout' || (kind === 'geometry.step' && !data.result)) {
       if (context && mono - lastWindow >= 10000) {
