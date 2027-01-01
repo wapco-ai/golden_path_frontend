@@ -373,3 +373,65 @@ test('a failed profile lookup never displays a persisted super admin profile', a
   await expect(page).toHaveURL(/admin\/login/);
   await expect(page.locator('#amain-sidebar')).toHaveCount(0);
 });
+
+test('authorized tester complaint links the reported trip to precise departure evidence',async({page,request})=>{
+  test.skip(process.env.VITE_TRIP_DIAGNOSTICS!=='true','Internal tester build');
+  const {recorder}=await import('../../src/diagnostics/capture.js');
+  const trip=crypto.randomUUID(),events=[];
+  let mono=0;
+  const log=recorder(e=>events.push(e),()=>mono);
+  const line=Array.from({length:10},(_,i)=>[50+i*.001,30+(i>5?5:i)*.001]);
+  log('start',{floor:0});
+  log('route',[{geometry:{coordinates:line}},[],0,'faddf90']);
+  for(let i=0;i<8;i++){
+    mono+=4000;
+    const [lng,lat]=line[i];
+    log('gps.sample',{latitude:lat+.0003,longitude:lng,accuracy:5});
+    log('sensor.event',{geoPosition:{lng,lat:lat-.0003}});
+    log('marker.frame',{geo:{lng,lat},floor:0});
+    if(i>4)log('dr.departureBlocked',{floor:0,reason:i===7?'awaiting-outward-motion':'competing-route-legs'});
+  }
+  const endpoint='http://127.0.0.1:5312/api/v1/diagnostics/';
+  const fixture=process.env.GP_LOCAL_REVIEW;
+  const token=fixture?JSON.parse(readFileSync(fixture)):{};
+  const headers=id=>({Authorization:'Bearer '+token[id],Accept:'application/json'});
+  let tester=crypto.randomUUID();
+  if(fixture){
+    const grant=await (await request.post(endpoint+'enroll',{headers:headers(42),data:{}})).json();
+    tester=grant.tester;
+    const body={tester,trip,events,frontend:process.env.VITE_DIAGNOSTICS_REVISION,captureBackend:grant.backend,batch:crypto.randomUUID(),dropped:0};
+    for(const inserted of [events.length,0]){
+      const response=await request.post(endpoint+'batch',{headers:{...headers(42),'X-Trip-Consent':grant.grant},data:body});
+      expect(response.status()).toBe(200);
+      expect((await response.json()).inserted).toBe(inserted);
+    }
+    expect((await request.post(endpoint+'lookup',{headers:headers(42),data:{trip}})).status()).toBe(401);
+  }
+  await openPanel(page,['مدیریت لاگ های مسیریابی'],['manage_routing_logs'],async(req,path)=>{
+    if(!path.endsWith('/diagnostics/lookup'))return;
+    const data=req.postDataJSON();
+    if(fixture){
+      const response=await request.post(endpoint+'lookup',{headers:headers(501),data});
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    return data.list?[{trip,tester,frontend:'26be5f5',capture_backend:'faddf90',first_ms:events[0].at,incidents:3}]
+      :events.map(payload=>({trip,tester,payload,dropped:0,seq:payload.seq}));
+  });
+  await page.getByText('گزارشات',{exact:true}).click();
+  await page.getByText('لاگ های مسیریابی کاربران',{exact:true}).click();
+  await page.getByText('بررسی سفرهای آزمایشی',{exact:true}).click();
+  await page.getByPlaceholder('کد سفر').fill(trip);
+  await page.locator('.dt form button').click();
+  await page.locator('.dt-list').getByText(trip,{exact:true}).click();
+  await page.getByRole('button',{name:'چند شاخهٔ محتمل مسیر × 2'}).click();
+  await expect(page.locator('.dt [aria-current=true]')).toContainText('competing-route-legs');
+  await expect(page.locator('.dt svg circle').first()).toBeVisible();
+  await page.getByRole('button',{name:'در انتظار حرکت رو به بیرون × 1'}).click();
+  await expect(page.locator('.dt [aria-current=true]')).toContainText('awaiting-outward-motion');
+  if(fixture){
+    await page.setViewportSize({width:1440,height:1550});
+    await page.locator('.dt').evaluate(el=>{el.scrollTop=0;});
+    await page.locator('.dt').screenshot({path:process.env.GP_REVIEW_SCREENSHOT||'test-results/trip-review.png'});
+  }
+});

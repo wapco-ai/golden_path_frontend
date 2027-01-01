@@ -289,3 +289,11 @@ test('server cooldown survives queue reopen and owner withdrawal cancels the ret
   assert.equal(rows.length,0);
   assert.equal(calls,2);
 });
+
+test('departure review preserves the two specific constraints without passing arbitrary fields',()=>{
+  for (const reason of ['competing-route-legs','awaiting-outward-motion']) {
+    const e=project('dr.departureBlocked',{reason,token:'private'});
+    assert.equal(e.reason,reason);
+    assert.equal(e.token,undefined);
+  }
+});
