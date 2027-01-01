@@ -1015,3 +1015,35 @@ test('previous tester device purges expired evidence signed out and removes only
   await expect.poll(read).toEqual(['other']);
   expect(requests).toEqual([]);
 });
+
+test('tester can report a start attempt before live guidance without a location trail', async ({page})=>{
+  test.skip(process.env.VITE_TRIP_DIAGNOSTICS !== 'true','Internal tester build only');
+  await setup(page,'history-repeat');
+  const batches=[];
+  await page.route('**/api/v1/diagnostics/**',async route=>{
+    const action=route.request().url().split('/').pop();
+    if(action==='batch') batches.push(route.request().postDataJSON());
+    await route.fulfill({json:action==='enroll'
+      ? {tester:'fixture',grant:'a'.repeat(64),backend:'c84dc62',expires:Date.now()+1800000} : {}});
+  });
+  await page.goto('/#/proutes');
+  await page.locator('.repeat-route-btn').first().click();
+  await page.locator('.start-routing-btn').click();
+  await page.waitForFunction(()=>window.gpTripDiagnostics);
+  expect(await page.evaluate(()=>window.gpTripDiagnostics.optIn())).toBe(true);
+  await page.locator('.start-routing-button').click();
+  await page.clock.runFor(5000);
+  await expect(page.locator('.nav-decision')).toHaveAttribute('data-kind','start');
+  const reference=await page.evaluate(()=>{
+    window.sample(5);
+    window.dispatchEvent(new Event('online'));
+    return window.gpTripDiagnostics.reference();
+  });
+  expect(reference).toBeTruthy();
+  await expect.poll(()=>batches.length).toBeGreaterThan(0);
+  expect(batches[0].trip).toBe(reference);
+  const events=batches.flatMap(b=>b.events);
+  expect(events[0]).toMatchObject({kind:'navigation.start',reason:'intent',revision:0});
+  expect(events.every(e=>['navigation.start','geometry.start'].includes(e.kind))).toBe(true);
+  expect(JSON.stringify(events)).not.toMatch(/"gps"|"raw"|"marker"|"segments"/);
+});

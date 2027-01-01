@@ -136,7 +136,22 @@ const lifecycle = new Set(['start','pause','resume','end','arrival','arrival.con
 
 export function recorder(push, clock = () => performance.now(), drop = () => {}) {
   let context, windows = 0, lastWindow = -Infinity;
-  let draining = false;
+  let draining = false, hold;
+  // A repeated hold can be normal waiting. Preserve evidence once, without
+  // classifying it as a fault or extending the existing detailed window.
+  function persistentHold(event) {
+    if (event.kind === 'route' || event.kind === 'pause') hold = undefined;
+    if (event.kind !== 'walking.decision') return false;
+    if (event.decision !== 'hold') { hold = undefined; return false; }
+    if (!hold || event.mono - hold.last > 5000 || event.step !== hold.step || event.floor !== hold.floor
+      || event.routeM !== hold.routeM) {
+      hold = { since:event.mono, step:event.step, floor:event.floor, routeM:event.routeM };
+    }
+    hold.last = event.mono;
+    if (hold.promoted || event.mono - hold.since < 8000) return false;
+    hold.promoted = true;
+    return true;
+  }
   function drain(history, cutoff) {
     // At most one deferred history. Never enqueue the whole ring on a sensor callback.
     draining = true;
@@ -173,7 +188,7 @@ export function recorder(push, clock = () => performance.now(), drop = () => {})
     event.at = Date.now();
     event.mono = mono;
     event.revision = revision;
-    if (failure.test(kind) || event.reason === 'geometry-timeout' || (kind === 'geometry.step' && !data.result)) {
+    if (persistentHold(event) || failure.test(kind) || event.reason === 'geometry-timeout' || (kind === 'geometry.step' && !data.result)) {
       if (context && mono - lastWindow >= 10000) {
         event.window = routeWindow(context,event);
         lastWindow = mono;

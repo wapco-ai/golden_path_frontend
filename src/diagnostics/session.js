@@ -104,27 +104,35 @@ export function install(frontend) {
     } catch { return false; }
   }
 
+  function begin(s) {
+    const trip = crypto.randomUUID();
+    s.trip = trip;
+    s.record = s.recorder(event => s.box.push(trip, event), undefined, s.box.drop);
+    s.attempt = true;
+    s.paused = false;
+  }
+
+  function finish(s) {
+    s.record('end');
+    s.record = s.route = undefined;
+    s.attempt = false;
+    void s.box.flush();
+  }
+
   function sync(next) {
     context = next;
     const s = session;
     if (!s) return;
     if (!next?.active) {
-      if (s.record) {
-        s.record('end');
-        s.record = s.route = undefined;
-        void s.box.flush();
-      }
+      // Preview updates while awaiting confirmation do not end a start attempt.
+      if (s.record && (!s.attempt || !next)) finish(s);
       return;
     }
-    if (!s.record) {
-      const trip = crypto.randomUUID();
-      s.trip = trip;
-      s.record = s.recorder(event => s.box.push(trip, event), undefined, s.box.drop);
+    if (!s.record) begin(s);
+    if (s.attempt) {
+      s.attempt = false;
       s.record('start', next);
-      for (const [kind, data] of s.startup) s.record(kind, data);
-      s.startup = [];
       if (next.qr) s.record('qr', next);
-      s.paused = false;
     }
     if (s.route !== next.route) {
       s.record('route', [next.route, next.steps, next.floor, next.routeBuild]);
@@ -139,12 +147,19 @@ export function install(frontend) {
   }
 
   observeNavigation((kind, data) => {
-    if (kind === 'trip.context') sync(data);
-    else if (session && !session.record && (kind === 'geometry.start' || kind === 'navigation.start')) {
-      if (data.stage === 'intent') session.startup = [];
-      if (session.startup.length < 16) session.startup.push([kind, {stage:data.stage, status:data.status, elapsedMs:data.elapsedMs}]);
+    if (kind === 'trip.context') return sync(data);
+    const s = session;
+    if (!s) return;
+    if (!s.record && kind === 'navigation.start' && data.stage === 'intent') begin(s);
+    if (s.attempt) {
+      // No GPS, marker, or sensor trail until live guidance actually starts.
+      if (kind === 'geometry.start' || kind === 'navigation.start') {
+        s.record(kind, {stage:data.stage, status:data.status, elapsedMs:data.elapsedMs, floor:context?.floor});
+        if (data.stage === 'geometry-timeout') finish(s);
+      }
+      return;
     }
-    else if (!session?.paused || kind === 'qr') session?.record?.(kind, data);
+    if (!s.paused || kind === 'qr') s.record?.(kind, data);
   });
   useUserAuthStore.subscribe((next, previous) => {
     if (session && (!current(session.owner) || next.accessToken !== previous.accessToken)) stop();
@@ -184,7 +199,7 @@ export function install(frontend) {
           stop:() => { if (session?.box === box) stop(); } });
         const listeners = new AbortController();
         const flush = () => { void box.flush(); };
-        session = { owner, tester, box, listeners, recorder, startup: [], timer:setInterval(flush,40000) };
+        session = { owner, tester, box, listeners, recorder, timer:setInterval(flush,40000) };
         const timeout = setTimeout(() => { if (session?.box === box) stop(); }, expires - Date.now());
         listeners.signal.addEventListener('abort', () => clearTimeout(timeout));
         for (const name of ['online','pageshow','pagehide']) window.addEventListener(name,flush,{signal:listeners.signal});

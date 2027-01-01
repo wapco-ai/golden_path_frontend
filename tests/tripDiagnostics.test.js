@@ -169,3 +169,24 @@ test('unequal spacing after transfer uses distance along the original floor segm
   assert.deepEqual(win.points[698-win.offset],[50.09,0]);
   assert.deepEqual(win.point,[50.09,0]);
 });
+
+test('silent hold complaint recovers the first constraint after delayed delivery without inferring an error', async()=>{
+  let t=0;
+  const queued=[], received=[];
+  const log=recorder(e=>queued.push(e),()=>t);
+  const report=()=>received.slice().sort((a,b)=>a.seq-b.seq).find(e=>e.decision==='hold');
+  for (;t<31000;t+=1000) {
+    log('walking.decision',{decision:t<13000?'step':'hold',floor:1,step:12,routeM:.78,
+      issue:t===13000?'geometry-constraint':undefined});
+    log('marker.frame',{floor:1,geo:{lat:30,lng:50},routeM:.78});
+  }
+  received.push(...queued.splice(0));
+  assert.equal(report().mono,16000);
+  assert.equal(report().reason,'hold');
+  await new Promise(resolve=>setTimeout(resolve,50));
+  received.push(...queued);
+  assert.equal(report().mono,13000);
+  assert.equal(report().reason,'geometry-constraint');
+  assert.equal(report().step,12);
+  assert.equal(received.some(e=>e.kind==='error'),false);
+});
