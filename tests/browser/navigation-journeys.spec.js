@@ -860,11 +860,11 @@ test('tester opts in on RNG, records a live walk through an upload failure and w
   await page.locator('.nav-primary').click();
   const live = page.locator('.routing-page');
   await expect(live).toHaveAttribute('data-navigation-mode','live');
-  await page.evaluate(() => { window.sample(5); window.dispatchEvent(new Event('online')); });
+  await page.evaluate(() => { window.sample(5); window.dispatchEvent(new Event('pagehide')); });
   await expect.poll(()=>calls.length).toBeGreaterThan(1);
   await expect(live).toHaveAttribute('data-navigation-mode','live');
-  await page.clock.runFor(8000);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.clock.runFor(41000);
   await expect.poll(()=>calls.length).toBeGreaterThan(2);
   expect(calls[2].body.batch).toBe(calls[1].body.batch);
   expect(calls[1].body.trip).toBe(await page.evaluate(()=>window.gpTripDiagnostics.reference()));
@@ -943,8 +943,8 @@ test('tester offline withdrawal survives reload and never retries under another 
   expect(calls[1].body.events.map(e=>e.kind)).toContain('route');
   await expect(live).toHaveAttribute('data-navigation-mode','live');
   offline=true;
-  await page.evaluate(()=>{window.sample(5); window.dispatchEvent(new Event('online'));});
-  await expect.poll(()=>calls.length).toBeGreaterThan(2);
+  await page.evaluate(()=>{window.sample(5); window.dispatchEvent(new Event('pagehide'));});
+  await expect.poll(()=>calls.length,{timeout:15000}).toBeGreaterThan(2);
   const count=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
     const req=indexedDB.open('gp-trip-evidence',1);
     req.onerror=reject;
@@ -1036,7 +1036,7 @@ test('tester can report a start attempt before live guidance without a location 
   await expect(page.locator('.nav-decision')).toHaveAttribute('data-kind','start');
   const reference=await page.evaluate(()=>{
     window.sample(5);
-    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('pagehide'));
     return window.gpTripDiagnostics.reference();
   });
   expect(reference).toBeTruthy();

@@ -72,6 +72,13 @@ test('offline retry uses identical IDs, batches, bounded eviction and TTL',async
   now+=7000;
   await box.flush();
   assert.deepEqual(attempts[1],attempts[0]);
+  assert.equal(rows.length,7);
+  for (let i=0;i<4;i++) {
+    await box.flush();
+    assert.equal(rows.length,7-i);
+    now+=10001;
+    await box.flush();
+  }
   assert.equal(rows.length,3);
   assert.equal(compact(Array(80).fill(rows[0]),now).length,64);
   now+=86400000;
@@ -220,4 +227,65 @@ test('immediate flush defers plan and gate geometry, preserving the original rev
   assert.equal(gate.window.door,21);
   assert.deepEqual(marker.marker,[50,30]);
   assert.deepEqual([gate.revision,gate.mono,next.revision],[1,1234,2]);
+});
+
+test('reconnect jitter, cooldown and both Retry-After formats preserve the FIFO until acknowledged',async()=>{
+  let now=1700000000000, rows=[], calls=[];
+  const box=outbox({tester:'a',frontend:'93b2ad9',now:()=>now,random:()=>.5,change:async fn=>rows=fn(rows),
+    send:async (_,body)=>{
+      calls.push(body.batch);
+      if (calls.length>2) return {ok:true};
+      const hint=calls.length===1 ? '60' : new Date(now+90000).toUTCString();
+      return {status:calls.length===1?429:503,headers:new Headers({'Retry-After':hint})};
+    }});
+  for(let i=1;i<=161;i++) box.push('trip',{kind:'marker.frame',at:now,seq:i});
+  await box.reconnect();
+  const ids=rows.map(r=>r.id);
+  assert.equal(ids.length,3);
+  now+=20999;
+  await box.flush();
+  assert.deepEqual(calls,[]);
+  now++;
+  await box.flush();
+  now+=59000;
+  await box.reconnect();
+  await box.flush();
+  assert.deepEqual(calls,[ids[0]]);
+  now+=21000;
+  await box.flush();
+  now+=89000;
+  await box.flush();
+  assert.equal(rows.length,3);
+  assert.equal(calls.length,2);
+  now+=3000;
+  await box.flush();
+  await box.flush();
+  assert.equal(rows.length,2);
+  for(let i=0;i<2;i++){now+=7500;await box.flush();}
+  assert.deepEqual(calls,[ids[0],ids[0],...ids]);
+  assert.equal(rows.length,0);
+  await box.close();
+});
+
+test('server cooldown survives queue reopen and owner withdrawal cancels the retry',async()=>{
+  let now=Date.now(), rows=[], calls=0;
+  const options={tester:'a',frontend:'93b2ad9',now:()=>now,random:()=>0,change:async fn=>rows=fn(rows),
+    send:async()=>{calls++;return {status:429,headers:new Headers({'Retry-After':'120'})};}};
+  const first=outbox(options);
+  first.push('trip',{kind:'error',seq:1,at:now});
+  await first.flush();
+  first.close();
+  const second=outbox(options);
+  await second.flush();
+  now+=119999;
+  await second.flush();
+  assert.equal(calls,1);
+  now++;
+  await second.flush();
+  assert.equal(calls,2);
+  await second.close(true);
+  now+=200000;
+  await second.flush();
+  assert.equal(rows.length,0);
+  assert.equal(calls,2);
 });

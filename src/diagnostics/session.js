@@ -70,7 +70,7 @@ export function install(frontend) {
       method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
       headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', Accept: 'application/json',
         ...(grant && { 'X-Trip-Consent':grant }) },
-      body: JSON.stringify(body), keepalive: true, signal: AbortSignal.timeout(10000),
+      priority: 'low', body: JSON.stringify(body), keepalive: true, signal: AbortSignal.timeout(10000),
     });
   }
 
@@ -202,7 +202,8 @@ export function install(frontend) {
         session = { owner, tester, box, listeners, recorder, timer:setInterval(flush,40000) };
         const timeout = setTimeout(() => { if (session?.box === box) stop(); }, expires - Date.now());
         listeners.signal.addEventListener('abort', () => clearTimeout(timeout));
-        for (const name of ['online','pageshow','pagehide']) window.addEventListener(name,flush,{signal:listeners.signal});
+        window.addEventListener('online', () => void box.reconnect(), {signal:listeners.signal});
+        for (const name of ['pageshow','pagehide']) window.addEventListener(name,flush,{signal:listeners.signal});
         window.addEventListener('error', () => session?.record?.('error'), {signal:listeners.signal});
         sync(context);
         flush();

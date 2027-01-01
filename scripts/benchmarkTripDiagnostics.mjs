@@ -36,7 +36,7 @@ async function run(enabled, warmup=false) {
     log?.('start',{floor:0});
     log?.('route',[route,steps,0]);
     init.push(performance.now()-start);
-    return {box,log,owner};
+    return {box,log,owner,queued:()=>rows.length};
   });
   for(let t=0;t<seconds;t++) {
     now=t*1000;
@@ -65,6 +65,14 @@ async function run(enabled, warmup=false) {
       if(enabled && (t+1)%40===0) await box.flush();
     }
   }
+  // Advance the synthetic clock through the paced backlog, preserving every batch.
+  if (enabled) for (let i=0;i<64;i++) {
+    const queued=users.filter(user=>user?.queued());
+    if (!queued.length) break;
+    now+=10001;
+    for (const user of queued) await user.box.flush();
+  }
+  if (users.some(user=>user?.queued())) throw Error("undrained synthetic evidence");
   const elapsed=process.cpuUsage(cpu);
   if(!warmup) console.log({enabled,users:users.length,active,seconds,bytes,events,batches:batches.length,
     cpuMs:(elapsed.system+elapsed.user)/1000,heapDelta:process.memoryUsage().heapUsed-heap,
