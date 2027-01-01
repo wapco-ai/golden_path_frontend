@@ -2403,3 +2403,60 @@ test('a post-turn gate continuation spends one stride with its current ordered g
     } else assert.equal(output,null,mode);
   }
 });
+
+test('a measured ordered opening advances the guide in the same update as the door', () => {
+  const seam = 10.15;
+  const shape = [[0,.24],[40,.24]];
+  const gate = {type:'stepPassDoor',segmentId:1,floor:0,doorId:40,accessId:70,fromAreaId:1,toAreaId:2,
+    routeM:seam/40,coord:{lon:lng,lat:point(seam).lat}};
+  const rooms = [[-3,seam],[seam,45]].map(([lo,hi],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]}));
+  const grant = {...gate,point:line([[seam,0]])[0],
+    opening:{accessId:70,provenance:'measured_verified',endpoints:line([[seam,-.13],[seam,.13]])}};
+  for (const mode of ['open','revoked','reverse','wrong-floor','outside-opening']) {
+    const grants = mode==='revoked' ? [] : mode==='reverse' ? [{...grant,fromAreaId:2,toAreaId:1}] : [grant];
+    const ground = normalizeWalkableAreas({floor:mode==='wrong-floor'?1:0,areas:rooms,doors:grants});
+    const t = walk(v19,shape,route,ground,[gate]);
+    const offset = mode==='outside-opening' ? .24 : 0;
+    for (let i=1;i<=14;i++) t.step(i*.7,offset);
+    const prior = t.tracker.along;
+    const result = t.step(10.5,offset);
+    assert.equal(t.tracker.passedDoors,mode==='open'?1:0,mode);
+    assert.equal(result.drReroute,undefined,mode);
+    assert.equal(result.arrived,false,mode);
+    if (mode==='open') {
+      assert.ok(t.tracker.along > seam && t.tracker.along-prior <= .7+STRIDE_MARGIN_M,mode);
+      assert.ok(north(t.tracker.display.geo)>seam,mode);
+      t.wait(0);
+      assert.equal(t.tracker.passedDoors,1);
+    } else assert.ok(t.tracker.along<seam,mode);
+  }
+});
+
+test('guarded post-turn continuation requires fresh raw corroboration and the same live opening', () => {
+  const seam = 10.1;
+  const gate = {type:'stepPassDoor',segmentId:1,floor:0,doorId:40,accessId:70,fromAreaId:1,toAreaId:2,
+    routeM:seam/40,coord:{lon:lng,lat:point(seam).lat}};
+  const rooms = [[-3,seam],[seam,45]].map(([lo,hi],i)=>({type:'Polygon',areaId:i+1,
+    coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]}));
+  const grant = {...gate,point:line([[seam]])[0]};
+  const snapshot = normalizeWalkableAreas({floor:0,areas:rooms,doors:[grant]});
+  const key = JSON.stringify([1,0,40,70,1,2,gate.routeM,lng,point(seam).lat]);
+  for (const mode of ['verified','translation-only','new-snapshot','stale','different-course']) {
+    const t = walk(v19,[[0],[40]],route,snapshot,[gate]);
+    for(let i=1;i<=14;i++) t.step(i*.7);
+    const raw = {...point(10.5,.48),timestamp:108400,heading:0,accuracy:13,trusted:true};
+    Object.assign(t.tracker,{unmatchedDr:raw,turnDoorGuard:key,stall:{turnDoor:true,
+      turnEntry:mode==='translation-only'?null:{areas:mode==='new-snapshot'?withDoorGrants(snapshot,0,[grant]):snapshot,point:raw}}});
+    const result = t.step(11.2,.48,mode==='different-course'?90:0,null,mode==='stale'?6000:600);
+    assert.equal(t.tracker.passedDoors,mode==='verified'?1:0,mode);
+    assert.equal(result.drReroute,undefined,mode);
+    assert.equal(result.arrived,false,mode);
+    if (mode==='verified') {
+      assert.ok(t.tracker.along > seam && t.tracker.along-9.8 <= .7+STRIDE_MARGIN_M);
+      assert.equal(result.preserveDr,true);
+      t.wait(0);
+      assert.equal(t.tracker.passedDoors,1);
+    }
+  }
+});

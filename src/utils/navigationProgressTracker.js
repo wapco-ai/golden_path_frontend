@@ -811,23 +811,33 @@ export class NavigationProgressTracker {
       if (this.drDeparture?.corroborated) this.drDeparture = null;
       traceNavigation('dr.departureBlocked',{reason:'constraint-or-gps-recovery',routeConstrained:dr?.routeConstrained,correction:this.geometryCorrection,recoveryAt:this.walkRecovery?.timestamp,departureAt:this.walkDeparture?.timestamp});
     }
-    if (!accepted) return unchanged;
+    if (!accepted && !dr.corroboratedTurn) return unchanged;
 
-    if (accepted.reverse) {
+    if (accepted?.reverse) {
       if (!this.withinLocalLeg(walkableAreas,accepted.reverse)) return unchanged;
       if (Array.isArray(walkableAreas) && (!legalRouteInterval(coordinates, this.along, accepted.reverse.alongDistanceM, walkableAreas, doors)
         || !canDisplayWalkableSnap(dr, accepted.reverse.geo, walkableAreas))) return unchanged;
       return this.backtrack(accepted.reverse, steps, currentStep, coordinates);
     }
-    const projection = accepted.turn ?? projectPointOnRoute([dr.lng, dr.lat], coordinates, {
+    const projection = accepted?.turn ?? projectPointOnRoute([dr.lng, dr.lat], coordinates, {
       minAlong: Math.max(0, this.along - policy.route_window_m),
-      maxAlong: this.along + policy.route_window_m + accepted.meters,
+      maxAlong: this.along + policy.route_window_m + (accepted?.meters ?? stepBudget),
       clipToWindow: true
     });
-    if (!projection || !this.withinLocalLeg(walkableAreas,projection) || projection.lateralDistanceM > policy.reroute_distance_m
+    // A fresh measured crossing can certify the pending opening for this
+    // same projected stride, before the outer update consumes the grant.
+    const nextGate = this.routeDoors?.[this.passedDoors + 1];
+    const strideBudget = stepBudget + STRIDE_MARGIN_M;
+    const throughOpening = dr.orderedOpening && this.pendingDoor && this.liveDoor && projection
+      && (!nextGate || projection.alongDistanceM < nextGate.routeM * total)
+      && projection.alongDistanceM <= this.along + strideBudget
+      && projection.alongDistanceM > this.along + MIN_FORWARD_M
+      && projection.lateralDistanceM <= strideBudget
+      && !ambiguousRejoin(projection,policy.route_window_m);
+    if ((!accepted && !throughOpening) || !projection || !this.withinLocalLeg(walkableAreas,projection) || projection.lateralDistanceM > policy.reroute_distance_m
       || headingDifference(dr.heading, projection.heading) > policy.heading_tolerance_deg
       || projection.alongDistanceM < this.along
-      || (Array.isArray(walkableAreas) && (!legalRouteInterval(coordinates, this.along, projection.alongDistanceM, walkableAreas, this.guideDoors)
+      || (Array.isArray(walkableAreas) && ((!throughOpening && !legalRouteInterval(coordinates, this.along, projection.alongDistanceM, walkableAreas, this.guideDoors))
         || !canDisplayWalkableSnap(dr, projection.geo, walkableAreas)))) {
       this.walkDrAt = null;
       this.walkIssue = 'waiting';
@@ -1392,12 +1402,21 @@ export class NavigationProgressTracker {
     // Replaying a displacement at a corrected entrance can manufacture a
     // crossing. A real fix or a new observation at the marker can resume it.
     const guarded = this.turnDoorGuard && this.pendingDoor && this.turnDoorGuard===doorIdentity(this.pendingDoor);
+    const turnEntry = this.stall?.turnEntry;
+    // A translated stride is insufficient on its own. The immediately
+    // preceding raw step must have crossed the expected rooms at this turn.
+    const corroboratedTurn = guarded && relative && result?.orderedOpening && this.liveDoor
+      && turnEntry?.areas === areas && turnEntry.point === last
+      && point.trusted && !point.bridged && point.timestamp > last.timestamp
+      && isFresh(last.timestamp,this.observationNow,policy.heading_max_age_ms)
+      && headingDifference(last.heading,point.heading) <= options.heading_stability_deg
+      && legalWalkableConnection(last,point,areas);
     if (guarded && result && (relative || result.corrected)
-      && crossedDoor(previous,result.geo,this.pendingDoor,areas)) {
+      && crossedDoor(previous,result.geo,this.pendingDoor,areas) && !corroboratedTurn) {
       traceNavigation('dr.gate',{reason:'unverified-turn-crossing',accessId:this.pendingDoor.accessId});
       result=null;
     }
-    const continuingTurn = guarded && relative && this.stall?.turnDoor;
+    const continuingTurn = guarded && !corroboratedTurn && relative && this.stall?.turnDoor;
     const blocked = continuingTurn || !result || result.wallSlide || (this.stall?.plan && !result.crossing);
     const at = point.timestamp;
     const early = !blocked && relative && this.liveDoor && !result.corrected && !result.crossing
@@ -1477,6 +1496,17 @@ export class NavigationProgressTracker {
         if (approach) {
           run.turnDoor=true;
           this.turnDoorGuard=doorIdentity(this.pendingDoor);
+          // This is corroboration only. The next stride still has to pass
+          // the exact live opening check before it can spend the grant.
+          const priorRaw = this.routeSequence?.point;
+          const priorProjection = priorRaw && projectPointOnRoute([priorRaw.lng,priorRaw.lat],coordinates);
+          if (approach.ready && priorRaw?.trusted && !priorRaw.bridged && priorRaw.timestamp < at
+            && isFresh(priorRaw.timestamp,this.observationNow,policy.heading_max_age_ms)
+            && gap(priorRaw,point) <= budget && measured.lateralDistanceM <= budget
+            && priorProjection && priorProjection.lateralDistanceM <= budget
+            && !ambiguousRejoin(priorProjection,policy.route_window_m)
+            && crossedDoor(priorRaw,point,this.pendingDoor,areas)
+            && !liveCrossingGrant(priorRaw,point,areas,budget)) run.turnEntry = {areas,point};
           this.along=approach.along;
           this.routeM=this.along/measured.totalDistanceM;
           result={geo:approach.geo,corrected:true,matchedStride:true,rejoining:true};
@@ -1563,7 +1593,11 @@ export class NavigationProgressTracker {
         return null;
       }
     }
-    const estimate = { ...point, ...result.geo, orderedStride:result.orderedStride, routePasses:result.routePasses, guideProjection:result.guideProjection, catchUp:result.catchUp, rejoining:result.rejoining, approach: result.approach, wallSlide: result.wallSlide === true,
+    const [guideStation] = result.orderedOpening && (!relative || corroboratedTurn)
+      ? sliceLineByDistance(coordinates,this.along,this.along) : [];
+    const orderedOpening = guideStation && hasLiveFloor(areas,this.observationFloor) && legalWalkableConnection(previous,
+      {lng:guideStation[0],lat:guideStation[1]},areas);
+    const estimate = { ...point, ...result.geo, orderedOpening, corroboratedTurn:orderedOpening && corroboratedTurn, orderedStride:result.orderedStride, routePasses:result.routePasses, guideProjection:result.guideProjection, catchUp:result.catchUp, rejoining:result.rejoining, approach: result.approach, wallSlide: result.wallSlide === true,
       routeConstrained: areas === null, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
     this.drGeometryPosition = this.geometrySample = estimate;
     // Keep a legal corrected marker even before direction samples qualify to

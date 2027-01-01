@@ -619,7 +619,7 @@ export function constrainWalkingDr({raw, previous, areas, coordinates, along, me
       const {doorId,accessId}=pending;
       // A measured crossing of this exact opening can consume its route
       // grant. Accumulated uncertainty still gates detached reroute origins.
-      return decision('ordered-opening',{geo:toGeo(target),corrected:false,crossing:{doorId,accessId}});
+      return decision('ordered-opening',{geo:toGeo(target),corrected:false,orderedOpening:true,crossing:{doorId,accessId}});
     }
   }
   if (crossing) {
