@@ -26,6 +26,7 @@ import Feedbacks from './Feedbacks';
 import Admins from './Admins';
 import Usersigned from './Usersigned';
 import Userlogs from './Userlogs';
+const DiagnosticTrips = import.meta.env.VITE_TRIP_DIAGNOSTICS === 'true' ? React.lazy(() => import('./DiagnosticTrips')) : null;
 import ActivityLogs from './ActivityLogs';
 import Marks from './Marks';
 import SortableTableHeader from './SortableTableHeader';
@@ -50,7 +51,7 @@ import {
 import { ADMIN_ACCESS_TOKEN_KEY, getAdminSessionVersion, useAdminAuthStore } from '../auth/admin/adminAuthStore';
 import { changeAdminPassword, uploadAdminAvatar, deleteAdminAvatar } from '../services/adminAuthService';
 import { resolveAvatarUrl } from '../services/userProfileMapper';
-import { ACTIVITY_LOG_VIEW, canOpenAdminView, hasAdminRole, REPORT_VIEWS, FACILITY_VIEWS } from '../auth/admin/adminAccess';
+import { TRIP_REPORT, ACTIVITY_LOG_VIEW, canOpenAdminView, hasAdminRole, REPORT_VIEWS, FACILITY_VIEWS } from '../auth/admin/adminAccess';
 import { initHaramVectorLayers } from '../utils/initVectorLayers';
 import { ADMIN_MAP_MAX_ZOOM, adminMapAssetRequest } from '../services/legacyMapStyles';
 import {
@@ -4204,6 +4205,7 @@ const Amain = () => {
   };
 
   const getPageTitle = () => {
+    if (currentReportView === TRIP_REPORT) return { title: TRIP_REPORT, description: '' };
     if (currentReportView === ACTIVITY_LOG_VIEW) {
       return { title: ACTIVITY_LOG_VIEW, description: '' };
     }
@@ -11170,6 +11172,15 @@ const Amain = () => {
                     <div className="submenu-branch"></div>
                     <span>لاگ های مسیریابی کاربران</span>
                   </div>
+                  {DiagnosticTrips && canOpenView(TRIP_REPORT) && (
+                    <button type="button"
+                      className={`submenu-item activity-submenu-item ${currentReportView === TRIP_REPORT ? 'active' : ''}`}
+                      aria-current={currentReportView === TRIP_REPORT ? 'page' : undefined}
+                      onClick={() => handleSubmenuClick(TRIP_REPORT)}>
+                      <span className="submenu-branch" aria-hidden="true"></span>
+                      <span>{TRIP_REPORT}</span>
+                    </button>
+                  )}
                   {canOpenView(ACTIVITY_LOG_VIEW) && (
                     <button type="button"
                       className={`submenu-item activity-submenu-item ${currentReportView === ACTIVITY_LOG_VIEW ? 'active' : ''}`}
@@ -12269,6 +12280,8 @@ const Amain = () => {
             <Usersigned />
           ) : currentReportView === 'لاگ های مسیریابی کاربران' ? (
             <Userlogs />
+          ) : currentReportView === TRIP_REPORT ? (
+            DiagnosticTrips && canOpenView(TRIP_REPORT) && <React.Suspense fallback="در حال دریافت…"><DiagnosticTrips /></React.Suspense>
           ) : currentReportView === ACTIVITY_LOG_VIEW ? (
             canOpenView(ACTIVITY_LOG_VIEW) && <ActivityLogs />
           ) : currentReportView === 'دیدگاه ها' ? (
@@ -13496,6 +13509,7 @@ const Amain = () => {
             currentReportView !== 'مدیریت نقاط راهنما' &&
             currentReportView !== 'کاربران ثبت نام کرده' &&
             currentReportView !== 'لاگ های مسیریابی کاربران' &&
+            currentReportView !== TRIP_REPORT &&
             currentReportView !== ACTIVITY_LOG_VIEW &&
             activeMenu !== 'mapmanage' && (
               <div className="users-section">

@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import DatePicker from 'react-multi-date-picker';
+import persian from 'react-date-object/calendars/persian';
+import persianFa from 'react-date-object/locales/persian_fa';
+import { buildIsoFromJalaliDateTime, convertIsoToJalaliDateTime } from './restrictionDates';
 import http from '../api/http';
 import './DiagnosticTrips.css';
 
-const time = at => new Date(at).toLocaleString('fa-IR',{hour12:false});
+const time = at => new Date(at).toLocaleString('fa-IR',{hourCycle:'h23',timeZone:'Asia/Tehran'});
 const reasonTitle = {
   'competing-route-legs':'چند شاخهٔ محتمل مسیر',
   'awaiting-outward-motion':'در انتظار حرکت رو به بیرون',
@@ -80,38 +84,85 @@ function Replay({rows,at,more,load}) {
   </div>;
 }
 
+const dayMs = 86400000;
+function recent(now = Date.now()) {
+  return {from:convertIsoToJalaliDateTime(now-dayMs), until:convertIsoToJalaliDateTime(now)};
+}
+
+function TehranField({label, value, change}) {
+  const {year,month,day}=value.date;
+  return <div className="dt-date">
+    <span>{label}</span>
+    <DatePicker calendar={persian} locale={persianFa} format="YYYY/MM/DD" editable={false}
+      value={[year,month,day].map(n=>String(n).padStart(2,'0')).join('/')}
+      onChange={d=>d && change({...value,date:{year:d.year,month:d.month.number,day:d.day}})} />
+    <input aria-label={'ساعت '+label} type="time" value={value.time} onChange={e=>change({...value,time:e.target.value})}/>
+  </div>;
+}
+
 export default function DiagnosticTrips(){
   const [trips,setTrips]=useState([]),[rows,setRows]=useState([]),[more,setMore]=useState(false);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[at,setAt]=useState();
+  const [range,setRange]=useState(()=>recent());
+  const [query,setQuery]=useState({page:0});
+  const [copied,setCopied]=useState('');
   const request=useRef();
+  function search(params, dates) {
+    const filters={...params,list:true,page:0};
+    if(!filters.trip){
+      const from=Date.parse(buildIsoFromJalaliDateTime(dates.from.date,dates.from.time));
+      const until=Date.parse(buildIsoFromJalaliDateTime(dates.until.date,dates.until.time))+60000;
+      if(!(from<until && until-from<=15*dayMs)){
+        setError('بازهٔ معتبر تا ۱۵ روز انتخاب کنید.');
+        return;
+      }
+      Object.assign(filters,{from,until});
+    }
+    lookup(filters);
+  }
+  async function copy(id){
+    try { await navigator.clipboard.writeText(id); setCopied(id); }
+    catch { setError('برای کپی، کد سفر را انتخاب کنید.'); }
+  }
   async function lookup(filters={},append=false){
     request.current?.abort();
     const ctl=request.current=new AbortController();
     setBusy(true);setError('');
     if(!append)setRows([]);
-    if(filters.list){setTrips([]);setAt(filters.at);}
+    if(filters.list){setTrips([]);setQuery(filters);setAt(filters.from);setCopied('');}
     try{
       const {data}=await http.post('/api/v1/diagnostics/lookup',filters,{signal:ctl.signal});
       if(ctl.signal.aborted)return;
       if(filters.list)setTrips(data);
       else {setRows(prev=>append?prev.concat(data):data);setMore(data.length===100);}
-    }catch{
-      if(!ctl.signal.aborted){setRows([]);setTrips([]);setError('دسترسی یا دریافت اطلاعات ممکن نیست.');}
+    }catch(err){
+      if(!ctl.signal.aborted){
+        setRows([]);setTrips([]);
+        setError(({401:'دوباره وارد پنل شوید.',403:'برای مشاهدهٔ سفرها، مجوز گزارش و دسترسی اپراتور لازم است.',422:'کد سفر، شناسهٔ تستر یا بازهٔ زمانی را بررسی کنید.',429:'کمی صبر کنید و دوباره جست‌وجو کنید.'})[err.response?.status] || 'دریافت سفرها ممکن نیست.');
+      }
     }finally{if(!ctl.signal.aborted)setBusy(false);}
   }
-  useEffect(()=>{lookup({list:true});return ()=>request.current?.abort();},[]);
+  useEffect(()=>{search({},range);return ()=>request.current?.abort();},[]);
   return <div className="dt" dir="rtl">
     <h2>بررسی سفرهای آزمایشی</h2>
-    <p>برای پیگیری گزارش، کد سفر یا شناسهٔ مستعار تستر و زمان محلی را وارد کنید. بازهٔ جست‌وجو ۳۰ دقیقه قبل و بعد است.</p>
+    <p>سفرهای اخیر به وقت تهران · برای جست‌وجوی مستقیم، کد سفر را بدون محدودیت بازه وارد کنید.</p>
     <form className="dt-row" onSubmit={ev=>{
       ev.preventDefault();
-      const params=Object.fromEntries([...new FormData(ev.currentTarget)].filter(([,v])=>v));
-      if(params.at)params.at=new Date(params.at).getTime();
-      lookup({...params,list:true});
+      const params=Object.fromEntries([...new FormData(ev.currentTarget)].filter(([k,v])=>k && v));
+      search(params,range);
     }}>
+      <div className="dt-row dt-period">
+        <TehranField label="از" value={range.from} change={from=>setRange({...range,from})}/>
+        <TehranField label="تا" value={range.until} change={until=>setRange({...range,until})}/>
+        <button type="button" onClick={e=>{
+          const dates=recent();
+          e.currentTarget.form.reset();
+          setRange(dates);
+          search({},dates);
+        }}>۲۴ ساعت اخیر</button>
+      </div>
       <input name="trip" placeholder="کد سفر" dir="ltr"/>
       <input name="tester" placeholder="شناسه مستعار تستر" dir="ltr"/>
-      <input name="at" aria-label="زمان گزارش" type="datetime-local"/>
       <input name="version" placeholder="نسخه FE یا BE" dir="ltr"/>
       <select name="status" aria-label="وضعیت"><option value="">همهٔ وضعیت‌ها</option><option value="incident">نیازمند بررسی</option><option value="arrived">رسیدن تأیید شد</option><option value="ended">پایان بدون تأیید</option><option value="open">بدون پایان ثبت‌شده</option></select>
       <button disabled={busy}>جست‌وجو</button>
@@ -119,11 +170,22 @@ export default function DiagnosticTrips(){
     {error && <p role="alert">{error}</p>}
     {busy && <p>در حال دریافت…</p>}
     {!busy&&!error&&!trips.length&&<p>سفری یافت نشد.</p>}
-    {!!trips.length&&<><p>حداکثر ۱۰۰ سفر اخیر · شناسه سفر و تستر / زمان / نسخه / وضعیت / رخداد قابل بررسی</p>
-      <div className="dt-list">{trips.map(t=><button key={t.tester+t.trip} onClick={()=>lookup({trip:t.trip,tester:t.tester})}>
-        <span><bdi>{t.trip}</bdi><br/><small><bdi>{t.tester}</bdi></small></span><span>{time(t.first_ms)}</span>
-        <bdi>{t.frontend.slice(0,7)} / {t.capture_backend.slice(0,7)}</bdi><span>{t.arrived?'رسیدن تأیید شد':t.ended?'پایان بدون تأیید':'بدون پایان ثبت‌شده'}</span><strong>{t.incidents}</strong>
-      </button>)}</div></>}
+    {(!!trips.length || query.page>0) && <>
+      <div className="dt-row dt-pages">
+        <span>صفحهٔ {(query.page+1).toLocaleString('fa-IR')}</span>
+        <button disabled={busy || !query.page} onClick={()=>lookup({...query,page:query.page-1})}>قبلی</button>
+        <button disabled={busy || trips.length<=25 || query.page>=999} onClick={()=>lookup({...query,page:query.page+1})}>بعدی</button>
+      </div>
+      <div className="dt-list">{trips.slice(0,25).map(t=><div className="dt-entry" key={[t.tester,t.trip,t.frontend,t.capture_backend].join(':')}>
+        <button aria-current={rows[0]?.trip===t.trip && rows[0]?.tester===t.tester} onClick={()=>lookup({trip:t.trip,tester:t.tester})}>
+          <span>سفر <bdi>{t.trip}</bdi><br/><small>تستر <bdi>{t.tester}</bdi></small></span>
+          <span>{time(t.first_ms)}<br/><bdi>FE {t.frontend.slice(0,7)} · BE {t.capture_backend.slice(0,7)}</bdi></span>
+          <span>{t.arrived?'رسیدن تأیید شد':t.ended?'پایان بدون تأیید':'بدون پایان ثبت‌شده'}<br/>
+            {t.incidents>0 && <strong>{reasonTitle[t.last_reason]||t.last_reason||'نیازمند بررسی'} · {t.incidents}</strong>}</span>
+        </button>
+        <button className="dt-copy" onClick={()=>copy(t.trip)}>{copied===t.trip?'کپی شد':'کپی کد سفر'}</button>
+      </div>)}</div>
+    </>}
     {!!rows.length&&<Replay rows={rows} at={at} more={more} load={()=>lookup({trip:rows[0].trip,tester:rows[0].tester,after:rows.at(-1).seq},true)}/>}
   </div>;
 }

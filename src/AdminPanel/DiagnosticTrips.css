@@ -15,3 +15,19 @@
 .dt .dt-replay{margin-top:18px;border-top:1px solid #dae6e8;padding-top:8px}
 .dt input[type=range]{flex:1;accent-color:#007665}
 .dt bdi{overflow-wrap:anywhere}
+
+.dt{width:100%;box-sizing:border-box}
+.dt-period{width:100%}
+.dt-date,.dt-entry,.dt-pages{display:flex;align-items:center;gap:8px}
+.dt-date input{width:108px;text-align:center}
+.dt-pages{margin:12px 0}
+.dt button:disabled{opacity:.55;cursor:default}
+.dt-entry{line-height:1.8}
+.dt-entry small{color:#506272}
+.dt-list .dt-copy{width:auto;white-space:nowrap;color:#065c55}
+.dt-list:only-child,.dt-list:not(:has([aria-current=true])){max-height:42vh}
+.dt-date .rmdp-wrapper button{background:inherit;color:inherit;padding:0;border:0}
+.dt-date .rmdp-wrapper svg{width:auto;height:auto;margin:0;background:none}
+@media(max-width:700px){.dt-entry{display:block}.dt-date{flex-wrap:wrap}.dt{padding:12px}}
+.dt-date input[type=time]{width:135px;direction:ltr}
+.dt-row input[name=trip],.dt-row input[name=tester]{width:clamp(185px,19vw,310px)}
