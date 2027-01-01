@@ -2,6 +2,50 @@ import { observeNavigation } from '../utils/navigationTrace.js';
 import appConfig from '../config/appConfig.js';
 import { useUserAuthStore } from '../auth/user/userAuthStore.js';
 
+const deviceKey = 'gp-trip-device';
+let watching = false;
+
+// Cleanup is bundled with the app so a signed-out, offline restart does not
+// need a recorder import, enrollment, or even an active navigation screen.
+function purgeDevice(tester) {
+  try {
+    const open = indexedDB.open('gp-trip-evidence',1);
+    open.onupgradeneeded = () => open.transaction.abort(); // Do not create a missing queue.
+    open.onsuccess = () => {
+      const conn = open.result;
+      try {
+        const tx = conn.transaction('pending','readwrite');
+        const read = tx.objectStore('pending').openCursor();
+        read.onsuccess = () => {
+          const cursor = read.result;
+          if (!cursor) return;
+          const row = cursor.value;
+          if (!(row.expires > Date.now()) || (tester && row.tester === tester)) cursor.delete();
+          cursor.continue();
+        };
+      } catch { /* Missing or incompatible local queue. */ } finally { conn.close(); }
+    };
+  } catch { /* Browser storage is optional. */ }
+}
+
+export function watchPreviousDevice() {
+  try {
+    if (watching || localStorage.getItem(deviceKey) !== '1') return;
+    watching = true;
+    purgeDevice();
+    setInterval(() => purgeDevice(), 60000);
+    useUserAuthStore.subscribe((next, previous) => {
+      const id = previous.user?.id;
+      if (id && (!next.accessToken || id !== next.user?.id)) {
+        try {
+          const saved = JSON.parse(localStorage.getItem('gp-trip-membership-' + id) || 'null');
+          purgeDevice(saved?.tester);
+        } catch { /* Never delay logout. */ }
+      }
+    });
+  } catch { /* No device marker or storage disabled. */ }
+}
+
 // Statically bundled in the internal build. No recorder import before approval.
 // Only a previous participant needs local cleanup or pending deletion recovery.
 export function install(frontend) {
@@ -43,16 +87,10 @@ export function install(frontend) {
   // Persist intent before network I/O. Old responses cannot clear a new membership.
   async function recover(owner = identity()) {
     try {
-      if (!current(owner)) {
-        if (store) await local();
-        return false;
-      }
+      if (!current(owner)) return false;
       const saved = membership(owner);
       if (!saved) return false;
-      if (!saved.pending) {
-        await local(saved.tester);
-        return false;
-      }
+      if (!saved.pending) return false;
       if (retrying === saved.tester) return false;
       retrying = saved.tester;
       try {
@@ -137,8 +175,10 @@ export function install(frontend) {
         if (!tester || !grant || !(expires > Date.now())) return false;
         const [{ recorder }, { outbox, storage }] = await Promise.all([import('./capture.js'), import('./outbox.js')]);
         if (current(owner) !== token || generation !== attempt || membership(owner)?.pending) return false;
+        localStorage.setItem(deviceKey,'1');
         save(owner,{tester});
         store ??= storage();
+        watchPreviousDevice();
         const box = outbox({ tester, frontend, captureBackend:backend, change:store,
           send:(action,data) => post(owner,action,data,grant),
           stop:() => { if (session?.box === box) stop(); } });

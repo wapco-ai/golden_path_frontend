@@ -973,3 +973,45 @@ test('tester offline withdrawal survives reload and never retries under another 
   expect(calls.at(-1).action).toBe('withdraw');
   await expect.poll(()=>page.evaluate(()=>localStorage.getItem('gp-trip-membership-42'))).toBe(null);
 });
+
+test('previous tester device purges expired evidence signed out and removes only the departing account on logout',async({page})=>{
+  const requests=[];
+  page.on('request',req=>{
+    if (/\/diagnostics\/(capture|outbox|schema)\.js|\/api\/v1\/diagnostics\//.test(req.url())) requests.push(req.url());
+  });
+  await setup(page,'map-map',true);
+  await page.goto('/#/');
+  const read=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open('gp-trip-evidence',1);
+    req.onerror=reject;
+    req.onsuccess=()=>{
+      const check=req.result.transaction('pending').objectStore('pending').getAllKeys();
+      check.onsuccess=()=>{req.result.close(); resolve(check.result);};
+    };
+  }));
+  expect(await page.evaluate(async()=> (await indexedDB.databases()).some(x=>x.name==='gp-trip-evidence'))).toBe(false);
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    localStorage.setItem('gp-trip-device','1');
+    localStorage.setItem('gp-trip-membership-42',JSON.stringify({tester:'first'}));
+    const req=indexedDB.open('gp-trip-evidence',1);
+    req.onerror=reject;
+    req.onupgradeneeded=()=>req.result.createObjectStore('pending',{keyPath:'id'});
+    req.onsuccess=()=>{
+      const tx=req.result.transaction('pending','readwrite');
+      const store=tx.objectStore('pending');
+      store.put({tester:'first',id:'expired',expires:Date.now()-1});
+      store.put({tester:'first',id:'fresh',expires:Date.now()+600000});
+      store.put({tester:'other',id:'other',expires:Date.now()+600000});
+      tx.oncomplete=()=>{req.result.close(); resolve();};
+    };
+  }));
+  await page.reload();
+  await expect.poll(read).toEqual(['fresh','other']);
+  await page.evaluate(async()=>{
+    const {useUserAuthStore}=await import('/src/auth/user/userAuthStore.js');
+    useUserAuthStore.getState().setSession({user:{id:42},accessToken:'synthetic'});
+    useUserAuthStore.getState().clearSession();
+  });
+  await expect.poll(read).toEqual(['other']);
+  expect(requests).toEqual([]);
+});

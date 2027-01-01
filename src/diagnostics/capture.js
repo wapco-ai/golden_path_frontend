@@ -1,3 +1,4 @@
+import { haversineMeters } from '../utils/routeSegments.js';
 import { kinds, reasons, steps } from './schema.js';
 
 const number = (v, min = -1e6, max = 2147483647) =>
@@ -95,6 +96,23 @@ export function snapshot(route, routeSteps, currentFloor, routeBuild = 'unknown'
   }) };
 }
 
+// routeM measures distance on the original walk segment, not vertex count.
+// Keep synchronous work bounded. For oversized or unknown geometry preserve
+// the authoritative step point without inventing a surrounding polyline.
+function neighboringVertices(line, fraction) {
+  if (!line.length || line.length > 4096 || number(fraction,0,1) == null) return { points:[] };
+  const distance = new Float64Array(line.length);
+  for (let i=1;i<line.length;i++) {
+    distance[i] = distance[i-1] + haversineMeters(line[i-1],line[i]);
+  }
+  const target = distance.at(-1) * fraction;
+  const end = distance.findIndex(m => m >= target);
+  if (end < 0) return { points:[] };
+  const offset = Math.max(0, Math.min(end-6, line.length-12));
+  const points = line.slice(offset,offset+12).map(p=>point(p[0],p[1])).filter(Boolean);
+  return { offset, points };
+}
+
 function routeWindow(ctx, event) {
   const index = event.step ?? ctx.step;
   const item = ctx.steps[index];
@@ -105,9 +123,11 @@ function routeWindow(ctx, event) {
   const part = parts.length === 1 ? parts[0] : parts[id]?.id === id ? parts[id]
     : parts.slice(0,256).find(p => p.id === id);
   const line = part?.kind && part.kind !== 'walk' ? [] : part?.geometry?.coordinates ?? [];
-  const offset = Math.max(0,Math.floor(Math.min(1,event.routeM ?? s.routeM ?? 0)*line.length)-6);
-  const points = line.slice(offset,offset+12).map(p=>point(p[0],p[1])).filter(Boolean);
-  return { ...identifiers(s), type:type(s), toFloor:floor(s.toFloor), index:number(index), point:geo(s.coord), offset, points };
+  const sameSegment = id == null || s.segmentId == null || s.segmentId === id;
+  const fraction = event.routeM ?? (sameSegment ? s.routeM : undefined);
+  const window = neighboringVertices(line, fraction);
+  return { ...identifiers(s), segment:number(id), routeM:number(fraction), type:type(s),
+    toFloor:floor(s.toFloor), index:number(index), point:geo(s.coord), ...window };
 }
 
 const sparse = new Set(['gps.sample','marker.frame','sensor.event','walking.decision','geometry.step','geometryCorrection']);

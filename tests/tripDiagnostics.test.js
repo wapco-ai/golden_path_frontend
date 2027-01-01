@@ -143,3 +143,29 @@ test('late response after purge cannot restore pending rows or start another upl
   assert.equal(calls,1);
   assert.equal(rows.length,0);
 });
+
+test('unequal spacing after transfer uses distance along the original floor segment',()=>{
+  const dense = Array.from({length:690},(_,i)=>[50+i*.000001,0]);
+  const sparse = Array.from({length:10},(_,i)=>[50+(i+1)*.01,0]);
+  const route={properties:{segments:[
+    {kind:'stairs',id:0,fromFloor:0,toFloor:1},
+    {kind:'walk',floor:1,id:1,geometry:{coordinates:[...dense,...sparse]}},
+  ]}};
+  const steps=Array.from({length:201},()=>({type:'stepPassDoor',segmentId:1,doorId:21,floor:1,
+    routeM:.9,coord:{lon:50.09,lat:0}}));
+  const events=[];
+  const log=recorder(e=>events.push(e));
+  log('route',[route,steps,1]);
+  log('trip.step',{route,steps,step:199,floor:1});
+  log('door.rejected',{reason:'missing-directional-grant',doorId:21});
+  assert.equal(events[0].segments[0].transfer,true);
+  assert.equal(events[0].segments[0].toFloor,1);
+  assert.equal(events[0].truncated,true);
+  const win=events[1].window;
+  assert.equal(win.index,199);
+  assert.equal(win.segment,1);
+  assert.equal(win.floor,1);
+  assert.equal(win.offset,688);
+  assert.deepEqual(win.points[698-win.offset],[50.09,0]);
+  assert.deepEqual(win.point,[50.09,0]);
+});
