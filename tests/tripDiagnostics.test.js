@@ -36,7 +36,7 @@ test('only explicit coordinates, numeric context and enum values cross the bound
   assert.equal(JSON.stringify(route).includes('private'),false);
 });
 
-test('bounded sparse samples, incident history, follow-up, route revisions and ordered decisions', () => {
+test('bounded sparse samples, incident history, follow-up, route revisions and ordered decisions', async () => {
   let time=0;
   const events=[];
   const log=recorder(e=>events.push(e),()=>time);
@@ -44,6 +44,8 @@ test('bounded sparse samples, incident history, follow-up, route revisions and o
   for (;time<70000;time+=100) log('marker.frame',{});
   assert.equal(events.length,19);
   log('door.rejected',{reason:'missing-directional-grant',doorId:21});
+  assert.equal(events.length,20);
+  await new Promise(resolve=>setTimeout(resolve,50));
   assert.equal(events.filter(e=>e.mono===1000).length,0);
   assert.equal(events.filter(e=>e.mono===11000).length,1);
   for (;time<140000;time+=1000) log('marker.frame',{});
@@ -76,4 +78,68 @@ test('offline retry uses identical IDs, batches, bounded eviction and TTL',async
   await box.flush();
   assert.equal(rows.length,0);
   await box.close(true);
+});
+
+test('late gate keeps indexed route context, transfer and live revision evidence', () => {
+  const segments = Array.from({length:36},(_,id)=>({
+    id, kind:id===0?'stairs':'walk',floor:id?1:0,toFloor:1,
+    geometry:{coordinates:Array.from({length:700},(_,n)=>[50+n/10000,30])},
+  }));
+  const route={properties:{segments}};
+  const steps=Array.from({length:200},(_,i)=>({type:'stepPassDoor',segmentId:35,doorId:i,floor:1,routeM:.9}));
+  const plan=snapshot(route,steps,0);
+  assert.equal(plan.truncated,true);
+  assert.equal(plan.segments[0].transfer,true);
+  assert.equal(plan.segments[0].toFloor,1);
+  assert.equal(plan.segments.at(-1).index,35);
+  assert.equal(plan.steps.at(-1).index,199);
+  const events=[];
+  const log=recorder(e=>events.push(e));
+  log('trip.step',{route,steps,step:198,floor:1});
+  log('walking.decision',{heading:40,decision:'hold',issue:'geometry',snapshotAge:650,
+    geometrySource:'live',layoutVersion:'a'.repeat(64),accessVersion:'b'.repeat(64),policyVersion:19});
+  log('door.rejected',{doorId:198,reason:'wrong-area-or-access'});
+  assert.equal(events[0].decision,'hold');
+  assert.equal(events[0].accessVersion,'b'.repeat(64));
+  assert.equal(events[0].snapshotAge,650);
+  assert.equal(events[1].window.index,198);
+  assert.equal(events[1].window.segment,35);
+  assert.equal(events[1].window.offset,624);
+  assert.deepEqual(events[1].window.points[0],[50.0624,30]);
+  assert.equal(project('reroute.failed',{status:503}).reason,'http');
+  assert.equal(project('reroute.failed',{aborted:true}).reason,'aborted');
+});
+
+test('prolonged rejection cannot perpetually extend detailed capture or grow the queue',async()=>{
+  let t=0, drops=0;
+  const events=[];
+  const log=recorder(e=>events.push(e),()=>t,()=>drops++);
+  for(;t<180000;t+=100) {
+    log('dr.gate',{reason:'floor-mismatch'});
+    log('marker.frame',{});
+  }
+  assert.ok(drops>1000);
+  assert.ok(events.filter(e=>e.kind==='marker.frame' && e.mono>60000).length<=30);
+  let rows=[];
+  const box=outbox({tester:'a',frontend:'93b2ad9',change:async fn=>rows=fn(rows),send:async()=>{ throw Error('offline'); }});
+  for(let i=0;i<100;i++){
+    box.push('trip',{seq:i+1,at:Date.now(),kind:'route',fixture:'a'.repeat(60000)});
+    await box.flush();
+  }
+  assert.ok(rows.length<=64);
+  assert.ok(JSON.stringify(rows).length<4*1024*1024);
+});
+
+test('late response after purge cannot restore pending rows or start another upload', async()=>{
+  let rows=[], release, calls=0;
+  const box=outbox({tester:'a',frontend:'93b2ad9',change:async fn=>rows=fn(rows),
+    send:()=>{ calls++; return new Promise(resolve=>{ release=resolve; }); }});
+  for(let i=1;i<=90;i++) box.push('trip',{seq:i,at:Date.now(),kind:'marker.frame'});
+  const flight=box.flush();
+  await new Promise(resolve=>setTimeout(resolve,1));
+  await box.close(true);
+  release({ok:true});
+  await flight;
+  assert.equal(calls,1);
+  assert.equal(rows.length,0);
 });

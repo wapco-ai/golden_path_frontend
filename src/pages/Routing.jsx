@@ -1,8 +1,9 @@
 import { beginWalkingTrace, navigationTraceEnabled, signalNavigation, traceNavigation } from '../utils/navigationTrace.js';
 import { walkingSessionFor } from '../services/walkingAccess.js';
-import { createWalkableTrip } from '../services/walkableAreasService.js';
+import { install as installTripDiagnostics } from '../diagnostics/session.js';
+import { createWalkableTrip, accessVersions } from '../services/walkableAreasService.js';
 import { fetchLandmarkPlaces } from '../services/landmarkService.js';
-import { getNavigationPolicy, getNavigationOptions } from '../services/navigationPolicy.js';
+import { getNavigationPolicy, getNavigationOptions, getPolicyVersion } from '../services/navigationPolicy.js';
 import { submitEmergency } from '../services/emergencyService';
 import { emergencyLocation } from '../utils/emergencyLocation.js';
 import { gpsMeasurement, isFresh, validGeo, GPS_OPTIONS } from '../utils/locationQuality.js';
@@ -40,7 +41,7 @@ import { getPointFloor } from '../utils/floors';
 import useLocaleDigits from '../utils/useLocaleDigits';
 import { toast } from 'react-toastify';
 import ttsService from '../services/ttsService';
-import { requestRouting } from '../services/routingService';
+import { getRouteBuild, requestRouting } from '../services/routingService';
 import { RouteRequestOwner } from '../utils/routeRequestOwner.js';
 import { clearQrLocation, resolveScannedQrPoint, readQrPoint } from '../services/qrLocationService';
 import { prepareQrReader } from '../services/qrReader';
@@ -1716,22 +1717,15 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
 
   useEffect(() => {
     if (import.meta.env.VITE_TRIP_DIAGNOSTICS !== 'true') return;
-    let mounted = true;
-    const publish = () => {
-      if (mounted) signalNavigation('trip.context', {
+    try {
+      if (!window.gpTripDiagnostics) installTripDiagnostics(import.meta.env.VITE_DIAGNOSTICS_REVISION);
+      signalNavigation('trip.context', {
         active:isRoutingActive && !isDemoMode && !hasArrived && Boolean(routeGeo),
-        route:routeGeo, steps:routeSteps, paused:isPaused, floor:sessionFloor,
-        gpsEnabled:policy.gps_enabled, qr:origin?.source === 'qr',
+        route:routeGeo, routeBuild:getRouteBuild(routeGeo), steps:routeSteps, paused:isPaused, floor:sessionFloor, step:currentStep,
+        gpsEnabled:policy.gps_enabled, qr:origin?.source === 'qr', policyVersion:getPolicyVersion(),
       });
-    };
-    if (window.gpTripDiagnostics) publish();
-    else import('../diagnostics/session.js').then(({ install }) => {
-      if (!mounted) return;
-      if (!window.gpTripDiagnostics) install(import.meta.env.VITE_DIAGNOSTICS_REVISION);
-      publish();
-    }).catch(() => {});
-    return () => { mounted = false; };
-  }, [isRoutingActive,isDemoMode,hasArrived,routeGeo,routeSteps,isPaused,sessionFloor,policy.gps_enabled,origin?.source]);
+    } catch { /* Optional internal diagnostics cannot block navigation. */ }
+  }, [isRoutingActive,isDemoMode,hasArrived,routeGeo,routeSteps,isPaused,sessionFloor,policy.gps_enabled,origin?.source,currentStep]);
   useEffect(() => () => signalNavigation('trip.context', null), []);
 
   const walkingTripRequired = !hasArrived && Boolean(routeGeo && routeSteps.length)
@@ -1881,6 +1875,7 @@ const RoutingPage = ({ stepPreviewActive = false }) => {
         decision:progress.arrived?'arrival':progress.rerouteFix||progress.drReroute?'reroute':progress.walkingFix?'gps':progress.estimate?'step':'hold',step:currentStep,nextStep:progress.nextStep,stepType:step?.type,segment:step?.segmentId,
         floor:sessionFloor,gpsEnabled:policy.gps_enabled,useDr,measurement,walkingDr,fix,drStep,anchorAt:dr.anchorTimestamp,
         heading:dr.getHeading(now),accuracy:drAccuracy,active:isDrActive,sensor:dr.getStepDiagnostics(),
+        ...accessVersions(walkableAreas), policyVersion:getPolicyVersion(),
         geometrySource:geometry?.live?'live':geometry?.leased?'lease':geometry?'local':'unavailable',snapshotAge:geometry&&now-geometry.at,polygons:walkableAreas?.length??null,
         along:tracker.along,routeM:tracker.routeM,display:tracker.display,position:tracker.snappedGeo,
         routeDistance:tracker.routeDistance,issue:tracker.walkIssue,course:tracker.drCourse,

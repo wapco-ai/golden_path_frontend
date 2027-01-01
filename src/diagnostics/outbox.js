@@ -35,12 +35,17 @@ export function storage() {
   };
 }
 
-export function outbox({ tester, frontend, send, stop, change = storage(), now = Date.now }) {
+export function outbox({ tester, frontend, captureBackend = 'unknown', send, stop, change = storage(), now = Date.now }) {
+  let budget = 4 * 1024 * 1024;
   let pending = [], dropped = 0, busy = false, closed = false, requested = false;
   let attempt = 0, retryAt = 0;
 
   function push(trip, event) {
-    if (closed) return;
+    if (closed || budget <= 0) return;
+    if (event.kind === 'route' && pending.filter(x => x.event.kind === 'route').length >= 4) {
+      pending.splice(pending.findIndex(x => x.event.kind === 'route'),1);
+      dropped++;
+    }
     if (pending.length >= memory) { pending.shift(); dropped++; }
     pending.push({ trip, event });
   }
@@ -63,9 +68,11 @@ export function outbox({ tester, frontend, send, stop, change = storage(), now =
       }
       if (!events.length) continue;
       events.sort((a,b) => a.seq - b.seq);
+      if (size+512 > budget) { dropped += events.length; budget = 0; break; }
+      budget -= size+512;
       const id = crypto.randomUUID();
       rows.push({ id, tester, created: now(), expires: Math.min(...events.map(e => e.at)) + ttl,
-        body: { tester, frontend, trip, events, batch:id, dropped } });
+        body: { tester, frontend, captureBackend, trip, events, batch:id, dropped } });
     }
     return rows;
   }
@@ -117,5 +124,5 @@ export function outbox({ tester, frontend, send, stop, change = storage(), now =
     pending = [];
     if (purge) return change(rows => rows.filter(row => row.tester !== tester));
   }
-  return { push, flush, close };
+  return { push, flush, close, drop:() => { dropped++; } };
 }

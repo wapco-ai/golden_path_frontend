@@ -7,6 +7,9 @@ const bool = v => typeof v === 'boolean' ? v : undefined;
 const point = (lon, lat) => number(lon, -180, 180) != null && number(lat, -90, 90) != null
   ? [lon, lat] : undefined;
 const geo = p => point(p?.lng ?? p?.lon, p?.lat);
+const version = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v) ? v : undefined;
+const sources = new Set(['live','lease','local','unavailable']);
+const decisions = new Set(['arrival','reroute','gps','step','hold']);
 const identifiers = d => ({
   floor: floor(d.floor), segment: number(d.segmentId ?? d.segment),
   door: number(d.doorId), access: number(d.accessId), routeM: number(d.routeM),
@@ -30,6 +33,24 @@ export function project(kind, d = {}) {
     anchorFloor: floor(d.anchorFloor), fixFloor: floor(d.fixFloor),
     estimated: bool(d.estimated), enabled: bool(d.gpsEnabled), elapsed: number(d.elapsedMs),
   };
+  event.policyVersion = number(d.policyVersion);
+  if (kind === 'walking.decision') {
+    event.decision = decisions.has(d.decision) ? d.decision : undefined;
+    event.nextStep = number(d.nextStep);
+    event.along = number(d.along);
+    event.routeDistance = number(d.routeDistance);
+    event.uncertainty = number(d.uncertainty);
+    event.accuracy = number(d.accuracy);
+    event.geometrySource = sources.has(d.geometrySource) ? d.geometrySource : 'unavailable';
+    event.snapshotAge = number(d.snapshotAge);
+    event.layoutVersion = version(d.layoutVersion);
+    event.accessVersion = version(d.accessVersion);
+  }
+  if (kind === 'reroute.failed') {
+    event.status = number(d.status,100,599);
+    event.aborted = bool(d.aborted);
+    event.reason = d.aborted ? 'aborted' : event.status ? 'http' : 'network';
+  }
   if (kind === 'gps.sample') {
     event.gps = point(d.longitude, d.latitude);
     event.accuracy = number(d.accuracy);
@@ -48,37 +69,82 @@ export function project(kind, d = {}) {
   return event;
 }
 
-export function snapshot(route, routeSteps, currentFloor) {
-  const parts = route.properties?.segments ?? [{ geometry: route.geometry, floor: route.properties?.floor ?? currentFloor }];
-  let remaining = 512;
+// Retain both ends of a long route. Original indices distinguish gaps from
+// adjacent segments and prevent inventing straight lines across transfers.
+const indices = (length, cap) => Array.from({length:Math.min(length,cap)},(_,i) =>
+  length <= cap ? i : Math.floor(i*(length-1)/(cap-1)));
+const type = s => steps.has(s?.type) ? s.type : 'unknown';
+const partsOf = (route,currentFloor) => route.properties?.segments ??
+  [{geometry:route.geometry, floor:route.properties?.floor ?? currentFloor}];
+
+export function snapshot(route, routeSteps, currentFloor, routeBuild = 'unknown') {
+  const parts = partsOf(route,currentFloor);
   let truncated = parts.length > 24 || routeSteps.length > 128;
-  const segments = parts.slice(0, 24).filter(p => !p.kind || p.kind === 'walk').map(p => {
-    const line = p.geometry?.coordinates ?? [];
-    if (line.length > remaining) truncated = true;
-    const points = line.slice(0, remaining).map(([lon, lat]) => point(lon, lat)).filter(Boolean);
-    remaining -= points.length;
-    return { floor: floor(p.floor), segment: number(p.id), points };
+  const ids = indices(parts.length,24);
+  const cap = Math.floor(512 / Math.max(ids.length,1));
+  const segments = ids.map(index => {
+    const p = parts[index];
+    const transfer = Boolean(p.kind && p.kind !== 'walk');
+    const line = transfer ? [] : p.geometry?.coordinates ?? [];
+    if (line.length > cap) truncated = true;
+    const points = indices(line.length,cap).map(i => point(line[i]?.[0],line[i]?.[1])).filter(Boolean);
+    return { floor:floor(p.floor ?? p.fromFloor), toFloor:floor(p.toFloor), segment:number(p.id), index, transfer, points };
   });
-  return { kind: 'route', segments, truncated, steps: routeSteps.slice(0, 128).map(item => {
-    const s = item.routeStep ?? item;
-    return { ...identifiers(s), type: steps.has(s.type) ? s.type : 'unknown', toFloor: floor(s.toFloor), point: geo(s.coord) };
+  return { kind:'route', routeBuild:/^[a-f0-9]{7,40}$/.test(routeBuild) ? routeBuild : 'unknown', segments, truncated, steps:indices(routeSteps.length,128).map(index => {
+    const s = routeSteps[index].routeStep ?? routeSteps[index];
+    return { ...identifiers(s), index, type:type(s), toFloor:floor(s.toFloor), point:geo(s.coord) };
   }) };
+}
+
+function routeWindow(ctx, event) {
+  const index = event.step ?? ctx.step;
+  const item = ctx.steps[index];
+  const s = item?.routeStep ?? item;
+  if (!s) return;
+  const parts = partsOf(ctx.route,ctx.floor);
+  const id = event.segment ?? s.segmentId;
+  const part = parts.length === 1 ? parts[0] : parts[id]?.id === id ? parts[id]
+    : parts.slice(0,256).find(p => p.id === id);
+  const line = part?.kind && part.kind !== 'walk' ? [] : part?.geometry?.coordinates ?? [];
+  const offset = Math.max(0,Math.floor(Math.min(1,event.routeM ?? s.routeM ?? 0)*line.length)-6);
+  const points = line.slice(offset,offset+12).map(p=>point(p[0],p[1])).filter(Boolean);
+  return { ...identifiers(s), type:type(s), toFloor:floor(s.toFloor), index:number(index), point:geo(s.coord), offset, points };
 }
 
 const sparse = new Set(['gps.sample','marker.frame','sensor.event','walking.decision','geometry.step','geometryCorrection']);
 const failure = /rejected|Rejected|blocked|Blocked|failed|^error$|^dr.gate$|unavailable/;
 const lifecycle = new Set(['start','pause','resume','end','arrival','arrival.confirmed','route']);
 
-export function recorder(push, clock = () => performance.now()) {
+export function recorder(push, clock = () => performance.now(), drop = () => {}) {
+  let context, windows = 0, lastWindow = -Infinity;
+  let draining = false;
+  function drain(history, cutoff) {
+    // At most one deferred history. Never enqueue the whole ring on a sensor callback.
+    draining = true;
+    let index = 0;
+    function chunk() {
+      const end = Math.min(history.length,index+24);
+      try {
+        for (;index<end;index++) if (history[index].mono >= cutoff) push(history[index]);
+      } catch { draining = false; return; }
+      if (index < history.length) setTimeout(chunk,0);
+      else draining = false;
+    }
+    setTimeout(chunk,0);
+  }
   let seq = 0, revision = 0, until = -1, second = -1, rate = 0;
   let ring = [];
   const recent = new Map(), sent = new Map();
   return function record(kind, data) {
+    if (kind === 'trip.step') { context = data; return; }
     if (!kinds.has(kind)) return;
     const mono = Math.trunc(clock());
     if (second !== Math.floor(mono / 1000)) { second = Math.floor(mono / 1000); rate = 0; }
     if (!lifecycle.has(kind) && kind !== 'navigation.start') {
-      if (rate >= 12 || mono - (recent.get(kind) ?? -Infinity) < (sparse.has(kind) ? 1000 : 250)) return;
+      if (rate >= 12 || mono - (recent.get(kind) ?? -Infinity) < (sparse.has(kind) ? 1000 : 250)) {
+        drop();
+        return;
+      }
       rate++;
       recent.set(kind, mono);
     }
@@ -89,9 +155,16 @@ export function recorder(push, clock = () => performance.now()) {
     event.mono = mono;
     event.revision = revision;
     if (failure.test(kind) || event.reason === 'geometry-timeout' || (kind === 'geometry.step' && !data.result)) {
-      until = mono + 60000;
-      for (const prior of ring) if (mono - prior.mono <= 60000) push(prior);
-      ring = [];
+      if (context && mono - lastWindow >= 10000) {
+        event.window = routeWindow(context,event);
+        lastWindow = mono;
+      }
+      if (windows < 3 && !draining && (!windows || mono > until + 120000)) {
+        windows++;
+        until = mono + 60000;
+        if (ring.length) drain(ring,mono-60000);
+        ring = [];
+      }
     }
     if (sparse.has(kind) && mono > until && mono - (sent.get(kind) ?? -Infinity) < 4000) {
       if (ring.length === 360) ring.shift();

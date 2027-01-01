@@ -40,6 +40,7 @@ async function run(enabled, warmup=false) {
   });
   for(let t=0;t<seconds;t++) {
     now=t*1000;
+    if (t===71 && enabled) await new Promise(resolve=>setTimeout(resolve,25));
     for(const user of users) {
       if(!user) continue;
       const {log,box,owner}=user;

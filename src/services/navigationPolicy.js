@@ -66,6 +66,8 @@ let capabilities = {};
 export const getNavigationOptions = () => options;
 export const getRuntimeCapabilities = () => capabilities;
 let policy = DEFAULT_NAVIGATION_POLICY;
+let policyVersion;
+export const getPolicyVersion = () => policyVersion;
 let walkSpeed = WALK_SPEED_FIELD[0];
 export const getNavigationPolicy = () => policy;
 export const getWalkSpeedMps = () => walkSpeed;
@@ -83,6 +85,7 @@ export function setNavigationPolicy(value, speed = WALK_SPEED_FIELD[0], settings
   if (!validWalkSpeed(speed) || !validNavigationPolicy(compatible, { allowLegacyReroute: true })) return false;
   // Older servers accepted a limit above the acquisition gate. Retain the previous effective limit.
   compatible.reroute_gps_accuracy_m = Math.min(compatible.reroute_gps_accuracy_m, compatible.gps_max_accuracy_m);
+  policyVersion = settings.version;
   policy = Object.freeze(Object.fromEntries(Object.keys(DEFAULT_NAVIGATION_POLICY).map(k => [k, compatible[k]])));
   options = extended ? Object.freeze(optionsPayload(settings).options) : OPTION_DEFAULTS;
   capabilities = settings.capabilities ?? {};

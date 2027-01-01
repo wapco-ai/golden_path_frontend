@@ -5,6 +5,8 @@ import { normalizeFloor } from '../utils/floors.js';
 import { createWalkingSession, InvalidSnapshot } from './walkingAccess.js';
 import { normalizeWalkableAreas, withDoorGrants, localWalkableGeometry } from '../utils/walkableDr.js';
 
+const versions = new WeakMap();
+export const accessVersions = areas => versions.get(areas);
 const REQUEST_TIMEOUT_MS = 10000;
 const REFRESH_MS = 15000;
 const LIVE_MAX_AGE_MS = 30000;
@@ -57,6 +59,9 @@ export async function fetchWalkableAreas(floor, gender, signal, session, clock =
   // The session checks that duration from request start, even for zero TTL.
   if (decoded) decoded.commit();
   else session?.forget(floor,gender);
+  if (import.meta.env?.VITE_TRIP_DIAGNOSTICS === 'true' && decoded) {
+    versions.set(areas, { layoutVersion:body.layoutVersion, accessVersion:body.accessVersion });
+  }
   traceNavigation('geometry.ready',{floor,snapshot,polygons:areas.length,grants:decoded?.count??body.doors?.length??0,
     layoutReused:body.layout===null,accessRevalidated:body.doors===null,offlineGrants:decoded?.offlineCount??0});
   return areas;
