@@ -82,6 +82,7 @@ export class NavigationProgressTracker {
     this.routeSequence = null;
     this.routeStride = null;
     this.reviewDeparture = false;
+    this.departureReview = null;
     this.motionPrefix = null;
     this.rejoinCredit = 0;
     this.progressGap = false;
@@ -102,7 +103,7 @@ export class NavigationProgressTracker {
   // reviewDeparture is a one-shot event. Keep the review available to the
   // next render even if a timer observation has already cleared the event.
   get needsWalkingReview() {
-    return this.reviewDeparture || this.stall?.reviewed === true;
+    return this.reviewDeparture || this.departureReview !== null || this.stall?.reviewed === true;
   }
 
   walkingPositionSource(now, hasUsableDr) {
@@ -142,6 +143,7 @@ export class NavigationProgressTracker {
       this.drEvidence = this.departureDoor = null;
       if (this.drDeparture?.corroborated) this.drDeparture = null;
     }
+    if (acceptedFix || progress.drReroute) this.departureReview = null;
     if (acceptedFix) {
       this.straightRun = this.strideHandoff = null;
       this.motionPrefix = null;
@@ -424,7 +426,14 @@ export class NavigationProgressTracker {
       this.context = context;
     }
     this.observationNow = now;
+    const previousFloor = this.observationFloor;
     this.observationFloor = normalizeFloor(floor);
+    if (this.departureReview && (previousFloor !== this.observationFloor
+      || !['walk','walking'].includes(mode) || steps?.[currentStep]?.type === 'stepChangeFloor'
+      || !hasLiveFloor(walkableAreas,this.observationFloor) || hasLeasedAccess(walkableAreas)
+      || (this.departureReview !== walkableAreas
+        && !sameObservedWalkingAccess(this.departureReview,walkableAreas)))) this.departureReview = null;
+    if (this.departureReview) this.departureReview = walkableAreas;
     if (this.departureDoor && this.departureDoor.areas !== walkableAreas) {
       const crossing = this.departureDoor;
       // Keep the observed crossing while collecting evidence only when the
@@ -450,7 +459,7 @@ export class NavigationProgressTracker {
 		|| wrongFloor(gpsWalk?.dr) || wrongFloor(gpsWalk?.anchor) || wrongFloor(gpsWalk?.trustedAnchor))) {
       this.straightRun = this.strideHandoff = null;
       this.rejoinCredit=0;
-      this.stall = this.doorRun = this.drEvidence = this.turnIncoming = null;
+      this.stall = this.doorRun = this.drEvidence = this.turnIncoming = this.departureReview = null;
       this.walkRecovery = this.walkDeparture = this.walkArrival = this.drDeparture = null;
       traceNavigation('dr.gate',{reason:'floor-mismatch',floor,stepFloor:steps?.[currentStep]?.floor,measurementFloor:measurement?.floor,fixFloor:gpsWalk?.fix?.floor,anchorFloor:gpsWalk?.anchor?.floor});
       return unchanged;
@@ -1666,6 +1675,7 @@ export class NavigationProgressTracker {
     const reliable = nearest && uncertainty !== null && uncertainty < policy.warning_uncertainty_m;
     const outside = reliable && offset > policy.reroute_distance_m;
     const clear = outside && offset - uncertainty > policy.reroute_distance_m;
+    if (freshStride && reliable && !outside) this.departureReview = null;
     const observedBranch = this.departureDoor?.observedBranch && this.departureDoor.areas === areas
       && isFresh(this.departureDoor.at,now,policy.measurement_max_age_ms);
     const evidence = freshStride && reliable && (outside || departing || observedBranch)
@@ -1673,9 +1683,12 @@ export class NavigationProgressTracker {
     if (!evidence) this.drEvidence = null;
     const noLiveAccess = isLocalGeometry(areas) || hasLeasedAccess(areas);
     const earlyBranch = evidence?.reason === 'observed-branch-departure';
-    if (noLiveAccess || (!outside && !earlyBranch) || (!clear && !evidence?.confirmed)) {
+    const competing = evidence?.reason === 'competing-route-legs';
+    if (noLiveAccess || competing || (!outside && !earlyBranch) || (!clear && !evidence?.confirmed)) {
       this.drDeparture = null;
       this.reviewDeparture = outside && Boolean(evidence?.review);
+      if (this.reviewDeparture && competing && hasLiveFloor(areas,this.observationFloor)
+        && !hasLeasedAccess(areas)) this.departureReview = areas;
       const reason = noLiveAccess ? 'no-live-access' : !nearest ? 'no-route-projection' : uncertainty === null ? 'invalid-uncertainty'
         : !reliable ? 'uncertainty-limit' : evidence?.reason ?? 'insufficient-offset';
       traceNavigation('dr.departureBlocked',{reason,offset,uncertainty,warningLimit:policy.warning_uncertainty_m,
@@ -1755,8 +1768,10 @@ export class NavigationProgressTracker {
       && gain >= run.distance * Math.cos(Math.min(30, options.heading_stability_deg) * Math.PI / 180);
     const diverged = recentDoor && gain > policy.route_window_m + drift;
     const confirmed = stable && !ambiguous && (outward || Boolean(diverged));
-    const review = !confirmed && stable && elapsed >= policy.measurement_max_age_ms
-      && (ambiguous || Math.abs(gain) <= policy.route_window_m);
+    // Stable competing legs merit the existing review at the ordinary
+    // confirmation dwell. This evidence cannot select a reroute origin.
+    const review = !confirmed && stable
+      && (ambiguous || (elapsed >= policy.measurement_max_age_ms && Math.abs(gain) <= policy.route_window_m));
     const reason = ambiguous ? 'competing-route-legs' : !confirmed ? 'awaiting-outward-motion'
       : diverged ? 'alternate-door-departure' : 'sustained-outward-motion';
     traceNavigation('dr.departureEvidence',{reason,offset,gain,drift,stable,elapsed,samples:run.samples,uncertainty});

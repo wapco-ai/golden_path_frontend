@@ -41,9 +41,9 @@ function walk(policy = v19, shape = [[0], [500]], steps = route, walkableAreas, 
   }
   update();
   return { tracker, source: () => tracker.walkingPositionSource(now, true), index: () => index,
-    gps(n, e = 0, accuracy = 3, dt = 1600) {
+    gps(n, e = 0, accuracy = 3, dt = 1600, floor) {
       now += dt;
-      fix = { ...point(n, e), timestamp: now, accuracy };
+      fix = { ...point(n, e), timestamp: now, accuracy, floor };
       return update();
     },
     step(n, e = 0, heading = 0, gps = null, dt = 600, processingDelay = 0) {
@@ -924,6 +924,63 @@ test('ambiguous parallel legs request review without a speculative route',()=>{
   for(let i=1;i<=29;i++) assert.equal(t.step(28,20.3-i*.7,270).drReroute,undefined);
   assert.equal(t.tracker.drEvidence,null);
   assert.equal(t.tracker.reviewDeparture,false);
+});
+
+test('a short sustained departure between two equally plausible legs keeps position review available', () => {
+  const snapshot = liveGround();
+  const t = walk(corridorPolicy, [[0], [200], [200, 44.26], [0, 44.26]], route, snapshot);
+  const check = result => {
+    assert.equal(result.drReroute, undefined);
+    assert.equal(result.rerouteFix, undefined);
+    assert.equal(result.arrived, false);
+  };
+  for (let i = 1; i <= 6; i++) check(t.step(i * .7));
+  for (let i = 1; i <= 32; i++) check(t.step(4.2, i * .7, 90));
+  check(t.wait(1500));
+  assert.equal(t.tracker.needsWalkingReview, true);
+  check(t.wait(4000));
+  assert.equal(t.tracker.needsWalkingReview, true);
+  for (let i = 1; i <= 32; i++) check(t.step(4.2, 22.4 - i * .7, 270));
+  assert.equal(t.tracker.needsWalkingReview, false);
+});
+
+test('departure review cannot survive lost access or authorize a wrong-floor GPS request', () => {
+  const snapshot = liveGround();
+  for (const invalidate of [
+    t=>t.setAreas(null),
+    t=>t.setAreas(withDoorGrants(snapshot, 0, [], true)),
+    t=>t.gps(4.2,22.4,1.5,1600,1)
+  ]) {
+    const t = walk(corridorPolicy, [[0], [200], [200, 44.26], [0, 44.26]], route, snapshot);
+    for (let i = 1; i <= 6; i++) t.step(i * .7);
+    for (let i = 1; i <= 32; i++) t.step(4.2, i * .7, 90);
+    assert.equal(t.tracker.needsWalkingReview, true);
+    const result = invalidate(t);
+    assert.equal(t.tracker.needsWalkingReview, false);
+    assert.equal(result.rerouteFix, undefined);
+    assert.equal(result.drReroute, undefined);
+  }
+});
+
+test('late accurate GPS cannot replace the missing trusted connection across a wall', () => {
+  const elbow = normalizeWalkableAreas({floor:0,doors:[],areas:[{
+    type:'Polygon',areaId:1,
+    coordinates:[line([[-5,-4],[-5,4],[6,4],[6,27],[12,27],[12,-4],[-5,-4]])]
+  }]});
+  const t = walk(corridorPolicy, [[0], [100]], route, elbow, []);
+  t.gps(0,0,1.5);
+  for (let i = 1; i <= 12; i++) t.step(i * .7);
+  for (let i = 1; i <= 32; i++) t.step(8.4,i * .7,90);
+  const fix = point(8.4,22.4);
+  assert.equal(legalWalkableConnection(fix,fix,elbow),true);
+  assert.equal(legalWalkableConnection(t.tracker.drGeometryPosition,fix,elbow),true);
+  assert.equal(legalWalkableConnection(t.tracker.walkTrustedPosition,fix,elbow),false);
+  for (let i = 0; i < 4; i++) {
+    const result = t.gps(8.4,22.4,1.5);
+    assert.equal(result.rerouteFix,undefined);
+    assert.equal(result.arrived,false);
+  }
+  assert.equal(t.tracker.walkDeparture,null);
 });
 
 test('alternate access to the same pair does not consume the planned door',()=>{
