@@ -4,7 +4,7 @@ import { sameObservedWalkingAccess } from '../services/walkingAccess.js';
 import {
   liveCrossingGrant, matchesAccessGeometry, ambiguousRejoin, auditWalkingLeg, planWalkingRejoin, approachTurnDoor, recoverDoorApproach, hasLiveFloor, isLocalGeometry, hasLeasedAccess,
   legalWalkableConnection, legalLiveDoorCrossing, crossedDoor, constrainWalkingDr,
-  canDisplayWalkableSnap, certifiedRouteDoors, legalRouteInterval, legalWalkingFix
+  canDisplayWalkableSnap, certifiedRouteDoors, legalMeasuredOpeningInterval, legalRouteInterval, legalWalkingFix
 } from './walkableDr.js';
 import { walkingDisplay } from './walkingDisplay.js';
 import { recordRouteStride, routeSequenceStation } from './walkingRouteSequence.js';
@@ -811,7 +811,7 @@ export class NavigationProgressTracker {
       if (this.drDeparture?.corroborated) this.drDeparture = null;
       traceNavigation('dr.departureBlocked',{reason:'constraint-or-gps-recovery',routeConstrained:dr?.routeConstrained,correction:this.geometryCorrection,recoveryAt:this.walkRecovery?.timestamp,departureAt:this.walkDeparture?.timestamp});
     }
-    if (!accepted && !dr.corroboratedTurn) return unchanged;
+    if (!accepted && !dr?.corroboratedTurn) return unchanged;
 
     if (accepted?.reverse) {
       if (!this.withinLocalLeg(walkableAreas,accepted.reverse)) return unchanged;
@@ -833,7 +833,9 @@ export class NavigationProgressTracker {
       && projection.alongDistanceM <= this.along + strideBudget
       && projection.alongDistanceM > this.along + MIN_FORWARD_M
       && projection.lateralDistanceM <= strideBudget
-      && !ambiguousRejoin(projection,policy.route_window_m);
+      && !ambiguousRejoin(projection,policy.route_window_m)
+      && legalMeasuredOpeningInterval(coordinates,this.along,projection.alongDistanceM,walkableAreas,
+        this.pendingDoor,this.context,dr.orderedOpening,dr);
     if ((!accepted && !throughOpening) || !projection || !this.withinLocalLeg(walkableAreas,projection) || projection.lateralDistanceM > policy.reroute_distance_m
       || headingDifference(dr.heading, projection.heading) > policy.heading_tolerance_deg
       || projection.alongDistanceM < this.along
@@ -1596,7 +1598,7 @@ export class NavigationProgressTracker {
     const [guideStation] = result.orderedOpening && (!relative || corroboratedTurn)
       ? sliceLineByDistance(coordinates,this.along,this.along) : [];
     const orderedOpening = guideStation && hasLiveFloor(areas,this.observationFloor) && legalWalkableConnection(previous,
-      {lng:guideStation[0],lat:guideStation[1]},areas);
+      {lng:guideStation[0],lat:guideStation[1]},areas) ? previous : null;
     const estimate = { ...point, ...result.geo, orderedOpening, corroboratedTurn:orderedOpening && corroboratedTurn, orderedStride:result.orderedStride, routePasses:result.routePasses, guideProjection:result.guideProjection, catchUp:result.catchUp, rejoining:result.rejoining, approach: result.approach, wallSlide: result.wallSlide === true,
       routeConstrained: areas === null, accuracy: point.accuracy + (this.geometryCorrection?.correction ?? 0) };
     this.drGeometryPosition = this.geometrySample = estimate;

@@ -2404,6 +2404,24 @@ test('a post-turn gate continuation spends one stride with its current ordered g
   }
 });
 
+test('a legacy walking update holds safely when a fresh step lacks a DR point', () => {
+  assert.ok(setNavigationPolicy(v19));
+  const tracker = new NavigationProgressTracker();
+  const now = 100000;
+  const anchor = {...point(0),accuracy:3,timestamp:now};
+  const input = {coordinates:line([[0],[100]]),steps:route,currentStep:0,
+    context:'legacy-no-geometry',mode:'walking',floor:0};
+  tracker.update({...input,now,gpsWalk:{anchor,trustedAnchor:anchor,distance:0}});
+  const later = now+20000;
+  const result = tracker.update({...input,now:later,
+    gpsWalk:{anchor,trustedAnchor:anchor,distance:.7,stepTimestamp:later}});
+  assert.equal(result.nextStep,0);
+  assert.equal(result.arrived,false);
+  assert.equal(result.drReroute,undefined);
+  assert.equal(tracker.along,0);
+  assert.equal(tracker.passedDoors,0);
+});
+
 test('a measured ordered opening advances the guide in the same update as the door', () => {
   const seam = 10.15;
   const shape = [[0,.24],[40,.24]];
@@ -2413,15 +2431,24 @@ test('a measured ordered opening advances the guide in the same update as the do
     coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]}));
   const grant = {...gate,point:line([[seam,0]])[0],
     opening:{accessId:70,provenance:'measured_verified',endpoints:line([[seam,-.13],[seam,.13]])}};
-  for (const mode of ['open','revoked','reverse','wrong-floor','outside-opening']) {
+  for (const mode of ['open','revoked','reverse','wrong-floor','outside-opening','separate-hole','adjacent-gates']) {
     const grants = mode==='revoked' ? [] : mode==='reverse' ? [{...grant,fromAreaId:2,toAreaId:1}] : [grant];
-    const ground = normalizeWalkableAreas({floor:mode==='wrong-floor'?1:0,areas:rooms,doors:grants});
-    const t = walk(v19,shape,route,ground,[gate]);
+    const hole = line([[10.24,.19],[10.24,.29],[10.34,.29],[10.34,.19],[10.24,.19]]);
+    const second = {...gate,accessId:71,doorId:41,fromAreaId:2,toAreaId:3,
+      routeM:10.38/40,coord:{lon:lng,lat:point(10.65).lat}};
+    const testRooms = mode==='separate-hole'
+      ? [rooms[0],{...rooms[1],coordinates:[...rooms[1].coordinates,hole]}]
+      : mode==='adjacent-gates' ? [rooms[0],...[[seam,10.65],[10.65,45]].map(([lo,hi],i)=>({
+        type:'Polygon',areaId:i+2,coordinates:[line([[lo,-3],[lo,3],[hi,3],[hi,-3],[lo,-3]])]
+      }))] : rooms;
+    if (mode==='adjacent-gates') grants.push({...second,point:line([[10.65,0]])[0]});
+    const ground = normalizeWalkableAreas({floor:mode==='wrong-floor'?1:0,areas:testRooms,doors:grants});
+    const t = walk(v19,shape,route,ground,mode==='adjacent-gates'?[gate,second]:[gate]);
     const offset = mode==='outside-opening' ? .24 : 0;
     for (let i=1;i<=14;i++) t.step(i*.7,offset);
     const prior = t.tracker.along;
     const result = t.step(10.5,offset);
-    assert.equal(t.tracker.passedDoors,mode==='open'?1:0,mode);
+    assert.equal(t.tracker.passedDoors,['open','separate-hole','adjacent-gates'].includes(mode)?1:0,mode);
     assert.equal(result.drReroute,undefined,mode);
     assert.equal(result.arrived,false,mode);
     if (mode==='open') {
@@ -2429,6 +2456,12 @@ test('a measured ordered opening advances the guide in the same update as the do
       assert.ok(north(t.tracker.display.geo)>seam,mode);
       t.wait(0);
       assert.equal(t.tracker.passedDoors,1);
+    } else if (mode==='separate-hole' || mode==='adjacent-gates') {
+      assert.ok(t.tracker.along < (mode==='separate-hole'?10.24:10.38),mode);
+      const stopped = t.tracker.along;
+      t.wait(0);
+      assert.equal(t.tracker.passedDoors,1,mode);
+      assert.equal(t.tracker.along,stopped,mode);
     } else assert.ok(t.tracker.along<seam,mode);
   }
 });

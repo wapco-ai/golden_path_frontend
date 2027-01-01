@@ -434,6 +434,16 @@ export function certifiedRouteDoors(steps, coordinates, segmentId, floor, areas,
   return doors;
 }
 
+// A physical observation can explain one seam mismatch in the guide line.
+// The rest of the line still needs the normal polygon and boundary audit.
+export function legalMeasuredOpeningInterval(coordinates, from, to, areas, gate, routeKey, physicalFrom, physicalTo) {
+  if (!hasLiveFloor(areas,gate.floor) || !matchesAccessGeometry(physicalFrom,physicalTo,gate,areas)) return false;
+  const doors = certifiedRouteDoors([gate],coordinates,gate.segmentId,gate.floor,areas,routeKey);
+  if (doors.length !== 1) return false;
+  credentials.get(doors).measuredOpening = doors[0];
+  return legalRouteInterval(coordinates,from,to,areas,doors,true);
+}
+
 function permitsTransition(doors, coordinates, areas, from, to, atM, owners, next, usedDoors) {
   const scope = credentials.get(doors);
   const matches = doors.filter(d => Math.abs(d-atM)<=doorToleranceM);
@@ -452,7 +462,10 @@ function permitsTransition(doors, coordinates, areas, from, to, atM, owners, nex
     if (!detail || scope.areas!==areas || !next.some(p=>areaIds.get(p)===detail.toAreaId)
       || !owners.some(p=>areaIds.get(p)===detail.fromAreaId)) return reject('wrong-area-or-access');
     const grant=snapshots.get(areas).grants.find(g=>g?.accessId===detail.accessId);
-    if (grant && accessInterval(areas,grant)) {
+    if (scope.measuredOpening === door) {
+      if (usedDoors.has(door) || owners.some(p=>areaIds.get(p)!==detail.fromAreaId)
+        || next.some(p=>areaIds.get(p)!==detail.toAreaId)) return reject('ambiguous-measured-opening');
+    } else if (grant && accessInterval(areas,grant)) {
       const [point]=sliceLineByDistance(coordinates,atM,atM);
       if (!accessInterval(areas,grant)?.contains(metric(point,grant.point))) return reject('outside-opening');
     }
